@@ -46,8 +46,16 @@ class Candidate(BaseModel):
 
 
 BrowserOutcome = Literal[
-    "ok", "no_results", "blocked", "consent", "timeout", "parse_failed", "unavailable"
+    "ok",
+    "no_results",
+    "blocked",
+    "consent",
+    "timeout",
+    "parse_failed",
+    "unavailable",
+    "text_search",  # M8-08: Bing answered every search with a text search for its own label
 ]
+MAX_BROWSER_SEARCHES = 3  # uploads one browsersearch.py call makes at most (M8-08)
 
 
 class BrowserSearch(BaseModel):
@@ -56,8 +64,11 @@ class BrowserSearch(BaseModel):
     `browser`, `browser_version` and `headless` are None for `--from-page` (no browser ran).
     `page` and `screenshot` are the saved result page and its screenshot, where a page existed;
     both are untrusted third-party content. `no_results` is not evidence that no copy exists;
-    `blocked`, `consent`, `timeout`, `parse_failed` and `unavailable` say nothing about the
-    picture.
+    `blocked`, `consent`, `timeout`, `parse_failed`, `unavailable` and `text_search` say nothing
+    about the picture (`text_search`: the engine showed images for a text query of its own
+    label, not visual matches, on every search of the call). `searches` is the number of
+    uploads the call made (more than one only after a `text_search` answer, M8-08): None for
+    `--from-page` (no upload) and for records written before the field existed.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -69,6 +80,7 @@ class BrowserSearch(BaseModel):
     outcome: BrowserOutcome
     page: InputRef | None
     screenshot: InputRef | None
+    searches: Annotated[int, Field(ge=1, le=MAX_BROWSER_SEARCHES)] | None = None
 
 
 class RevsearchResult(BaseModel):

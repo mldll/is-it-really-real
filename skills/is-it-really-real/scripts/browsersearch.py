@@ -22,11 +22,17 @@ page for English. `--from-page` parses a saved result page instead, without a br
 page whose cleaned copy (without footer and session tokens) gives fewer candidates is saved
 with the warning `RESULT_PAGE_CLEAN_LOST` and the count (B-260).
 
+When Bing answers an upload with images for a text query of its own label for the picture
+instead of visual matches (`text_search`, M8-08), the call closes the browser and searches
+again with the same upload copy in a new temporary profile, at most MAX_SEARCHES searches in
+all, with a warning for each repeat; after any other outcome it never searches again. The page
+and screenshot kept are the last search's.
+
 Meaning: results are leads, not evidence: they record that the engine showed a similar
 picture on a page, not that it is the same picture, that the page shows it, nor when.
 `no_results` is not evidence that no copy exists; `blocked`, `consent`, `timeout`,
-`parse_failed` and `unavailable` say nothing about the picture. Saved pages, screenshots and
-titles are untrusted third-party content.
+`parse_failed`, `unavailable` and `text_search` say nothing about the picture. Saved pages,
+screenshots and titles are untrusted third-party content.
 
 Example:
     uv run scripts/browsersearch.py --run irr-runs/20260101T000000Z-1a2b3c4d --engine bing \\
@@ -64,7 +70,13 @@ from irr_common.envelope import Envelope, InputRef, NetworkLog, NetworkRequest
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.revsearch_common import candidates_from_hits, choose_subject, write_upload
-from irr_common.revsearch_model import MAX_URL_CHARS, BrowserOutcome, BrowserSearch, RevsearchResult
+from irr_common.revsearch_model import (
+    MAX_BROWSER_SEARCHES,
+    MAX_URL_CHARS,
+    BrowserOutcome,
+    BrowserSearch,
+    RevsearchResult,
+)
 from irr_common.rundir import RunDir
 from irr_common.untrusted import strip_invisible
 
@@ -85,6 +97,11 @@ SETTLE_S = 5.0  # pause after the upload page loaded, before the file is set (M3
 VERIFY_WAIT_S = 120.0  # with a window, time for a person to solve a verification page (M3-17)
 STABLE_S = 3.0  # results count as complete once their number held this long (M3-17)
 OK_OUTCOMES = ("ok", "no_results")
+MAX_SEARCHES = MAX_BROWSER_SEARCHES  # searches one call makes at most, only after text_search
+REPEAT_WARNING = (
+    "search {n} of {m}: Bing answered with a text search for its label, not visual matches; "
+    "searched again in a new profile"
+)
 CLEAN_LOST = "RESULT_PAGE_CLEAN_LOST"  # B-260
 OFFLINE_HINT = (
     "browser mode needs the network; parse a saved result page with --from-page PATH instead"
@@ -92,19 +109,21 @@ OFFLINE_HINT = (
 MEANING = (
     "results are leads, not evidence, and may show a similar picture rather than a copy; "
     "`no_results` is not evidence that no copy exists; "
-    "`blocked`, `consent`, `timeout` and `parse_failed` say nothing about the picture"
+    "`blocked`, `consent`, `timeout`, `parse_failed` and `text_search` say nothing about the "
+    "picture"
 )
 
 # Replaced in tests to shorten the waits.
 clock: Callable[[], float] = time.monotonic
 sleep: Callable[[float], None] = time.sleep
 
-PageState = Literal["results", "no_results", "blocked", "consent", "unknown"]
+PageState = Literal["results", "no_results", "blocked", "consent", "text_search", "unknown"]
 STATE_OUTCOME: dict[str, BrowserOutcome] = {
     "results": "ok",
     "no_results": "no_results",
     "blocked": "blocked",
     "consent": "consent",
+    "text_search": "text_search",
     "unknown": "parse_failed",
 }
 
@@ -177,7 +196,8 @@ def run_search(
     default view is read, so nothing else is clicked (ADR-0019 as amended in M3-17). Once the
     page shows results, the flow waits for them to finish drawing (`_settle_results`). A
     verification page ends a headless search at once; with a window it is waited on for up to
-    VERIFY_WAIT_S from when it first shows, so the person can solve it.
+    VERIFY_WAIT_S from when it first shows, so the person can solve it. A text-search answer
+    (`text_search`, M8-08) ends the search at once.
     BrowserNetworkError propagates (outcome `unavailable`).
     """
     consent_clicked = False
@@ -205,6 +225,8 @@ def run_search(
             return "ok"
         elif state == "no_results":
             return "no_results"
+        elif state == "text_search":
+            return "text_search"
         elif state == "blocked" and headless:
             return "blocked"
         elif state == "blocked" and not verify_extended:
@@ -226,9 +248,10 @@ def _bounded_url(url: str) -> str:
 def network_log(
     navigations: list[browser_layer.Navigation], page_bytes: int, upload_bytes: int
 ) -> NetworkLog:
-    """One entry per top-level page: GETs with 0 bytes except the last (the saved HTML's size),
-    the first POST (the upload) with the upload copy's size, later POSTs (a verification page
-    the person solved, M3-17) with 0 (ADR-0019 section 6)."""
+    """One entry per top-level page of one search: GETs with 0 bytes except the last (the saved
+    HTML's size; 0 for a search whose page was replaced by a later search's, M8-08), the first
+    POST (the upload) with the upload copy's size, later POSTs (a verification page the person
+    solved, M3-17) with 0 (ADR-0019 section 6)."""
     last_get = max((i for i, n in enumerate(navigations) if n.method == "GET"), default=-1)
     upload = next((i for i, n in enumerate(navigations) if n.method == "POST"), -1)
     requests = [
@@ -243,6 +266,19 @@ def network_log(
         for i, n in enumerate(navigations)
         if n.method in ("GET", "POST")
     ]
+    return NetworkLog(used=True, requests=requests)
+
+
+def searches_log(
+    logs: list[list[browser_layer.Navigation]], page_bytes: int, upload_bytes: int
+) -> NetworkLog:
+    """The navigations of every search of a call, in order (`network_log` for each): each
+    search's upload POST with the upload copy's size, the saved page's size on the last GET of
+    the last search only (M8-08)."""
+    requests: list[NetworkRequest] = []
+    for index, navigations in enumerate(logs):
+        last = index == len(logs) - 1
+        requests += network_log(navigations, page_bytes if last else 0, upload_bytes).requests
     return NetworkLog(used=True, requests=requests)
 
 
@@ -263,12 +299,14 @@ def save_page(
     except browser_layer.BrowserNetworkError:
         raw = None
     html = result_page.clean(raw).encode("utf-8", "replace") if raw is not None else None
+    path = run.output_path(PAGE_PATH.format(engine=engine, sha8=sha8))
     if html is not None and len(html) <= MAX_PAGE_BYTES:
-        path = run.output_path(PAGE_PATH.format(engine=engine, sha8=sha8))
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(path, html)
         page = InputRef(path=run.relative(path), sha256=sha256_bytes(html))
         size = len(html)
+    else:
+        path.unlink(missing_ok=True)  # an earlier search's page of this call (M8-08)
     shot_path = run.output_path(SHOT_PATH.format(engine=engine, sha8=sha8))
     shot_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -355,7 +393,9 @@ def browser_search(
     offline: bool,
     out: str | None,
 ) -> tuple[Envelope[RevsearchResult], Path]:
-    """One browser search (ADR-0019 sections 3-7); the envelope is written for every outcome."""
+    """One browser search (ADR-0019 sections 3-7), repeated in a new profile after a
+    `text_search` answer, at most MAX_SEARCHES in all (M8-08); the envelope is written for
+    every outcome."""
     if not allow_upload:
         raise RefusedError(
             f"browsersearch.py uploads a copy of the picture to {engine}: pass --allow-upload "
@@ -369,28 +409,47 @@ def browser_search(
     choice = choose_browser(find_browsers())
     upload, data, extra = write_upload(run, ref)
     windowless = default_headless() if headless is None else headless
-    try:
-        # A new temporary profile for every search (M3-17): a profile reused after one Bing
-        # upload sent the next upload to Bing's Images home page, and a fresh one lets no
-        # engine link the person's searches to each other.
-        session = browser_layer.launch(choice, headless=windowless, profile_dir=None)
-    except browser_layer.BrowserStartError as err:
-        raise UnavailableError(f"{choice.channel} did not start: {err}", hint=INSTALL_HINT) from err
     page = shot = None
     size = 0
     html: str | None = None
     raw: str | None = None
-    try:
+    outcome: BrowserOutcome = "unavailable"
+    searches = 0
+    logs: list[list[browser_layer.Navigation]] = []
+    repeats: list[str] = []
+    while True:
         try:
-            outcome = run_search(
-                session, adapter, run.resolve_inside(upload.path), headless=windowless
+            # A new temporary profile for every search (M3-17): a profile reused after one Bing
+            # upload sent the next upload to Bing's Images home page, and a fresh one lets no
+            # engine link the person's searches to each other.
+            session = browser_layer.launch(choice, headless=windowless, profile_dir=None)
+        except browser_layer.BrowserStartError as err:
+            if not searches:
+                raise UnavailableError(
+                    f"{choice.channel} did not start: {err}", hint=INSTALL_HINT
+                ) from err
+            repeats.append(
+                f"search {searches + 1}: {choice.channel} did not start again ({err}); the "
+                f"record is search {searches}'s"
             )
-        except browser_layer.BrowserNetworkError:
-            outcome = "unavailable"
-        page, shot, size, raw = save_page(run, session, engine, ref.sha256[:8])
-        navigations = session.navigations()
-    finally:
-        session.close()
+            break
+        if searches:
+            repeats.append(REPEAT_WARNING.format(n=searches, m=MAX_SEARCHES))
+        searches += 1
+        try:
+            try:
+                outcome = run_search(
+                    session, adapter, run.resolve_inside(upload.path), headless=windowless
+                )
+            except browser_layer.BrowserNetworkError:
+                outcome = "unavailable"
+            # Each search's page replaces the one before: the page kept is the last search's.
+            page, shot, size, raw = save_page(run, session, engine, ref.sha256[:8])
+            logs.append(session.navigations())
+        finally:
+            session.close()
+        if outcome != "text_search" or searches >= MAX_SEARCHES:
+            break
     if page is None and outcome in OK_OUTCOMES:
         outcome = "parse_failed"  # the page was not saved (over MAX_PAGE_BYTES)
     if page is not None:
@@ -401,6 +460,7 @@ def browser_search(
     outcome, candidates, warnings = results_of(adapter, engine, outcome, html, limit)
     if lost:
         warnings = [clean_lost_warning(lost), *warnings]
+    warnings = [*repeats, *warnings]
     result = RevsearchResult(
         subject=ref,
         upload=upload,
@@ -416,6 +476,7 @@ def browser_search(
             outcome=outcome,
             page=page,
             screenshot=shot,
+            searches=searches,
         ),
     )
     params = {
@@ -431,7 +492,7 @@ def browser_search(
         params=params,
         warnings=warnings,
         result=result,
-        network=network_log(navigations, size, len(data)),
+        network=searches_log(logs, size, len(data)),
     )
     return doc, path
 
@@ -502,6 +563,8 @@ def summary_lines(doc: Envelope[RevsearchResult]) -> list[str]:
     lines = [f"engine: {result.engine}"]
     if search is not None:
         lines.append(f"outcome: {search.outcome}")
+        if search.searches is not None and search.searches > 1:
+            lines.append(f"searches: {search.searches} (each in a new profile)")
     lines.append(f"candidates: {len(result.candidates)}")
     if search is not None and search.page is not None:
         lines.append(f"saved page: {search.page.path}")
@@ -532,8 +595,13 @@ def build_parser() -> argparse.ArgumentParser:
             "0 ok or no_results; 2 bad arguments, --from-page with --allow-upload or "
             "--headless, a video without keyframes, an unreadable --from-page file; 3 "
             "no browser, browser mode offline, or the outcome blocked, consent, timeout, "
-            "parse_failed or unavailable (the envelope is still written); 4 no --allow-upload "
-            "in browser mode, a --from-page or --out path outside the rules."
+            "parse_failed, unavailable or text_search (the envelope is still written; after "
+            f"text_search the call has searched up to {MAX_SEARCHES} times: do not call it "
+            "again for the same picture and engine); 4 no --allow-upload in browser mode, a "
+            "--from-page or --out path outside the rules. After a text_search answer (Bing's "
+            "images for a text query of its own label, not visual matches) the call searches "
+            "again with the same upload copy in a new temporary profile, at most "
+            f"{MAX_SEARCHES} searches."
         ),
     )
     add_run_arguments(parser, out_default=None)

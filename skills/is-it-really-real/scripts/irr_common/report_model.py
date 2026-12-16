@@ -47,7 +47,15 @@ NoteKind = Literal[
     "open",
 ]
 SearchStatus = Literal[
-    "ok", "no_results", "links", "blocked", "consent", "timeout", "parse_failed", "unavailable"
+    "ok",
+    "no_results",
+    "links",
+    "blocked",
+    "consent",
+    "timeout",
+    "parse_failed",
+    "unavailable",
+    "text_search",
 ]
 
 

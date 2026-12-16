@@ -2,7 +2,7 @@
 `irr_common/engines/bing_web.py`, reading simple marker pages instead of an engine's markup.
 
 A page states itself with `<meta name="fake-state" content="results">` (or `no_results`,
-`blocked`, `consent`); any other page is `unknown`. Each result is
+`blocked`, `consent`, `text_search`); any other page is `unknown`. Each result is
 `<a class="hit" href="PAGE" data-image="IMAGE">TITLE</a>`, links resolved against BASE_URL and
 filtered by `web_common.keep` as a real parser would. `page(...)` builds such pages.
 """
@@ -21,8 +21,8 @@ OWN_DOMAINS = frozenset({"example.com"})
 FILE_INPUT = "input[type=file]"
 CONSENT_LABELS: tuple[str, ...] = ("Reject all",)
 
-PageState = Literal["results", "no_results", "blocked", "consent", "unknown"]
-STATES = ("results", "no_results", "blocked", "consent")
+PageState = Literal["results", "no_results", "blocked", "consent", "text_search", "unknown"]
+STATES = ("results", "no_results", "blocked", "consent", "text_search")
 
 
 def page_state(html: str) -> PageState:
@@ -37,6 +37,8 @@ def page_state(html: str) -> PageState:
                 return "blocked"
             if value == "consent":
                 return "consent"
+            if value == "text_search":
+                return "text_search"
     return "unknown"
 
 

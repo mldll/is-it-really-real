@@ -130,7 +130,9 @@ WRITERS: dict[str, frozenset[str]] = {
     MATCH_SCHEMA: frozenset({"match"}),
     FACTCHECK_SCHEMA: frozenset({"factcheck"}),
 }
-FAILED_STATUSES = frozenset({"blocked", "consent", "timeout", "parse_failed", "unavailable"})
+FAILED_STATUSES = frozenset(
+    {"blocked", "consent", "timeout", "parse_failed", "unavailable", "text_search"}
+)
 _CANDIDATE = re.compile(r"/result/candidates/(0|[1-9][0-9]*)(?:/.*)?")
 _NOT_COUNTED = re.compile(
     r"^not counted: (E[1-9][0-9]*(?:, E[1-9][0-9]*)*) (?:carries|carry) (.+)$"

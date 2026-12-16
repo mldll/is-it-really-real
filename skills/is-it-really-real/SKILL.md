@@ -154,20 +154,20 @@ it, and a skill update under a run asks for a new `intake.py` run (a new table).
 uv run ${CLAUDE_SKILL_DIR}/scripts/intake.py --run <run>
 ```
 
-**3. Reverse search** (`references/search-strategy.md`, "The procedure"). (a) The APIs whose
-keys are set, then Bing (`browsersearch.py`); `fetch.py` on each record, `match.py` over every
-fetch output so far, `firstseen.py --stop-test` on its record (it records nothing). **Stop**
-when it prints `copies that can decide:` with a number (a near-duplicate copy, not near a limit,
-archived more than a day before the claimed time). An `edited` copy, a copy near a limit, a copy
-only its page dates, or one archived later or never never stops the search, nor does any copy
-when the board has no time claim, nor does `match.py`'s `copies:` line alone. (b)
-Otherwise Google Lens: in the person's own browser with your browser tool when (3) is "yes"
-(results imported with `revsearch.py import --engine google-lens`); in the window when (3) is
-"no" and (2) is "yes" (warn of the Google check first); skipped (say why in the report),
-when both are "no". Then `fetch.py`, `match.py`, `firstseen.py --stop-test` again. (c) If still
-no copy can decide and (3) is "yes": the own browser's further views (Lens and Bing exact
-matches, a video's later keyframes as search inputs), then `fetch.py` and `match.py`. Retry a
-failed search (exit 3) in the same run. A search the person already ran comes first, since it
+**3. Reverse search** (`references/search-strategy.md`, "The procedure"). (a) The APIs whose keys
+are set, then Bing (`browsersearch.py`); `fetch.py` on each record, `match.py` over every fetch
+output so far, `firstseen.py --stop-test` on its record (it records nothing). **Stop** when it
+prints `copies that can decide:` with a number (a near-duplicate copy, not near a limit, archived
+more than a day before the claimed time). An `edited` copy, a copy near a limit, a copy only its
+page dates, or one archived later or never never stops the search, nor does any copy when the board
+has no time claim, nor does `match.py`'s `copies:` line alone. (b) Otherwise Google Lens: in the
+person's own browser with your browser tool when (3) is "yes" (results imported with `revsearch.py
+import --engine google-lens`); in the window when (3) is "no" and (2) is "yes" (warn of the Google
+check first); skipped (say why in the report), when both are "no". Then `fetch.py`, `match.py`,
+`firstseen.py --stop-test` again. (c) If still no copy can decide and (3) is "yes": the own
+browser's further views (Lens and Bing exact matches, a video's later keyframes as search inputs),
+then `fetch.py` and `match.py`. Retry a failed search (exit 3) in the same run, not after
+`text_search` (it searched up to 3 times). A search the person already ran comes first, since it
 uploads nothing: a saved result page or a list of links (`references/search-strategy.md`, "Saved
 result pages"). Never open such a page or pick results out of it yourself.
 

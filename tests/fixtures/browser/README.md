@@ -31,9 +31,18 @@ recorded verification page shows the machine's IP address, and no consent page a
 | `bing/results-blue-marble.html` | `results` | Bing Overview after uploading `blue-marble` |
 | `bing/results-iss035e014466.html` | `results` | Bing Overview after uploading `iss035e014466` |
 | `bing/blocked-challenge.html` | `blocked` | the verification page after clicking "Pages with this image" (`blue-marble`) |
-| `bing/unknown-text-search-after-challenge.html` | `unknown` | the text search Bing showed once that verification was solved (`blue-marble`) |
+| `bing/unknown-text-search-after-challenge.html` | `unknown` | the text search Bing showed once that verification was solved (`blue-marble`); it has no visual-search tab bar |
+| `bing/text-search.html` | `text_search` | **synthetic** (M8-08): Bing's answer to an upload with images for a text query of its own label (see below) |
 | `google-lens/results-blue-marble.html` | `results` | Lens "All" view after uploading `blue-marble` |
 | `google-lens/results-iss035e014466.html` | `results` | Lens "All" view after uploading `iss035e014466` |
+
+`bing/text-search.html` is written by hand, not recorded: it has the structure of the pages the
+maintainer's pilot of the open mode saved on Windows on 2026-12-16 (14 of 35 Bing calls), which
+stay private. It has the tab bar and eight tiles whose `m` data holds `istk`, `k`, `ns` and a
+`url` to Bing's own `/images/search?q=...&id=...`, with no `purl`, no `t` and no `mediaurl`;
+every label, key and address is invented. The live tiles also carry an `href` through Bing's
+`/ck/a` redirect, which this folder's hygiene check forbids, so those are built in the test
+file. Parser `bing-web/2` reads it as `text_search`.
 
 No engine showed a page without matches: a picture of random noise got visual matches on both,
 so there is no `no_results` fixture and the parsers never answer `no_results`.

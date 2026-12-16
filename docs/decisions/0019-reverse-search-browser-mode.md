@@ -117,6 +117,33 @@ Found while recording, and decided in the same session:
   both engines, so no markup for "nothing found" is known. A page without readable tiles stays
   `unknown` and ends `parse_failed` rather than claiming that nothing was found.
 
+### Amendment (2026-12-16, M8-08): Bing's text-search answer
+
+Decided by the maintainer on 2026-12-16, from the pilot of the open mode (M8-06: Bing ended
+`parse_failed` on 14 of 35 calls, in 11 runs; three runs were left without a reverse search),
+and implemented in M8-08. After an upload, Bing sometimes shows images for a text query of its
+own label for the picture instead of visual matches: the tab bar and tiles that name no page
+(`purl`) and no picture (`mediaurl`), each leading to Bing's own `/images/search` (likely the
+tile variant of B-146, now seen with a window too).
+
+- **Section 4:** "one search per engine per call" becomes: at most three searches a call
+  (`MAX_SEARCHES`), a new one only after the text-search answer, each in a new temporary
+  profile, with the same upload copy and under the same consent (`--allow-upload`). After any
+  other outcome the call never searches again. The page and screenshot saved are the last
+  search's; a warning names each repeat.
+- **Section 5:** `page_state` may also return `text_search` (Bing only, `bing-web/2`), read from
+  structure: the tab bar, at least one tile, no readable tile, and every tile's data `url` or
+  link leading to Bing's own `/images/search` without a `mediaurl` (directly or through a
+  `/ck/a` redirect). Its tiles are never read. The search ends at once on it (no 45 s wait).
+- **Section 6:** the outcome `text_search`, and `browser.searches`, the number of uploads the
+  call made (1-3; null for `--from-page` and for records written before). `network` lists every
+  search's navigations in order; each search's upload `POST` carries the upload copy's size,
+  and only the last search's final page carries the saved page's size.
+- **Section 7:** `text_search` is exit 3, as the other outcomes that say nothing about the
+  picture; the agent does not call the script again for the same picture and engine.
+- **Section 11:** a call may upload the same copy to Bing up to three times; `DATA-SOURCES.md`
+  says so in the Bing row.
+
 ### 1. A new script, `browsersearch.py`
 
 One job: search one engine with the subject's picture in a local browser and write the
@@ -226,14 +253,16 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
    - Parse the saved HTML (section 5), then close the browser.
 
 There is one search per engine per call, and the agent calls the script once per engine per
-subject.
+subject. (M8-08 amendment: up to three searches a call, only after Bing's text-search answer,
+each in a new temporary profile with the same upload copy.)
 
 ### 5. Parsers
 
 - **Modules.** One per engine: `irr_common/engines/bing_web.py` and
   `irr_common/engines/lens_web.py`. Each uses the standard library's `html.parser` only and
   imports neither Playwright nor Pillow.
-- **`page_state(html)`** returns `results`, `no_results`, `blocked`, `consent` or `unknown`. It
+- **`page_state(html)`** returns `results`, `no_results`, `blocked`, `consent` or `unknown`
+  (M8-08 amendment: Bing's also `text_search`). It
   decides from the HTML's structure alone, never its wording, so a saved page gives the same
   answer live and on replay, in any interface language. (M3-17 amendment: the parsers never
   answer `no_results`, since no engine showed a page without matches; see above.)
@@ -266,7 +295,8 @@ the schema stays major 1.
   - the browser (`chrome`, `msedge` or `chromium`) and its version, and `headless` (all `null`
     for `--from-page`);
   - the outcome: `ok`, `no_results`, `blocked`, `consent`, `timeout`, `parse_failed` or
-    `unavailable` (a network error);
+    `unavailable` (a network error) (M8-08 amendment: or `text_search`, and `searches`, the
+    number of uploads);
   - the saved page and screenshot, as input references.
 - **Candidates** are ordinary `irr.revsearch/1` candidates: `engine` `bing` or `google-lens`,
   `imported` false, `rank` in page order, `crawl_date` null. Their origin resolves to
@@ -290,7 +320,8 @@ the schema stays major 1.
   file.
 - **3:**
   - no browser, or browser mode offline;
-  - or the outcome `blocked`, `consent`, `timeout`, `parse_failed` or `unavailable`.
+  - or the outcome `blocked`, `consent`, `timeout`, `parse_failed` or `unavailable` (M8-08
+    amendment: or `text_search`).
 
   The envelope is still written for any outcome, with the page and screenshot, so the agent can
   see what happened and move to the next provider. `--from-page` follows the same rule for its
@@ -434,7 +465,9 @@ confirmed this on 2026-11-05.
 `docs/DATA-SOURCES.md` records, for Bing and Google Lens in browser mode, the pages used, the
 terms of use, the robots.txt lines and the limits that apply, with the date checked, as for
 every service the skill uses. `SKILL.md` (M6-01) tells the person, when asking for consent,
-that the search runs through the engines' public web pages in their own browser.
+that the search runs through the engines' public web pages in their own browser. (M8-08
+amendment: one call may upload the same copy to Bing up to three times, only after its
+text-search answer.)
 
 ## Consequences
 
