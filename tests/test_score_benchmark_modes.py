@@ -509,9 +509,15 @@ def test_the_benchmark_page_describes_the_scoring_per_mode() -> None:
 
 
 def test_the_v1_results_on_the_benchmark_page_are_unchanged() -> None:
-    """The page's "Results" section, to its end, as it was before this task."""
+    """The page's "Results" section, up to the next level-2 heading, as it was before this task.
+
+    A section after it (the M8-06 pilot) does not change the pin; an edit inside it does.
+    """
     text = BENCHMARK_MD.read_text("utf-8")
-    results = text[text.index("\n## Results\n") :]
+    start = text.index("\n## Results\n")
+    end = text.find("\n## ", start + 1)
+    results = text[start:] if end == -1 else text[start:end]
+    assert results.endswith("\n")
     assert hashlib.sha256(results.encode("utf-8")).hexdigest() == RESULTS_SHA256
 
 
