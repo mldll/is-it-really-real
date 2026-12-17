@@ -250,9 +250,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py verdict --run <run>
 ```
 
 **10. Image and report** (`references/media-method.md`, "Writing the report"). Both refuse a
-verdict older than the board. Mode `agent` (the default) needs your draft (`--text`), `noted` a
-note (`--note`), `strict` neither; add `--search-skipped declined|no-provider|failed` when no
-reverse search ran. An open run adds your verdict (`references/open-mode.md`, "The verdict").
+verdict older than the board. Mode `agent` (default) needs your draft (`--text`), `noted` a note
+(`--note`), `strict` neither. No reverse search ran: `--search-skipped declined|no-provider|failed`
+(open: or `chosen`, `--search-skipped-why`). Open runs add your verdict (`references/open-mode.md`).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/evidence.py --run <run>

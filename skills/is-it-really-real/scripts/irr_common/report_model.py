@@ -304,6 +304,21 @@ class SearchesSection(BaseModel):
     skip_reason: SkipReason | None
     skip_notice: str | None
     browser_only_notice: str | None
+    skip_why: AgentText | None = None  # the agent's reason, with skip reason `chosen` only
+
+    @model_serializer(mode="wrap")
+    def _without_skip_why(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A record without the agent's reason is written as before M9-01: no `skip_why` key.
+        data = handler(self)
+        if isinstance(data, dict) and data.get("skip_why") is None:
+            data.pop("skip_why", None)
+        return data
+
+    @model_validator(mode="after")
+    def _skip_why_with_chosen(self) -> "SearchesSection":
+        if (self.skip_why is not None) != (self.skip_reason == "chosen"):
+            raise ValueError("skip_why is given exactly when skip_reason is chosen")
+        return self
 
 
 class Credit(BaseModel):

@@ -60,6 +60,7 @@ __all__ = [
     "REFUSED_LABELS",
     "SKIP_LINE",
     "SKIP_REASONS",
+    "SKIP_WHY_LINE",
     "TAG_NEVER_A_GATE",
     "TAG_SENTENCES",
     "TERMS_PATH",
@@ -580,12 +581,16 @@ NEAR_LIMIT_HOLD_LOOKUP = (
 
 # --- 7. Searches ---------------------------------------------------------------------------
 
-SkipReason = Literal["declined", "no-provider", "failed"]
+SkipReason = Literal["declined", "no-provider", "failed", "chosen"]
 SKIP_REASONS: dict[SkipReason, str] = {
     "declined": "the person did not agree to the upload",
     "no-provider": "no search provider was available",
     "failed": "every provider ended with an error",
+    # Open runs only (ADR-0035 section 4, M9-01): the agent left the search out, with its reason.
+    "chosen": "the agent chose not to run it",
 }
+# The agent's reason for a `chosen` skip, after the skip notice in report.md and answer.md.
+SKIP_WHY_LINE = "The agent's reason: {why}"
 
 
 def skip_notice(reason: SkipReason) -> str:

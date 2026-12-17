@@ -60,16 +60,26 @@ A reverse search or fact-check search you leave out shows in the report, which `
 writes from the run's records. Any other step you leave out shows only where your draft says so,
 so name it there. Runs are compared by what their reports show.
 
-- **Reverse search (step 3).** `report.py` names the reason when no reverse search ran, and its
-  only reasons are these:
+- **Reverse search (step 3).** `report.py` names the reason when no reverse search ran:
   - `declined`: the person said no to the upload;
   - `no-provider`: no key, no browser and no browser tool of your own;
-  - `failed`: every provider ended with an error.
+  - `failed`: every provider ended with an error;
+  - `chosen`: the person allowed the upload and you left the search out (open runs only).
 
-  So a reverse search the person allowed is not skipped by choice. Run at least one stage of the
-  procedure that searches (`search-strategy.md`, "The procedure"; the APIs search nothing without
-  a key). After a stage, you may decide that the later stages would add nothing; the report's
-  "Searches run" lists what ran.
+  The strict procedure stays the default plan: when the upload is allowed, run at least one stage
+  that searches (`search-strategy.md`, "The procedure"; the APIs search nothing without a key).
+  After a stage, you may decide that the later stages would add nothing; the report's "Searches
+  run" lists what ran. Leave the whole search out only when the run's own evidence already settles
+  what an earlier copy would show (for example a C2PA capture record that dates the picture),
+  never to save time alone. Then pass the reason in one sentence:
+
+  ```bash
+  uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --verdict <verdict> --confidence <confidence> --verdict-sentence "<sentence>" --search-skipped chosen --search-skipped-why "<reason>"
+  ```
+
+  The report and the answer show the skip notice "(the agent chose not to run it)" and the line
+  "The agent's reason: <reason>". The reason is checked as your verdict sentence is (at most 300
+  characters, no other verdict named). A strict run refuses `chosen`.
 - **Fact-check search (step 4).** It sends words only, so it needs no "yes". In an open run, bring
   the review pages you find by text into the run as step 4 does: their addresses in a results
   file for `factcheck.py import`, then `fetch.py --candidates` on the record it prints, and
@@ -216,7 +226,8 @@ Keep in the answer:
 
 - one line with the rules' verdict, as `report/answer.md` gives it, with "The agent's verdict
   differs from the rules'." when it does;
-- the skip notice, when no reverse search ran;
+- the skip notice, when no reverse search ran, and your reason after it when you left the search
+  out (`chosen`);
 - the person rules of `SKILL.md`, "Answer": nothing about a private person beyond what the claim
   or post holds, a public figure named only as the claim or review names them, and nothing about
   a person's conduct, reputation or legal matters, even when a source says it.

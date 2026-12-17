@@ -294,7 +294,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
   `--note`, `strict` neither (exit 2 for a wrong one).
 - `--search-skipped declined|no-provider|failed` is required when no reverse search ran (and
   refused when one did): `declined` the person said no to the upload, `no-provider` no key, no
-  browser and no browser tool, `failed` every provider ended with an error.
+  browser and no browser tool, `failed` every provider ended with an error. An open run may also
+  give `chosen` (the agent left the search out) with `--search-skipped-why "<reason>"`, required
+  with it and refused otherwise (`open-mode.md`, "Choosing steps"); a strict run refuses `chosen`.
 - Exit 1 "run board.py verdict first": the verdict is missing or older than the board. Exit 1
   also when `board.json` was edited by hand (its settings or withdrawals differ from what
   `board.py` recorded): start a new run.
