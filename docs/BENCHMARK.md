@@ -432,7 +432,9 @@ start of a run to its answer, and to set the agent's verdict beside the rules'. 
   and the video bench-held-0011).
 - **Unattended runs** (ADR-0035, section 6): one fresh headless Claude Code session per item and label, each in
   its own work folder. The prompt was the item's prompt with fixed answers to the opening questions: the upload
-  allowed, nobody at the screen, so no Google Lens window and no browser tool of the agent's own. The reverse
+  allowed, nobody at the screen, so no Google Lens window and no browser tool of the agent's own. A last line, a
+  departure from a person's prompt, said that the session could run only the skill's scripts, one per command,
+  without `cd`, `&&` or shell variables. The reverse
   search was therefore Bing in a browser window, beside the agent's own web search. A session could run only the
   skill's scripts, its web search and files inside its work folder, without a permission prompt; the time limit
   was 30 minutes for a photo and 90 for the video. What started the sessions is not part of this repository.
@@ -476,7 +478,7 @@ in `open-b`), `FACTCHECK_AI` (bench-held-0006), `FACTCHECK_EDIT` (bench-held-000
   95 % interval of 65 % to 100 %.
 - **The runs.** All 24 unattended runs finished within their limits; none asked a question, and no call was
   refused. One run was started again after the agent's usage limit stopped it in its first minute. The video took
-  13 to 14 minutes, the photos 4 to 9.
+  about 13 to 14 minutes, the photos 4 to 9.
 - **The fixed frame held.** Every run started with the board and the intake and ended with the board's check, the
   verdict and `report.py`. The open runs ran every step of the procedure with three exceptions, each named in the
   report's "What was checked": bench-held-0012 in `open-a` and bench-held-0011 in the attended run made no
@@ -504,11 +506,12 @@ verdict the rules had reached. Why the rules could not decide:
 **Spread.** The two models gave the same verdict on all 8 items; only the confidence differed (`medium` from
 `open-a` where `open-b` gave `high` on bench-held-0008, bench-held-0012 and bench-dev-0008). Their rules' verdicts
 differed on bench-held-0009 only, where Bing listed the review in the `open-b` run and not in the `open-a` run.
-Beside `strict-a`, the spread has two values on the four items the rules missed in every label.
+With `strict-a`'s rules' verdict counted, the spread has two values on the four items the rules missed in every
+label (bench-held-0005, -0008, -0011 and -0012) and one on the other four.
 
 **Bing.** 14 of 35 Bing searches ended `parse_failed`: Bing answered with pictures for a text search of its own
-label of the photo, not with visual matches. Every agent tried again once; three runs failed twice and had no
-reverse search, which their reports said. Fixed since (M8-08, below).
+label of the photo, not with visual matches. Each run whose search failed tried once more; three runs failed twice
+and had no reverse search, which their reports said. M8-08 followed (below).
 
 ### After the fixes (M8-07, M8-08)
 
@@ -523,7 +526,8 @@ re-scored; the tables above stay the pilot's runs as made.
   Bing search had failed, still says that no reverse search ran.
 - **Two new unattended runs** (`claude-sonnet-5-5`, open) of bench-held-0006 and bench-held-0009: each agent
   imported the reviews with `factcheck.py import`, and the rules gave `AI_GENERATED` (medium, `FACTCHECK_AI`) and
-  `MANIPULATED` (medium, `FACTCHECK_EDIT`), the same as the agent's verdict.
+  `MANIPULATED` (medium, `FACTCHECK_EDIT`), the same as the agent's verdict. In the bench-held-0006 run Bing still
+  gave the text-search answer three times: the run had no reverse search, and its report said so.
 - **Bing pages read again:** the three pages that had failed twice read as the text-search answer; the other 24
   saved pages give the same candidates as before.
 - **Eight direct Bing searches:** six gave results on the first search, one after a text-search answer on the
