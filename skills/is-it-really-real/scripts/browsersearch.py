@@ -226,6 +226,9 @@ def run_search(
         elif state == "no_results":
             return "no_results"
         elif state == "text_search":
+            # Ends on the first poll that reads it, with no extra poll to wait for a late visual
+            # answer: the M8-06 re-check saw no `text_search` read early (24 saved `ok` pages, 6
+            # first-search `ok` calls), so the maintainer kept it so on 2026-12-17.
             return "text_search"
         elif state == "blocked" and headless:
             return "blocked"

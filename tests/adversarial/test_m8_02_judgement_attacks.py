@@ -1,11 +1,11 @@
 """Adversarial tests for the `judgement` setting recorded on the board (M8-02, ADR-0035 section 1).
 
-Rules attacked (docs/dev/tasks/M8-02-judgement-setting.md, "The conflict rule", D2): the open
-judgement needs report `agent`, and a conflict is never resolved silently: `board.py init` either
-refuses it or records report `agent` with source `run (judgement open)`, and only when the run
-itself chose `--judgement open`. D2: "Sources are checked against their values ... A hand-edited
-board that breaks this does not load (exit 2)". `board_model.checked_settings` checks each
-recorded setting on its own; it never checks the two against each other, so a board holding a
+Rules attacked (ADR-0035 section 1, `docs/ARCHITECTURE.md` "Settings"): the open judgement needs
+report `agent`, and a conflict is never resolved silently: `board.py init` either refuses it or
+records report `agent` with source `run (judgement open)`, and only when the run itself chose
+`--judgement open`. M8-02 decided that sources are checked against their values, and that a
+hand-edited board that breaks this does not load (exit 2). `board_model.checked_settings` checks
+each recorded setting on its own; it never checks the two against each other, so a board holding a
 pair `board.py init` can never record (the override's source beside a judgement that is not the
 run's `open`, or `open` beside report `noted`/`strict`) loads, and `board.py show` prints it as the
 run's settings. Each test is a successful attack: it fails until the implementation is fixed.
