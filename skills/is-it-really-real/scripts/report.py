@@ -471,6 +471,10 @@ def run_report(
     else:
         if mode != "agent":  # pragma: no cover - board.py init records report agent for open
             raise BadInputError(f"an open run needs report mode agent, not {mode}")
+        # An open run's checks run in this order (M8-03): the flags (exit 2) before the verdict
+        # is read, then the items the draft names (exit 2), then the wording (exit 1): the
+        # draft, then --verdict-sentence and --why-new. A test across several broken rules is
+        # backlog B-351.
         opened = check_open_flags(flags)
     current = current_verdict(run)
     # The board the verdict was checked against; the mode came from the same board.

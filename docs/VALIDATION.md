@@ -490,3 +490,55 @@ milestone closes on those results when no file outside `docs/` changed since tha
   `b106cfa` checks still hold.
 - Issues and where they went: the four fixes M7-07 to M7-10 before the release; the rest is
   B-309 to B-340 (B-315 to be decided before the release).
+
+### M8 Agent judgement (closed 2026-12-17)
+
+- **The pilot of the open judgement mode (M8-06, runs 2026-12-15 and 2026-12-16, skill commit `677c38d`).** Eight
+  items of set `v1`, which is no longer held out, so never a headline: four the first run passed and four strict
+  misses. Each was run three times, unattended: open with `claude-opus-5-5` (`open-a`), open with
+  `claude-sonnet-5-5` (`open-b`), and strict with `claude-opus-5-5` (`strict-a`). Each run was a fresh headless
+  Claude Code session in its own work folder, with fixed answers to the opening questions: the upload allowed,
+  nobody at the screen, so Bing in a window and no Google Lens. Two more runs were attended, open, with the real
+  questions. Keyless, on native Windows 11 with Chrome; the screen was locked during the batch, and the Bing
+  window still worked. Method, items and tables: [`BENCHMARK.md`](BENCHMARK.md#pilot-of-the-open-judgement-mode-m8-06).
+- **Result:**
+  - The agent's verdict was a pass in 18 of 18 runs, with both models and no new label.
+  - The rules' verdict, `pass / miss / wrong`: `strict-a` 4 / 4 / 0, the same outcomes as in M7; `open-a` 2 / 6 / 0;
+    `open-b` 3 / 5 / 0.
+  - No verdict was wrong.
+  - In all 13 disagreements the rules gave `UNVERIFIED` and the agent matched the fact-check.
+  - The two models gave the same verdicts on all 8 items; only the confidence differed, on 3 items.
+  - All 24 unattended runs finished within their limits (photos 4-9 minutes, the video 13-14). None asked a
+    question, and none had a refused call.
+- **Findings:**
+  - The rules decided less often in open runs: `open-mode.md` sent review pages found by text through
+    `fetch.py --url`, which gives no fact-check gate. Fixed by M8-07 (`factcheck.py import`).
+  - Bing answered 14 of 35 uploads with images for a text search of its own label. M8-08 recognises the answer
+    as `text_search` and searches again in a new profile, at most three searches a call.
+  - The scorer's per-label Markdown is wide (B-345).
+- **Linux:** every rules' verdict of the pilot (the 24 runs, the 2 attended runs and the lock check, a run made
+  first with the screen locked) was derived again offline in a container from the pilot commit, with no
+  network: all equal.
+- **Re-check after the fixes (2026-12-16, `ba1843c`)**, instead of a second batch:
+  - Offline replays of three open runs with the review imported by `factcheck.py import` decide by
+    `FACTCHECK_AI` and `FACTCHECK_EDIT`, and a failed Bing search stays stated in the report.
+  - The three Bing pages that had failed twice read as `text_search`; the other 24 saved pages give the same
+    candidates as before.
+  - Two new unattended open runs (`claude-sonnet-5-5`) imported the reviews, and the rules decided as the agent
+    did.
+  - Of eight direct Bing calls, six gave results on the first search and one on the second. One met a third
+    answer, Bing's web search for its label, which still ends `parse_failed` (B-344).
+  - Ending a search on the first poll that reads `text_search` was kept: no early reading was seen.
+- Release checks, on `ba1843c` (`main` after M8-07 and M8-08), run one after another:
+
+| Check | Result |
+|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.15.3) | 9,990 passed, 9 skipped, 43 xfailed |
+| Windows, Python 3.11 | 9,888 passed, 111 skipped, 6 deselected, 43 xfailed |
+| Windows, Python 3.14 | 9,911 passed, 88 skipped, 6 deselected, 43 xfailed |
+
+  After `ba1843c`, the pilot section of `BENCHMARK.md` (#216) changed one test (the pin of the v1 "Results" section),
+  and the close changed test docstrings and two comments in the skill, no code. On 2026-12-17 the maintainer
+  confirmed that the recorded checks still hold.
+- Issues and where they went: M8-07 and M8-08 before the close; the rest is B-344 to B-353 (B-344 and B-345
+  from the pilot; the open questions of the open mode's wording and skipped searches, B-348 to B-350).

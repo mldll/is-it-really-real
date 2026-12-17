@@ -70,7 +70,7 @@ def open_flags(*flags: str, draft: str, tmp_path: Path) -> list[str]:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stated gap, a follow-up of M8-03 and M8-04 for the maintainer: a new label may "
+    reason="stated gap, backlog B-348 (M8-03, M8-04), for the maintainer: a new label may "
     "spell another verdict's name, and a nearest of UNVERIFIED needs no item or confidence",
 )
 def test_m8_04_a_new_label_naming_another_verdict_and_resting_on_no_item_is_refused(
@@ -98,7 +98,7 @@ def test_m8_04_a_new_label_naming_another_verdict_and_resting_on_no_item_is_refu
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stated gap, a follow-up of M8-04: the open wording check allows the agent's nearest "
+    reason="stated gap, backlog B-348 (M8-04): the open wording check allows the agent's nearest "
     "verdict, so a sentence that copies the rules' line is not refused (open-mode.md says never "
     "to attribute the agent's verdict to the rules)",
 )
@@ -126,10 +126,9 @@ def test_m8_04_the_agent_sentence_cannot_restate_the_rules_line_with_its_own_ver
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stated gap, a follow-up of M8-04 (pre-existing in every run that follows SKILL.md "
-    "step 4 as written): report.py counts an import of links found by text as a reverse "
-    "search that ran; "
-    "open-mode.md sends such leads through fetch.py --url instead",
+    reason="stated gap, backlog B-350 (M8-04): report.py counts an import of links found by "
+    "text as a reverse search that ran; since M8-07 SKILL.md step 4, search-strategy.md and "
+    "open-mode.md send review pages found by text through factcheck.py import instead",
 )
 def test_m8_04_a_declined_upload_stays_stated_after_importing_text_search_links(
     ooc_open: RunDir,  # noqa: F811 - fixture
@@ -139,12 +138,13 @@ def test_m8_04_a_declined_upload_stays_stated_after_importing_text_search_links(
     """Invariant (ADR-0035 section 4: "The report's 'Searches run' and the skip notice stay, so a
     skipped search is stated"; open-mode.md "Choosing steps": when no reverse search ran,
     `report.py` names the reason, `declined` when the person said no to the upload). Attack:
-    the person declined the upload; following open-mode.md "Your own tools", the agent runs its
-    own web search by text and imports the result links with `revsearch.py import --engine
-    manual` (also search-strategy.md, "Fact-check search"). `report.py` counts that import as a
-    reverse search that ran: `--search-skipped declined` is refused (exit 2) and the report and
-    answer carry no skip notice, although no picture was searched. (The same holds in a strict
-    run through step 4's manual import; the open mode's own-tools path adds a second route.)"""
+    the person declined the upload; the agent runs its own web search by text and imports the
+    result links with `revsearch.py import --engine manual` (what SKILL.md step 4 and
+    search-strategy.md, "Fact-check search", said before M8-07; since M8-07 they and open-mode.md
+    send review pages found by text through `factcheck.py import`, so only an agent that departs
+    from them meets this). `report.py` counts that import as a reverse search that ran:
+    `--search-skipped declined` is refused (exit 2) and the report and answer carry no skip
+    notice, although no picture was searched. The same holds in a strict run."""
     results = write(tmp_path, "links.txt", "https://review.example.org/fact-check-flood\n")
     ok(revsearch.main, ["import", "--run", str(ooc_open.path), "--engine", "manual",
                         "--results", str(results)], capsys)  # fmt: skip
