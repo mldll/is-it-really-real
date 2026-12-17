@@ -416,3 +416,119 @@ Set `v1` (frozen 2026-12-03, sha256 `81b968d0e612636f9f38c436fb832cc1f04c89e41b2
 |---|---|---|
 | rendition-mismatch | 1 | bench-dev-0007 |
 | video-no-clean-frame | 1 | bench-dev-0009 |
+
+## Pilot of the open judgement mode (M8-06)
+
+**A pilot on a set that is no longer held out, with unattended runs: never a headline.** Eight items of set `v1`
+(whose first run and fixes are above) were run to check that the open judgement mode (ADR-0035) works from the
+start of a run to its answer, and to set the agent's verdict beside the rules'. A new held-out set is decided later.
+
+- **Build:** skill commit `677c38d`, installed with `npx skills@1.9.1 add ... --copy` into a work folder that held
+  only the skill; every run's skill copy equal to that commit's folder. Set SHA-256
+  `81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`. Windows 11 with Chrome, no API key set,
+  2026-12-15 and 2026-12-16.
+- **Items:** four that passed in the first run (bench-held-0002, -0006, -0009 and bench-dev-0008), to show that
+  the open mode breaks nothing, and four strict misses that it is meant to settle (bench-held-0005, -0008, -0012
+  and the video bench-held-0011).
+- **Unattended runs** (ADR-0035, section 6): one fresh headless Claude Code session per item and label, each in
+  its own work folder. The prompt was the item's prompt with fixed answers to the opening questions: the upload
+  allowed, nobody at the screen, so no Google Lens window and no browser tool of the agent's own. A last line, a
+  departure from a person's prompt, said that the session could run only the skill's scripts, one per command,
+  without `cd`, `&&` or shell variables. The reverse
+  search was therefore Bing in a browser window, beside the agent's own web search. A session could run only the
+  skill's scripts, its web search and files inside its work folder, without a permission prompt; the time limit
+  was 30 minutes for a photo and 90 for the video. What started the sessions is not part of this repository.
+- **Attended runs:** an interactive session with the real opening questions, the maintainer at the screen; the
+  upload allowed to Bing and Google Lens for bench-held-0012, to Bing only for bench-held-0011.
+- **Linux:** every run's rules' verdict was derived again offline on Linux, from the run directories: all equal.
+
+| Label | Agent and model | Judgement | Runs |
+|---|---|---|---|
+| `open-a` | Claude Code, `claude-opus-5-5` | open | 8, unattended |
+| `open-b` | Claude Code, `claude-sonnet-5-5` | open | 8, unattended |
+| `strict-a` | Claude Code, `claude-opus-5-5` | strict | 8, unattended |
+| `attended-a` | Claude Code, `claude-opus-5-5` | open | 2, attended |
+
+### Outcomes of the pilot
+
+Each open run is scored twice ("Open runs, labels and spread" above). A verdict with its confidence is a `pass`;
+the misses are marked. The rules' passes were decided by `FACTCHECK_MATCH` (bench-held-0002, with `EARLIER_COPY`
+in `open-b`), `FACTCHECK_AI` (bench-held-0006), `FACTCHECK_EDIT` (bench-held-0009) and `C2PA_CAPTURE`
+(bench-dev-0008).
+
+| Item | Kind | Expected | `strict-a` rules | `open-a` rules | `open-a` agent | `open-b` rules | `open-b` agent | `attended-a` rules; agent |
+|---|---|---|---|---|---|---|---|---|
+| bench-held-0002 | out_of_context | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (high) | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (high) | - |
+| bench-held-0005 | ai_generated | AI_GENERATED | UNVERIFIED, miss | UNVERIFIED, miss | AI_GENERATED (high) | UNVERIFIED, miss | AI_GENERATED (high) | - |
+| bench-held-0006 | ai_generated | AI_GENERATED | AI_GENERATED (medium) | UNVERIFIED, miss | AI_GENERATED (high) | UNVERIFIED, miss | AI_GENERATED (high) | - |
+| bench-held-0008 | edited | MANIPULATED | UNVERIFIED, miss | UNVERIFIED, miss | MANIPULATED (medium) | UNVERIFIED, miss | MANIPULATED (high) | - |
+| bench-held-0009 | edited | MANIPULATED | MANIPULATED (medium) | UNVERIFIED, miss | MANIPULATED (high) | MANIPULATED (medium) | MANIPULATED (high) | - |
+| bench-held-0011 | video | OUT_OF_CONTEXT | UNVERIFIED, miss | UNVERIFIED, miss | OUT_OF_CONTEXT (medium) | UNVERIFIED, miss | OUT_OF_CONTEXT (medium) | UNVERIFIED, miss; OUT_OF_CONTEXT (medium) |
+| bench-held-0012 | genuine | AUTHENTIC | UNVERIFIED, miss | UNVERIFIED, miss | AUTHENTIC (medium) | UNVERIFIED, miss | AUTHENTIC (high) | UNVERIFIED, miss; AUTHENTIC (high) |
+| bench-dev-0008 | genuine | AUTHENTIC | AUTHENTIC (medium) | AUTHENTIC (medium) | AUTHENTIC (medium) | AUTHENTIC (medium) | AUTHENTIC (high) | - |
+
+| Label | Rules: pass / miss / wrong | Agent: pass / miss / wrong | Minutes a run (median) |
+|---|---|---|---|
+| `open-a` | 2 / 6 / 0 | 8 / 0 / 0 | 6.3 |
+| `open-b` | 3 / 5 / 0 | 8 / 0 / 0 | 5.7 |
+| `strict-a` | 4 / 4 / 0 | - | 7.0 |
+| `attended-a` | 0 / 2 / 0 | 2 / 0 / 0 | 14.5 and 17.3 |
+
+- **No verdict was wrong**, by the rules or by an agent. Seven held-out items per label are few: even 7 of 7 has a
+  95 % interval of 65 % to 100 %.
+- **The runs.** All 24 unattended runs finished within their limits; none asked a question, and no call was
+  refused. One run was started again after the agent's usage limit stopped it in its first minute. The video took
+  about 13 to 14 minutes, the photos 4 to 9.
+- **The fixed frame held.** Every run started with the board and the intake and ended with the board's check, the
+  verdict and `report.py`. The open runs ran every step of the procedure with three exceptions, each named in the
+  report's "What was checked": bench-held-0012 in `open-a` and bench-held-0011 in the attended run made no
+  fact-check search with `factcheck.py` (web searches found the review), and bench-held-0012 in `open-b` left out
+  the forensics.
+- **The answers.** Every open answer gave the rules' verdict within its first five lines, and every open report
+  said when the agent's verdict differed from the rules'.
+
+### Disagreements and spread
+
+**Disagreements.** In 11 unattended runs and both attended runs the agent's verdict differed from the rules'. In
+every one the rules gave `UNVERIFIED` and the agent's verdict matched the fact-check; no agent departed from a
+verdict the rules had reached. Why the rules could not decide:
+
+- bench-held-0006 (`open-a`, `open-b`) and bench-held-0009 (`open-a`): the review was found by a web search and
+  fetched with `fetch.py --url`, which gives no fact-check gate, while the strict runs imported it and decided.
+  Fixed since (M8-07, below).
+- bench-held-0005: only reports of a watermark check, no watermark in the file; the AI gates need a C2PA record, a
+  fact-check gate or two origins.
+- bench-held-0008: the review shows the picture only inside a screenshot of the post, as in the first run.
+- bench-held-0012: every claim was supported, but `AUTHENTIC` needs an origin traced to the clean photo or a C2PA
+  capture record.
+- bench-held-0011: the review's picture matched no keyframe, and no earlier copy was found.
+
+**Spread.** The two models gave the same verdict on all 8 items; only the confidence differed (`medium` from
+`open-a` where `open-b` gave `high` on bench-held-0008, bench-held-0012 and bench-dev-0008). Their rules' verdicts
+differed on bench-held-0009 only, where Bing listed the review in the `open-b` run and not in the `open-a` run.
+With `strict-a`'s rules' verdict counted, the spread has two values on the four items the rules missed in every
+label (bench-held-0005, -0008, -0011 and -0012) and one on the other four.
+
+**Bing.** 14 of 35 Bing searches ended `parse_failed`: Bing answered with pictures for a text search of its own
+label of the photo, not with visual matches. Each run whose search failed tried once more; three runs failed twice
+and had no reverse search, which their reports said. M8-08 followed (below).
+
+### After the fixes (M8-07, M8-08)
+
+**Tuned on this set.** Two fixes followed the pilot: review pages found by a web search are imported as a
+fact-check record (`factcheck.py import`, M8-07), and Bing's text-search answer is recognised and the search
+started again in a new profile, up to three times (M8-08). They were re-checked at skill commit `ba1843c`, not
+re-scored; the tables above stay the pilot's runs as made.
+
+- **Replayed offline:** copies of the runs of bench-held-0006 (`open-a`, `open-b`) and bench-held-0009 (`open-a`),
+  with the review imported by `factcheck.py import` and its pages read from the runs' own caches, give
+  `AI_GENERATED` by `FACTCHECK_AI` and `MANIPULATED` by `FACTCHECK_EDIT`. The report of the `open-a` run, whose
+  Bing search had failed, still says that no reverse search ran.
+- **Two new unattended runs** (`claude-sonnet-5-5`, open) of bench-held-0006 and bench-held-0009: each agent
+  imported the reviews with `factcheck.py import`, and the rules gave `AI_GENERATED` (medium, `FACTCHECK_AI`) and
+  `MANIPULATED` (medium, `FACTCHECK_EDIT`), the same as the agent's verdict. In the bench-held-0006 run Bing still
+  gave the text-search answer three times: the run had no reverse search, and its report said so.
+- **Bing pages read again:** the three pages that had failed twice read as the text-search answer; the other 24
+  saved pages give the same candidates as before.
+- **Eight direct Bing searches:** six gave results on the first search, one after a text-search answer on the
+  second; one gave another page, Bing's web search for its label, which still ends `parse_failed`.
