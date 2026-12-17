@@ -513,7 +513,13 @@ def _mode_status(result: RevsearchResult) -> tuple[Any, SearchStatus]:
     return mode, "ok" if result.candidates else "no_results"
 
 
-def _searches(reader: _Reader, skip_reason: SkipReason | None) -> SearchesSection:
+def _searches(
+    reader: _Reader, skip_reason: SkipReason | None, skip_why: AgentText | None = None
+) -> SearchesSection:
+    """Section 7. `skip_reason` states why no reverse search ran (refused when one ran, required
+    when none did); `skip_why` is the agent's reason, given with `chosen` only (M9-01: an open
+    run's agent left the search out, ADR-0035 section 4; `report.py` checks the pair). A stated
+    reason says why no search ran, not that leaving it out was right."""
     match_rows = [
         row
         for _, result in reader.recorded_models(MATCH_SCHEMA, MatchResult)
@@ -555,10 +561,11 @@ def _searches(reader: _Reader, skip_reason: SkipReason | None) -> SearchesSectio
         )
     if not ran and skip_reason is None:
         raise BadInputError(
-            "no reverse search ran in this run: pass --search-skipped declined, no-provider or "
-            "failed to state why",
+            "no reverse search ran in this run: pass --search-skipped declined, no-provider, "
+            "failed or chosen to state why",
             hint="declined: the person did not agree to the upload; no-provider: no provider "
-            "was available; failed: every provider ended with an error",
+            "was available; failed: every provider ended with an error; chosen (open run, with "
+            "--search-skipped-why): you left it out",
         )
     if skip_reason == "failed" and not any(r.status in FAILED_STATUSES for r in rows):
         raise BadInputError(
@@ -574,6 +581,7 @@ def _searches(reader: _Reader, skip_reason: SkipReason | None) -> SearchesSectio
         skip_reason=skip_reason,
         skip_notice=skip_notice(skip_reason) if skip_reason is not None else None,
         browser_only_notice=BROWSER_ONLY if browser_only else None,
+        skip_why=skip_why,
     )
 
 
@@ -626,6 +634,7 @@ def build_report(
     skip_reason: SkipReason | None,
     terms: VerdictTerms,
     agent_verdict: AgentVerdict | None = None,
+    skip_why: AgentText | None = None,
 ) -> Built:
     """The template report of a current verdict (see the module docstring), with `agent_text`
     (the cleaned draft or note) stored as the agent's, and in an open run the agent's verdict
@@ -671,7 +680,7 @@ def build_report(
         missing=missing,
         copies=_copies(current, timelines),
         evidence=_evidence(current, matches, timelines),
-        searches=_searches(reader, skip_reason),
+        searches=_searches(reader, skip_reason, skip_why),
         evidence_image=_evidence_image(reader, current),
         credits=_credits(reader, (d.result for _, d in sorted(intakes.items()))),
         limits=LIMITS,

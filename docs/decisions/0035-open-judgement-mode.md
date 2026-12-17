@@ -82,6 +82,9 @@ both modes.
   (Note of 2026-12-16, M8-07: a review page found by text reaches the run through `factcheck.py import`, then
   `fetch.py --candidates`; `revsearch.py import` is only for the results of an image search. ADR-0026,
   amendment of 2026-12-16.)
+  (Note of 2026-12-17, M9-01: a reverse search the agent leaves out is stated with `report.py --search-skipped
+  chosen` and the agent's reason (`--search-skipped-why`); open runs only (B-349, decided by the maintainer on
+  2026-12-17).)
 
 ### 5. The report and the answer in the open mode
 

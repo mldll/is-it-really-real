@@ -241,8 +241,10 @@ When the person declined, no provider was available (no key, no browser, no brow
 every provider ended with an error, the answer and the report say, in these words: "Reverse
 image search was not run (<reason>). Earlier copies of this picture were not looked for, so the
 result cannot show that the picture is older than claimed." `report.py --search-skipped
-declined|no-provider|failed` gives the reason. A `links` record (search links only) is not a
-search that ran.
+declined|no-provider|failed` gives the reason. In an open run the agent may also leave the search
+out by choice: `--search-skipped chosen --search-skipped-why "<reason>"` (the notice reads "the
+agent chose not to run it", followed by the agent's reason; `open-mode.md`, "Choosing steps"). A
+`links` record (search links only) is not a search that ran.
 
 ## Keys
 

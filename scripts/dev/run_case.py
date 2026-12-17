@@ -9,10 +9,10 @@ claims, places the case's `files` (copies of `recorded/` files) in the run, runs
 commands, adds the `evidence` items, then runs `board.py check` and `board.py verdict --json`,
 `evidence.py` when `expected.image` names the evidence image, and `report.py` (M6-04) with the
 case's draft (`report-draft.md`, mode `agent`) or note (`report-note.txt`, mode `noted`) and
-its `search_skipped` reason. Every script runs in this process through `run_main`, exactly as
-its entry point does, with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` pointing at the case's
-`recorded/` directory: nothing is fetched, and a request without a recording (an offline miss)
-fails the scenario, whatever the verdict.
+its `search_skipped` reason (with `search_skipped_why` for `chosen`). Every script runs in this
+process through `run_main`, exactly as its entry point does, with `IRR_OFFLINE=1` and
+`IRR_HTTP_FIXTURES` pointing at the case's `recorded/` directory: nothing is fetched, and a
+request without a recording (an offline miss) fails the scenario, whatever the verdict.
 
 Checks: the verdict, its confidence (when given) and the deciding gate tags (`key_gates`, in
 order) against `expected`; the evidence image exists when `expected.image` names it; each
@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = ROOT / "skills" / "is-it-really-real" / "scripts"
@@ -196,13 +196,20 @@ class Case(_Model):
     claims: list[Claim] = []
     files: list[PlacedFile] = []
     pipeline: list[Annotated[list[str], Field(min_length=1)]]
-    search_skipped: Literal["declined", "no-provider", "failed"] | None = None
+    search_skipped: Literal["declined", "no-provider", "failed", "chosen"] | None = None
+    search_skipped_why: str | None = None  # the agent's reason, with `chosen` only (M9-01)
     evidence: list[EvidenceItem] = []
     expected: Expected
     checkpoints: list[Checkpoint | str] = []
     variants: list[Variant] = []
     sources: list[str] = []
     offline: bool
+
+    @model_validator(mode="after")
+    def _why_with_chosen(self) -> "Case":
+        if (self.search_skipped_why is not None) != (self.search_skipped == "chosen"):
+            raise ValueError("search_skipped_why is given exactly when search_skipped is chosen")
+        return self
 
 
 @dataclass(frozen=True)
@@ -400,6 +407,8 @@ def report_argv(case: Case, case_dir: Path, run: Path) -> list[str]:
         argv += ["--note", str(case_dir / NOTE_FILE)]
     if case.search_skipped is not None:
         argv += ["--search-skipped", case.search_skipped]
+    if case.search_skipped_why is not None:
+        argv += ["--search-skipped-why", case.search_skipped_why]
     return argv
 
 

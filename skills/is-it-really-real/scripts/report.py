@@ -55,7 +55,11 @@ strict run, with `judgement` and `agent_verdict` added. A decided agent verdict 
 `{{quote:E<n>}}`); an unknown or withdrawn `E<n>` is refused. The wording check then refuses a
 verdict other than the agent's nearest and the rules' verdict, in the draft and in the flags' text;
 the new label is allowed and claim-status names are not checked. `answer.md` begins with the
-agent's verdict and the rules' instead of the board's verdict line.
+agent's verdict and the rules' instead of the board's verdict line. An open run may also state a
+reverse search it left out by choice (M9-01): `--search-skipped chosen` with the agent's reason in
+`--search-skipped-why` (cleaned and checked as the sentence is), shown after the skip notice in
+`report.md` and `answer.md`; a strict run refuses `chosen`. The reason is the agent's statement,
+not evidence that no earlier copy exists.
 
 Meaning: the report repeats what the board, the verdict and the cited files say; it adds no
 finding and is never cited (`BOARD_OUTPUT_CITED`). In an open run the agent's verdict is the
@@ -138,6 +142,7 @@ class OpenFlags:
     why_new: str | None = None
     confidence: str | None = None
     sentence: str | None = None
+    skip_why: str | None = None  # --search-skipped-why (M9-01)
 
     def given(self) -> list[str]:
         """The flags given, in the order `--help` lists them."""
@@ -147,6 +152,7 @@ class OpenFlags:
             ("--why-new", self.why_new),
             ("--confidence", self.confidence),
             ("--verdict-sentence", self.sentence),
+            ("--search-skipped-why", self.skip_why),
         )
         return [flag for flag, value in named if value is not None]
 
@@ -387,6 +393,28 @@ def _shown_text(raw: str) -> str:
     return URL_RE.sub(" ", shown)
 
 
+def check_skip_why(search_skipped: SkipReason | None, why: str | None) -> AgentText | None:
+    """The agent's reason for a reverse search it left out (M9-01, ADR-0035 section 4), cleaned
+    as the other open texts, or None; BadInputError (exit 2) when `--search-skipped chosen` comes
+    without it, or it comes without `chosen`. Whether a reverse search ran is checked later,
+    with the run's records. A reason says why the agent left the search out, not that the
+    verdict needs no earlier copy."""
+    if search_skipped == "chosen" and why is None:
+        raise BadInputError(
+            "--search-skipped chosen needs --search-skipped-why: the reason you left the reverse "
+            "search out",
+            hint="one sentence; it is shown after the skip notice in the report and the answer",
+        )
+    if why is None:
+        return None
+    if search_skipped != "chosen":
+        raise BadInputError(
+            "--search-skipped-why is taken only with --search-skipped chosen",
+            hint="declined, no-provider and failed state their reason themselves",
+        )
+    return _open_text(why, "--search-skipped-why")
+
+
 def cited_items(raw: str, board: Board, verdict: OpenVerdict) -> list[str]:
     """The active items the draft names (`E<n>`, also inside `{{quote:E<n>}}`), in order of
     first mention, on the text as a reader sees it. BadInputError (exit 2) for an item that is
@@ -461,7 +489,14 @@ def run_report(
     check_mode(mode, text, note)
     flags = flags or OpenFlags()
     opened: OpenVerdict | None = None
+    skip_why: AgentText | None = None
     if board.settings["judgement"].value == "strict":
+        if search_skipped == "chosen":
+            raise BadInputError(
+                "this run's judgement is strict: --search-skipped chosen is not taken",
+                hint="a strict run runs the reverse search when the upload is allowed; state "
+                "why none ran with declined, no-provider or failed",
+            )
         given = flags.given()
         if given:
             raise BadInputError(
@@ -473,9 +508,10 @@ def run_report(
             raise BadInputError(f"an open run needs report mode agent, not {mode}")
         # An open run's checks run in this order (M8-03): the flags (exit 2) before the verdict
         # is read, then the items the draft names (exit 2), then the wording (exit 1): the
-        # draft, then --verdict-sentence and --why-new. A test across several broken rules is
-        # backlog B-351.
+        # draft, then --verdict-sentence, --why-new and --search-skipped-why (M9-01). A test
+        # across several broken rules is backlog B-351.
         opened = check_open_flags(flags)
+        skip_why = check_skip_why(search_skipped, flags.skip_why)
     current = current_verdict(run)
     # The board the verdict was checked against; the mode came from the same board.
     if current.board != board:
@@ -525,6 +561,11 @@ def run_report(
                     if opened.why_new is not None
                     else []
                 ),
+                *(
+                    [(skip_why.text, lambda text: text, "--search-skipped-why")]
+                    if skip_why is not None
+                    else []
+                ),
             ):
                 check_open_wording(
                     words, prepare, terms, opened, report.verdict, dict(report.claims), flag
@@ -559,6 +600,7 @@ def run_report(
         skip_reason=search_skipped,
         terms=terms,
         agent_verdict=agent_verdict,
+        skip_why=skip_why,
     )
     md_rel = run.relative(md_path)
     base = md_rel.rsplit("/", 1)[0]
@@ -686,8 +728,12 @@ def build_parser() -> argparse.ArgumentParser:
             "media is genuine or false. Open-run exits: 2 a missing, contradictory or misplaced "
             "flag, a new label that is an integrity or claim-status name, a --why-new or "
             "--verdict-sentence that is empty or over 300 characters, a cited item not on the "
-            "board or withdrawn, or a decided verdict that names no item; 1 a draft, sentence "
-            "or reason naming a verdict other than the agent's nearest and the rules'."
+            "board or withdrawn, or a decided verdict that names no item, --search-skipped "
+            "chosen without --search-skipped-why (or the reason without chosen, or empty or "
+            "over 300 characters); 1 a draft, sentence or reason naming a verdict other than "
+            "the agent's nearest and the rules'. In a strict run --search-skipped chosen is exit "
+            "2. A chosen reason is the agent's statement, not evidence that no earlier copy "
+            "exists."
         ),
     )
     add_run_arguments(parser, out_default=REPORT_FILE)
@@ -733,7 +779,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--search-skipped",
         choices=tuple(SKIP_REASONS),
         help="why no reverse search ran: declined (the person did not agree to the upload), "
-        "no-provider, failed (every provider ended with an error); required when none ran",
+        "no-provider, failed (every provider ended with an error), chosen (open run only: the "
+        "agent left it out, with --search-skipped-why); required when none ran",
+    )
+    parser.add_argument(
+        "--search-skipped-why",
+        metavar="TEXT",
+        help=f"open run, with --search-skipped chosen only: why the agent left the reverse search "
+        f"out (at most {OPEN_TEXT_CHARS} characters); shown after the skip notice",
     )
     return parser
 
@@ -747,6 +800,7 @@ def main(argv: list[str] | None = None) -> int:
         why_new=args.why_new,
         confidence=args.confidence,
         sentence=args.verdict_sentence,
+        skip_why=args.search_skipped_why,
     )
     doc, path = run_report(
         run,

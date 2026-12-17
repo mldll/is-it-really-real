@@ -1,6 +1,6 @@
 # M9-01: A reverse search the agent leaves out by choice is stated (`--search-skipped chosen`)
 
-- Status: ready
+- Status: done
 - Tags: none (planning tags stay in the private plan; a published task is untagged)
 - Depends on: M8-99
 - Read first: `docs/decisions/0035-open-judgement-mode.md` (section 4),
@@ -94,6 +94,33 @@ report.py --run <run> --text <draft.md> --verdict ... --search-skipped chosen --
 
 ## Decisions
 
+- D1. `searches.skip_why` is an `AgentText`, so `report.json` holds `{"agent": true, "text": "..."}` (the form of
+  every other agent text in the record), not `{"text": "..."}` as the Interface sketched.
+- D2. The order of the checks: a strict run refuses `chosen` before any other open flag is looked at; in an open
+  run the pair (`chosen` and `--search-skipped-why`) is checked right after the open flags, and the reason is the
+  last text of the open wording check (after `--verdict-sentence` and `--why-new`).
+- D3. The reason is escaped in `report.md` and `answer.md` (`escape(..., line_start=True)`), so text that looks
+  like a heading or a list item stays plain text. In `answer.md` it follows the skip notice line with no blank line
+  between, so the pair reads as one block.
+- D4. `SearchesSection` refuses a record whose `skip_why` and `skip_reason == "chosen"` disagree (a model
+  validator), and leaves `skip_why` out of the JSON when it is `None` (AC6: every existing record byte-identical).
+- D5. `run_case.Case` refuses `search_skipped_why` without `chosen` and `chosen` without it; `record_case.py`
+  copies `--search-skipped-why` from the last `report.py` call. No regression case uses `chosen` yet: `run_case`
+  does not replay open runs' agent flags (unchanged by this task).
+- D6. SKILL.md has a 300-line limit; step 10 was rewritten within its four lines (it points to `references/open-mode.md` without naming its section).
+- D7. In a strict run, `--search-skipped-why` with another reason is refused by the general "this run's judgement
+  is strict: ... is not taken" message; the `chosen` message is shown only when `chosen` itself is given.
+- D8. The reason is stored in the record's result (`searches.skip_why`); no hash of it is added to the envelope
+  params.
+- D9. The ADR-0035 note takes the form of the M8-07 note above it ("Note of 2026-12-17, M9-01: ...").
+
 ## Outcome
 
+`report.py --search-skipped chosen --search-skipped-why "<reason>"` states a reverse search the agent of an open
+run left out, with the notice "(the agent chose not to run it)" and the line "The agent's reason: <reason>" in
+`report.md` and `answer.md`; a strict run refuses it. The documents name the fourth reason and `open-mode.md` says
+when to consider it. Tests: `tests/test_report_search_skipped_chosen.py` (AC1-AC8); full verify green.
+
 ## Follow-ups
+
+- A regression case with `search_skipped` `chosen` once `run_case.py` can replay an open run.

@@ -386,6 +386,9 @@ def build_case(
     skipped = option(last, "--search-skipped")
     if skipped is not None:
         case["search_skipped"] = skipped
+    skipped_why = option(last, "--search-skipped-why")
+    if skipped_why is not None:
+        case["search_skipped_why"] = skipped_why
     case |= {"evidence": evidence, "expected": expected, "checkpoints": checkpoints,
              "sources": [], "offline": True}  # fmt: skip
     return case, extra

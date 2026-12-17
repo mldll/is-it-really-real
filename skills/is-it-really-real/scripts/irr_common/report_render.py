@@ -34,6 +34,7 @@ from irr_common.report_text import (
     NOTE_LABEL,
     OPEN_AGENT_LINE,
     SKIP_LINE,
+    SKIP_WHY_LINE,
     WITHDRAWN_HEADING,
     WITHDRAWN_SENTENCE,
     mode_line,
@@ -433,6 +434,8 @@ def _searches_lines(r: ReportResult) -> list[str]:
         ]
     if s.skip_notice:
         lines += ["", f"**{s.skip_notice}**"]
+        if s.skip_why is not None:
+            lines += ["", escape(SKIP_WHY_LINE.format(why=s.skip_why.text), line_start=True)]
     if s.browser_only_notice:
         lines += ["", s.browser_only_notice]
     return lines
@@ -717,4 +720,7 @@ def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
     ]
     if r.searches.skip_notice:
         lines += ["", SKIP_LINE.format(notice=r.searches.skip_notice)]
+        if r.searches.skip_why is not None:
+            why = SKIP_WHY_LINE.format(why=r.searches.skip_why.text)
+            lines += [escape(why, line_start=True)]
     return "\n".join(lines) + "\n"
