@@ -162,8 +162,9 @@ agents are tested less so far ([`docs/INSTALL.md`](docs/INSTALL.md), section 5).
 ## Reverse image search: what to expect
 
 To find earlier copies of a picture, the skill uploads a copy of it, with all metadata removed,
-to reverse image search services. It does this only after you agree: one question per picture,
-before any search, and nothing is asked while the search runs.
+to reverse image search services. It does this only after you agree: the skill asks all its
+questions at the start, in one message per picture (the upload is one of them), and asks nothing
+while the search runs.
 
 - **With an API key, nothing appears on screen.** With a Google Cloud Vision key (the first
   1,000 searches a month are free) or a TinEye key (prepaid), searches run in the background,
