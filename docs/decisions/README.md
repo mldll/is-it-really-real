@@ -66,3 +66,4 @@ Each with the reason it was not chosen.
 | [0033](0033-benchmark-and-release.md) | Benchmark, installation and the first release: a frozen held-out set scored against published fact-checks, `npx skills add`, the release procedure | accepted |
 | [0034](0034-releases-and-update-channels.md) | Releases and update channels: a `stable` branch for updates, one minor release per milestone, a version-only release PR | accepted |
 | [0035](0035-open-judgement-mode.md) | The open judgement mode: the agent's own verdict beside the board's, the setting `judgement` (default `open`), every question at the start, scoring per mode | accepted |
+| [0036](0036-claims-mode.md) | Claims mode: text claims of a post or article, claims tied to their words, influence-network and copied-text origins, claims-mode gates and verdicts | accepted |
