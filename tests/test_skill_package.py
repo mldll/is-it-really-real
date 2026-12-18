@@ -435,7 +435,7 @@ NPX_ADD_RE = re.compile(r"npx skills add [^`\n|]+")
 INSTALL_ITEMS = {
     "prerequisites": ["uv", "exiftool", "ffmpeg", "Chromium-based browser", "Node.js 22.20",
                       "apt-get install", "brew install", "winget install"],
-    "install forms": [" -g", "-a claude-code", "@v0.1.0", "--copy", "links each agent's folder",
+    "install forms": [" -g", "-a claude-code", "@v0.2.0", "--copy", "links each agent's folder",
                       "'mldll/is-it-really-real#stable'", "the latest commit of `main`"],
     "agent folders": ["| Claude Code | `claude-code` | `.claude/skills/` | `~/.claude/skills/` |",
                       "| Codex | `codex` | `.agents/skills/` | `~/.agents/skills/` |",
