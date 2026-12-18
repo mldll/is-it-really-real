@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest. The first release, v0.1.0, is out (the status line of
+Thanks for your interest. The latest release, v0.2.0, is out (the status line of
 [`README.md`](README.md)); `main` holds the work towards the next one.
 
 ## Who can do what
