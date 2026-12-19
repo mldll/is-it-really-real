@@ -22,6 +22,7 @@ import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -92,7 +93,15 @@ from irr_common.jsonpointer import (
     parse_pointer,
     resolve_pointer,
 )
-from irr_common.origin import domain_origin, host_domain, normalize_origin, url_names_domain
+from irr_common.origin import (
+    NetworkMatch,
+    archived_url,
+    domain_origin,
+    host_domain,
+    network_origin,
+    normalize_origin,
+    url_names_domain,
+)
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
     FETCH_SCHEMA,
@@ -703,9 +712,72 @@ def required_origin(
     schema: str | None,
     pointer: str | None,
     quote: str | None = None,
+    claims: bool = False,
 ) -> str | None:
     """The origin an item citing this file must carry, or None when the agent chooses it
-    (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
+    (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3, 5 and 11.5).
+
+    In claims mode (`claims`, ADR-0036 section 4 rule 1, M9-05) a derived `domain:` origin of a
+    site on a bundled influence-network list is that network's origin `network:<id>`
+    (`derived_network`), so every page of the network is one origin. Otherwise as
+    `_required_origin` below; the network says who listed the site, not that the page is false.
+    """
+    origin = _required_origin(
+        run,
+        kind=kind,
+        canonical=canonical,
+        sha256=sha256,
+        data=data,
+        schema=schema,
+        pointer=pointer,
+        quote=quote,
+    )
+    if not claims or origin is None or kind in ("observed", "inferred"):
+        return origin
+    match = network_origin(origin)
+    return origin if match is None else match.origin
+
+
+def derived_network(
+    run: RunDir,
+    *,
+    kind: str,
+    canonical: str,
+    sha256: str,
+    data: bytes | None,
+    schema: str | None,
+    pointer: str | None,
+) -> NetworkMatch | None:
+    """The listed network and domain behind a claims-mode item's derived `network:` origin
+    (`required_origin` with `claims`), or None when its derived origin is no listed site's.
+    Raises as `required_origin` does."""
+    if kind in ("observed", "inferred"):
+        return None
+    origin = _required_origin(
+        run,
+        kind=kind,
+        canonical=canonical,
+        sha256=sha256,
+        data=data,
+        schema=schema,
+        pointer=pointer,
+    )
+    return network_origin(origin)
+
+
+def _required_origin(
+    run: RunDir,
+    *,
+    kind: str,
+    canonical: str,
+    sha256: str,
+    data: bytes | None,
+    schema: str | None,
+    pointer: str | None,
+    quote: str | None = None,
+) -> str | None:
+    """The origin an item citing this file must carry in media mode, or None when the agent
+    chooses it (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
 
     First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
     recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
@@ -977,9 +1049,29 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
         if any(
             name is not None and url_names_domain(current, name.removeprefix("domain:"))
             for name in names
-        ):
+        ) or _names_copy_host(current, following):
             return requested.removeprefix("domain:")
     return None
+
+
+def _names_copy_host(current: str, following: str) -> bool:
+    """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`) and
+    `current` names that copy's own host, which is not its own host (M9-05 audit): a proxy such
+    as translate.goog writes the site in its host label (`b-org.translate.goog`), where
+    `url_names_domain` does not find `b.org`, and the proxy's registrable domain is the
+    requesting URL's own, so only the literal host names the target."""
+    if archived_url(following) is None:
+        return False
+    host, own = _literal_host(following), _literal_host(current)
+    return host is not None and host != own and url_names_domain(current, host)
+
+
+def _literal_host(url: str) -> str | None:
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return None
+    return None if not host else host.rstrip(".").lower()
 
 
 def _host_origin(url: str) -> str | None:
@@ -1329,6 +1421,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         schema=cited_schema,
         pointer=spec.pointer,
         quote=spec.quote,
+        claims=board.mode == "claims",
     )
     origin = typed_origin if typed_origin is not None else expected
     if origin is None:

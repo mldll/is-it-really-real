@@ -53,6 +53,7 @@ from irr_common.board_evidence import (
     check_quote,
     claim_mode_problem,
     clamp_reason,
+    derived_network,
     envelope_schema,
     evidence_mode_problem,
     family_splits,
@@ -98,6 +99,7 @@ from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult, flagged_copy
 from irr_common.gates.firstseen import hold_origins, statement_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
+from irr_common.networks_model import NetworkSource
 from irr_common.outputs import uncovered_fetch_outputs
 from irr_common.rundir import RunDir
 
@@ -260,6 +262,8 @@ class CheckResult(BaseModel):
     ai_origins: dict[str, str] = Field(default_factory=dict)
     untimed_copies: list[UntimedCopy] = Field(default_factory=list)
     lifted_holds: list[UncitedTag] = Field(default_factory=list)
+    # M9-05 (ADR-0036 section 4 rule 1): the claims-mode items of a listed influence network.
+    network_sources: list[NetworkSource] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -304,6 +308,7 @@ class CheckResult(BaseModel):
             ai_origins=tuple(sorted(self.ai_origins.items(), key=lambda kv: int(kv[0][1:]))),
             untimed_copies=tuple(self.untimed_copies),
             lifted_holds=tuple(self.lifted_holds),
+            network_sources=tuple(self.network_sources),
         )
 
 
@@ -332,7 +337,10 @@ def _tags_text(tags: frozenset[GateTag]) -> str:
 
 
 def _check_evidence(
-    item: Evidence, board: Board, run: RunDir
+    item: Evidence,
+    board: Board,
+    run: RunDir,
+    networks: dict[str, NetworkSource] | None = None,
 ) -> tuple[
     list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote], bool, str | None
 ]:
@@ -357,6 +365,9 @@ def _check_evidence(
     origin when the agent chooses it, or None when none can be derived (or the file fails):
     `check_board` passes it on for withdrawn items, whose `NEAR_LIMIT_HOLD` withholds it
     (`RunFacts.withdrawn_origins`), since no `ORIGIN_MISMATCH` checks their stored origin.
+
+    In claims mode, an item whose derived origin is a listed network's (`network:<id>`) is
+    entered in `networks` with its listed domain and lists (`NetworkSource`, M9-05).
     """
     eid = item.id
     try:
@@ -440,9 +451,27 @@ def _check_evidence(
             schema=schema,
             pointer=item.pointer,
             quote=item.quote,
+            claims=board.mode == "claims",
         )
         derived = item.origin if expected is None else expected
         check_item_origin(expected, item.origin, canonical, item.kind)
+        if (
+            networks is not None
+            and item.withdrawn is None  # a withdrawn item counts for nothing (ADR-0031 1)
+            and expected is not None
+            and expected.startswith("network:")
+        ):
+            match = derived_network(
+                run,
+                kind=item.kind,
+                canonical=canonical,
+                sha256=sha256,
+                data=data,
+                schema=schema,
+                pointer=item.pointer,
+            )
+            if match is not None:
+                networks[eid] = match.source(eid)
     except OriginRuleError as err:
         issues.append(_violation(err.violation, eid, err.message))
     except (BadInputError, RefusedError) as err:  # malformed fetch outputs or ledger
@@ -843,6 +872,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     notes: list[TagNote] = []
     signed_contradictions: list[str] = []
     withdrawn_origins: dict[str, str | None] = {}
+    networks: dict[str, NetworkSource] | None = {} if board.mode == "claims" else None
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -852,7 +882,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                 )
             )
         item_issues, tags[item.id], item_copies, item_notes, spared, derived = _check_evidence(
-            item, board, run
+            item, board, run, networks
         )
         if item.withdrawn is not None:
             withdrawn_origins[item.id] = derived
@@ -903,6 +933,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         )
         for t in errors
     )
+    network_sources = sorted((networks or {}).values(), key=lambda n: int(n.evidence[1:]))
     partial = CheckResult(issues=issues).run_facts.partial_timelines
     fallback = sorted(
         {
@@ -926,6 +957,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         ai_origins=tuple(sorted(ai_origins.items(), key=lambda kv: int(kv[0][1:]))),
         untimed_copies=found.untimed,
         lifted_holds=found.lifted,
+        network_sources=tuple(network_sources),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -941,6 +973,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         ai_origins=ai_origins,
         untimed_copies=list(found.untimed),
         lifted_holds=list(found.lifted),
+        network_sources=network_sources,
     )
     return result, tags
 

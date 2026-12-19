@@ -72,6 +72,11 @@ synthetic pages and images from a `MockTransport`, and record them with `record_
 temporary fixture directory that the CLI then replays offline; a body meant to be read raw (a
 compressed one) is sent as a stream, since httpx decodes a response given as `content=`.
 
+The influence-network fixture (`tests/fixtures/networks/`, its `README.md`; M9-05) is a synthetic
+annex text with made-up registrable names, read by `tests/test_networks.py` to test
+`scripts/dev/refresh_networks.py` offline; tests that need another network table write one to a
+temporary path (`table` fixture there) in place of the bundled `data/influence-networks.json`.
+
 The fact-check fixtures (`tests/fixtures/http/factcheck/`, its `README.md`; M5-03) come in four
 kinds. Five real Fact Check Tools API answers recorded in M5-07 are in `recorded/` (M5-10;
 `tests/test_factcheck_real_pages.py` runs each real page through the scripts); the answers

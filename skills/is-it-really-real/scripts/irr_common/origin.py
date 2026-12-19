@@ -20,24 +20,35 @@ therefore changes only with a skill release that bumps the pin.
 import contextlib
 import functools
 import ipaddress
+import json
 import re
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import unquote_plus, urlsplit
 
 import tldextract
+from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
+from irr_common.networks_model import Citation, InfluenceNetworks, NetworkSource
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
     "HIDDEN_ARCHIVE_DOMAINS",
+    "NETWORKS_PATH",
+    "NETWORK_PREFIX",
     "ORIGIN_FORMS",
+    "NetworkMatch",
     "archived_url",
     "check_origin",
     "domain_origin",
     "extractor",
     "hides_archived_url",
     "host_domain",
+    "network_of_domain",
+    "network_of_url",
+    "network_origin",
     "normalize_origin",
     "url_names_domain",
 ]
@@ -48,7 +59,9 @@ ORIGIN_FORMS = (
     "domain:<registrable domain>",
     "account:<platform>/<handle>",
     "service:<name>",
+    "network:<id>",
 )
+NETWORK_PREFIX = "network:"
 _ORIGIN_MAX = 200
 # Platform and service names: words of [a-z0-9] joined by single hyphens. No dots or
 # underscores, so `x.com`, `open_meteo` and `open-meteo.com` are refused rather than becoming
@@ -135,6 +148,12 @@ def _normalize(raw: str) -> str:
                 f"service {rest!r} is not a valid name ({_NAME_RULE}; e.g. open-meteo)"
             )
         key = f"service:{rest}"
+    elif prefix == "network":
+        if not _NAME_RE.fullmatch(rest):
+            raise ValueError(
+                f"network {rest!r} is not a valid id ({_NAME_RULE}; e.g. portal-kombat)"
+            )
+        key = f"network:{rest}"
     else:
         raise ValueError(f"unknown origin prefix {prefix!r}")
     if len(key) > _ORIGIN_MAX:
@@ -146,13 +165,15 @@ def normalize_origin(raw: str) -> str:
     """Return the canonical origin key for `raw` (EVIDENCE-RULES section 5).
 
     Forms: `subject`, `agent`, `domain:<registrable domain>`, `account:<platform>/<handle>`,
-    `service:<name>`. The result is lowercase; surrounding whitespace is dropped. A domain
-    value may be a host or a URL: scheme, user, port, path, query and subdomains are dropped,
-    internationalised names are converted to ASCII (`xn--`), and IP addresses, local names and
-    bare public suffixes are refused. Leading `@` of an account handle are dropped. Platform and
-    service names are words of `[a-z0-9]` joined by single hyphens (`x`, `open-meteo`), never
-    domains (`x.com`) or underscore variants (`open_meteo`); aliases such as `twitter` for `x`
-    are not resolved (an alias table is parked as ideas). No network access happens. Raises
+    `service:<name>`, `network:<id>` (a listed influence network, derived by the board in
+    claims mode, ADR-0036 section 4). The result is lowercase; surrounding whitespace is
+    dropped. A domain value may be a host or a URL: scheme, user, port, path, query and
+    subdomains are dropped, internationalised names are converted to ASCII (`xn--`), and IP
+    addresses, local names and bare public suffixes are refused. Leading `@` of an account
+    handle are dropped. Platform, service and network names are words of `[a-z0-9]` joined by
+    single hyphens (`x`, `open-meteo`), never domains (`x.com`) or underscore variants
+    (`open_meteo`); aliases such as `twitter` for `x` are not resolved (an alias table is
+    parked as ideas). No network access happens. Raises
     BadInputError (exit 2) naming the problem.
 
     The key identifies a source, not its reliability: two keys can still be copies of each
@@ -210,12 +231,35 @@ _ARCHIVE_IT_PATH_RE = re.compile(
 )
 # Archives whose capture URLs hide the original URL (ghostarchive.org/archive/<id>): no origin.
 HIDDEN_ARCHIVE_DOMAINS = frozenset({"ghostarchive.org"})
+# M9-05 (decided by the maintainer on 2026-12-19): two more web archives and three proxies that
+# serve a site's page under their own host. Arquivo.pt: /wayback/<timestamp>[suffix]/<URL> and
+# /noFrame/replay/<timestamp>[suffix]/<URL>. The Library of Congress web archive:
+# /<collection>/<timestamp>[suffix]/<URL> (`all`, `legacy`, `lcwaNNNN`). The AMP cache
+# (<encoded host>.cdn.ampproject.org) /c|v|i|r/[s/]<host>/<path>; Google's AMP viewer
+# (google.com) /amp/[s/]<host>/<path>; the Google Translate proxy, whose one-label host under
+# translate.goog encodes the site's host (`-` for `.`, `--` for `-`).
+_ARQUIVO_HOSTS = frozenset({"arquivo.pt", "www.arquivo.pt"})
+_ARQUIVO_PATH_RE = re.compile(
+    r"^/(?:wayback|noFrame/replay)/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
+)
+_LOC_HOST = "webarchive.loc.gov"
+_LOC_PATH_RE = re.compile(r"^/[a-z0-9_-]{1,32}/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE)
+_AMP_CACHE_DOMAIN = "cdn.ampproject.org"
+_AMP_CACHE_PATH_RE = re.compile(r"^/[cvir]/(?:s/)?(?P<archived>[^/?#]+.*)$")
+_GOOGLE_AMP_HOSTS = frozenset({"google.com", "www.google.com"})
+_GOOGLE_AMP_PATH_RE = re.compile(r"^/amp/(?:s/)?(?P<archived>[^/?#]+.*)$")
+_TRANSLATE_DOMAIN = "translate.goog"
+_TRANSLATE_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+# The forms whose other paths name no site (no origin); on the other archives' and Google's
+# other paths the page is the archive's or Google's own.
+_HIDING = frozenset({"archive-today", "archive-it", "hidden", "amp-cache", "translate"})
 _MAX_NESTING = 8
+_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
 
 def _archive_host(url: str) -> tuple[str, str, str] | None:
-    """(archive name, host, path with query) of an http(s) URL on a listed archive, else None.
-    The host is lower-cased without user info, port or trailing dot."""
+    """(archive or proxy name, host, path with query) of an http(s) URL on a listed archive or
+    proxy, else None. The host is lower-cased without user info, port or trailing dot."""
     try:
         parts = urlsplit(url if "://" in url else f"https://{url}")
         host = (parts.hostname or "").rstrip(".").lower()
@@ -228,40 +272,84 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
         return "wayback", host, rest
     if host == _ARCHIVE_IT_HOST:
         return "archive-it", host, rest
+    if host in _ARQUIVO_HOSTS:
+        return "arquivo", host, rest
+    if host == _LOC_HOST:
+        return "loc", host, rest
+    if host in _GOOGLE_AMP_HOSTS and parts.path.lower().startswith("/amp/"):
+        return "google-amp", host, rest
     labels = host.split(".")
     tail = ".".join(labels[-2:])
     if tail in ARCHIVE_TODAY_DOMAINS:
         return "archive-today", host, rest
     if tail in HIDDEN_ARCHIVE_DOMAINS:
         return "hidden", host, rest
+    if host == _AMP_CACHE_DOMAIN or host.endswith(f".{_AMP_CACHE_DOMAIN}"):
+        return "amp-cache", host, rest
+    if host.endswith(f".{_TRANSLATE_DOMAIN}"):
+        return "translate", host, rest
     return None
 
 
+def _translated_host(host: str) -> str | None:
+    """The site's host that a translate.goog host encodes (`www-example--site-org` is
+    `www.example-site.org`), or None when the host is not one label under translate.goog, the
+    label does not decode to a dotted name, or a decoded part is an IDN label: the proxy's
+    spelling of `xn--` names is not documented, so such a copy names no site it can be read as."""
+    label = host.removesuffix(f".{_TRANSLATE_DOMAIN}")
+    if "." in label or not _TRANSLATE_LABEL_RE.fullmatch(label) or "---" in label:
+        return None
+    decoded = "-".join(piece.replace("-", ".") for piece in label.split("--"))
+    parts = decoded.split(".")
+    if len(parts) < 2 or not all(parts) or any(p.startswith("xn-") for p in parts):
+        return None  # an IDN label (`xn--`) is spelt another way there: not read (M9-05 review)
+    return decoded
+
+
+_PATH_FORMS = {
+    "wayback": _WAYBACK_PATH_RE,
+    "archive-it": _ARCHIVE_IT_PATH_RE,
+    "archive-today": _ARCHIVE_TODAY_PATH_RE,
+    "arquivo": _ARQUIVO_PATH_RE,
+    "loc": _LOC_PATH_RE,
+    "amp-cache": _AMP_CACHE_PATH_RE,
+    "google-amp": _GOOGLE_AMP_PATH_RE,
+}
+
+
 def _capture(url: str) -> str | None:
-    """The archived URL of one capture URL of a listed archive (any user info, port or trailing
-    dot on the host), or None."""
+    """The archived URL of one capture URL of a listed archive or proxy (any user info, port or
+    trailing dot on the host), or None."""
     found = _archive_host(url)
     if found is None:
         return None
-    archive, _, rest = found
-    pattern = {
-        "wayback": _WAYBACK_PATH_RE,
-        "archive-it": _ARCHIVE_IT_PATH_RE,
-        "archive-today": _ARCHIVE_TODAY_PATH_RE,
-    }.get(archive)
+    archive, host, rest = found
+    if archive == "translate":
+        site = _translated_host(host)
+        return None if site is None else f"https://{site}{urlsplit(url).path or '/'}"
+    pattern = _PATH_FORMS.get(archive)
     match = pattern.match(rest) if pattern is not None else None
-    return None if match is None else match.group("archived")
+    # A `\` in the archived URL is read as `/`, as the URL Standard reads it in an http(s) URL
+    # (and ADR-0025 section 5 in a request): `https://a.com\@b.org/x` is a.com's page, never
+    # b.org's (M9-05 audit).
+    return None if match is None else match.group("archived").replace("\\", "/")
 
 
 def archived_url(url: str) -> str | None:
-    """The original URL of a capture URL of a listed web archive (ADR-0023 section 1.5,
-    ADR-0025 section 4), or None for any other URL, the archives' own pages (help, search,
-    calendars) and forms that hide the original URL included. Listed: the Wayback Machine
-    (`web.archive.org/web/<timestamp>[suffix]/<URL>`), archive.today under every domain in
-    `ARCHIVE_TODAY_DOMAINS` (`/<timestamp>/<URL>` with `.`, `-` or `:` in the date,
-    `/o/<id>/<URL>`) and Archive-It
-    (`wayback.archive-it.org/<collection or org-n>/<timestamp>/<URL>`). A capture of a capture,
-    on the same archive or another, is unwrapped; the archived URL may lack its scheme.
+    """The original URL of a capture URL of a listed web archive or proxy (ADR-0023 section 1.5,
+    ADR-0025 section 4; M9-05), or None for any other URL, the archives' own pages (help,
+    search, calendars) and forms that hide the original URL included. Listed: the Wayback
+    Machine (`web.archive.org/web/<timestamp>[suffix]/<URL>`), archive.today under every domain
+    in `ARCHIVE_TODAY_DOMAINS` (`/<timestamp>/<URL>` with `.`, `-` or `:` in the date,
+    `/o/<id>/<URL>`), Archive-It
+    (`wayback.archive-it.org/<collection or org-n>/<timestamp>/<URL>`), Arquivo.pt
+    (`arquivo.pt/wayback/<timestamp>/<URL>`, `/noFrame/replay/<timestamp>/<URL>`), the Library of
+    Congress (`webarchive.loc.gov/<collection>/<timestamp>/<URL>`), and the proxies that serve a
+    site's page under their own host: the AMP cache (`<x>.cdn.ampproject.org/c/s/<host>/...`,
+    also `/v/`, `/i/`, `/r/`), Google's AMP viewer (`google.com/amp/s/<host>/...`) and the Google
+    Translate proxy (`<encoded host>.translate.goog/<path>`, read as `https://<host>/<path>`). A
+    capture of a capture, on the same archive or another, is unwrapped; the archived URL may lack
+    its scheme.
     """
     if "://" not in url:
         return None
@@ -270,7 +358,7 @@ def archived_url(url: str) -> str | None:
         inner = _capture(url)
         if inner is None:
             break
-        found = url = inner if "://" in inner else f"https://{inner}"
+        found = url = inner if _SCHEME_RE.match(inner) else f"https://{inner}"
     return found
 
 
@@ -282,13 +370,16 @@ def _too_deep(url: str) -> bool:
 
 
 def hides_archived_url(url: str) -> bool:
-    """True for a URL of a listed archive other than the Wayback Machine that matches none of
-    its forms carrying the original URL (ADR-0025 section 4): a Ghostarchive page, an
-    archive.today short link (`/<id>`) or any other archive.today or Archive-It path. Such a
-    copy names no original site, so it gets no origin (`ORIGIN_UNRESOLVED`); the archive did
-    not publish it either. The Wayback Machine's own pages stay `domain:archive.org`."""
+    """True for a URL of a listed archive or proxy that matches none of its forms carrying the
+    original URL (ADR-0025 section 4; M9-05): a Ghostarchive page, an archive.today short link
+    (`/<id>`) or any other archive.today or Archive-It path, any other AMP cache path, and a
+    translate.goog host that encodes no site. Such a copy names no original site, so it gets no
+    origin (`ORIGIN_UNRESOLVED`); the archive or proxy did not publish it either. The other
+    pages of the Wayback Machine, Arquivo.pt and the Library of Congress stay their own
+    (`domain:archive.org`, `domain:arquivo.pt`, `domain:loc.gov`), and Google's other pages
+    `domain:google.com`."""
     found = _archive_host(url)
-    return found is not None and found[0] != "wayback" and _capture(url) is None
+    return found is not None and found[0] in _HIDING and _capture(url) is None
 
 
 def domain_origin(url: object) -> str | None:
@@ -375,3 +466,102 @@ def url_names_domain(url: str, domain: str) -> bool:
         needles.add(domain.encode("ascii").decode("idna").casefold())
     haystacks = [_decoded(part) for part in (parts.path, parts.query, parts.fragment) if part]
     return any(_names(h, n) for h in haystacks for n in needles if n)
+
+
+# ADR-0036 section 4 rule 1 (M9-05): the bundled influence-network lists.
+NETWORKS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "influence-networks.json"
+
+
+@dataclass(frozen=True)
+class NetworkMatch:
+    """A listed domain and its network: `domain` is the table entry that matched (a registrable
+    domain), `lists` the names of the lists that name it (in the file's
+    order), `cited` the reports of a project-written entry."""
+
+    network: str
+    network_name: str
+    domain: str
+    lists: tuple[str, ...]
+    cited: tuple[Citation, ...]
+
+    @property
+    def origin(self) -> str:
+        """The origin key of the network, `network:<id>`."""
+        return f"{NETWORK_PREFIX}{self.network}"
+
+    def source(self, evidence: str) -> NetworkSource:
+        """What the verdict reports about evidence item `evidence` on this listed domain."""
+        return NetworkSource(
+            evidence=evidence,
+            domain=self.domain,
+            network=self.network,
+            network_name=self.network_name,
+            lists=list(self.lists),
+            cited=list(self.cited),
+        )
+
+
+def _broken(what: str) -> RuntimeError:
+    return RuntimeError(f"broken skill install: {NETWORKS_PATH} {what}")
+
+
+@functools.cache
+def _network_table() -> dict[str, NetworkMatch]:
+    """The listed domains by registrable domain. An entry that is not a registrable domain (an
+    exact host on a shared host) is refused as a broken install: a host below a registrable
+    domain could only be matched where a page's URL is known, never through an origin key or a
+    merge (decided by the maintainer on 2026-12-19, M9-05)."""
+    try:
+        data = InfluenceNetworks.model_validate(json.loads(NETWORKS_PATH.read_bytes()))
+    except (OSError, ValueError, ValidationError) as err:
+        raise _broken(f"cannot be read: {err}") from err
+    table: dict[str, NetworkMatch] = {}
+    for network in data.networks:
+        names = {entry.id: entry.name for entry in network.lists}
+        for entry in network.domains:
+            try:
+                domain = _registrable_domain(entry.domain)
+            except ValueError as err:
+                raise _broken(f"holds {entry.domain!r}: {err}") from err
+            if domain != entry.domain:
+                raise _broken(
+                    f"holds {entry.domain!r}, which is not a registrable domain ({domain} is): "
+                    "exact-host entries are not supported"
+                )
+            table[domain] = NetworkMatch(
+                network=network.id,
+                network_name=network.name,
+                domain=entry.domain,
+                lists=tuple(names[i] for i in entry.lists),
+                cited=tuple(entry.cited),
+            )
+    return table
+
+
+def network_of_domain(domain: str) -> NetworkMatch | None:
+    """The listed influence network of a host or registrable domain, or None: a listed
+    registrable domain lists every host under it (`france.news-pravda.com` under
+    `news-pravda.com`).
+
+    Listed means a bundled list (`data/influence-networks.json`) names the site as part of the
+    network on the list's date. It says nothing about one page, and None says only that no
+    bundled list names the site: the lists are as current as their sources."""
+    try:
+        registrable = _registrable_domain(domain)
+    except ValueError:
+        return None
+    return _network_table().get(registrable)
+
+
+def network_of_url(url: object) -> NetworkMatch | None:
+    """The listed influence network of the site `url` is on (its `domain_origin`: a capture of a
+    listed web archive or proxy is read as the archived URL), or None."""
+    return network_origin(domain_origin(url))
+
+
+def network_origin(origin: str | None) -> NetworkMatch | None:
+    """The listed network of a `domain:` origin (ADR-0036 section 4 rule 1), or None; origins of
+    other forms give None."""
+    if origin is None or not origin.startswith("domain:"):
+        return None
+    return network_of_domain(origin.removeprefix("domain:"))

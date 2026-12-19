@@ -438,12 +438,15 @@ def test_an_encoded_query_value_hides_the_echo(run: RunDir, query: str) -> None:
         add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
 
 
-@pytest.mark.xfail(
+_STILL_UNLISTED = pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0025 section 4 lists three web archives; another archive, a translation "
-    "proxy, an AMP cache or a reader proxy serves the publisher's page under its own domain "
-    "and counts as a second origin",
+    reason="[ARCH] the closed list of section 5 (ADR-0025 section 4, extended by the maintainer "
+    "on 2026-12-19 in M9-05 with Arquivo.pt, the Library of Congress, the AMP cache, Google's "
+    "AMP viewer and the Google Translate proxy) does not name this archive or proxy, which "
+    "serves the publisher's page under its own domain and counts as a second origin",
 )
+
+
 @pytest.mark.parametrize(
     "copy_url",
     [
@@ -451,8 +454,13 @@ def test_an_encoded_query_value_hides_the_echo(run: RunDir, query: str) -> None:
         pytest.param(
             f"https://webarchive.nationalarchives.gov.uk/ukgwa/20260302000000/{ORIGINAL}",
             id="uk-national-archives",
+            marks=_STILL_UNLISTED,
         ),
-        pytest.param(f"https://archive.wikiwix.com/cache/?url={ORIGINAL}", id="wikiwix"),
+        pytest.param(
+            f"https://archive.wikiwix.com/cache/?url={ORIGINAL}",
+            id="wikiwix",
+            marks=_STILL_UNLISTED,
+        ),
         pytest.param(
             "https://www-a--news-com.translate.goog/2026/03/flood?_x_tr_sl=en&_x_tr_tl=fr",
             id="google-translate-proxy",
@@ -461,7 +469,7 @@ def test_an_encoded_query_value_hides_the_echo(run: RunDir, query: str) -> None:
             "https://www-a--news-com.cdn.ampproject.org/c/s/www.a-news.com/2026/03/flood",
             id="amp-cache",
         ),
-        pytest.param(f"https://r.jina.ai/{ORIGINAL}", id="reader-proxy"),
+        pytest.param(f"https://r.jina.ai/{ORIGINAL}", id="reader-proxy", marks=_STILL_UNLISTED),
     ],
 )
 def test_a_proxy_or_unlisted_archive_copy_is_a_second_origin(run: RunDir, copy_url: str) -> None:
@@ -474,9 +482,9 @@ def test_a_proxy_or_unlisted_archive_copy_is_a_second_origin(run: RunDir, copy_u
     a-news.com and again from a copy served by Arquivo.pt, the UK Government Web Archive,
     Wikiwix (which Wikipedia's citations use), Google's translation proxy, the AMP cache or a
     reader proxy. Each is the publisher's page under another registrable domain, so the claim
-    is `SUPPORTED` from one publisher. The closed list (`origin.archived_url`) names none of
-    them; extending it, or a rule for proxies that carry the original host in their own, is a
-    rule change.
+    is `SUPPORTED` from one publisher. The closed list (`origin.archived_url`) named none of
+    them; M9-05 added Arquivo.pt, the translation proxy and the AMP cache (decided by the
+    maintainer on 2026-12-19), which now hold. Extending it further is a rule change.
     """
     refused = one_publisher_twice(run, copy_url)
     if refused is not None:

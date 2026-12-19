@@ -6,6 +6,8 @@
   M9-06 (near-identical page text), M9-07 (gates and search), M9-08 (the report and settings), M9-09 (the procedure
   and documents), M9-10 (a regression case and the scorer), M9-11 (the maintainer's pilot)
 - Decided by the maintainer on 2026-12-18 (in the M9-00 session): every section below
+- Amended: maintainer, 2026-12-19 (M9-05, in the implementing session, each question shown with a use case and
+  options): section 4 rules 1-2 also take the items' weight; see "Amendment (2026-12-19, M9-05)" below
 - Amends: ADR-0002 (the board's claims-mode targets; the reference file)
 
 ## Context
@@ -102,6 +104,17 @@ fact-checked after the models' training data. The scorer reads claims runs with 
 
 - **ADR-0002:** the board's targets in claims mode are claims only; the claims reference is
   `references/claims-method.md`.
+
+### Amendment (2026-12-19, M9-05)
+
+**Listed and input-origin items add no weight.** Section 4 rules 1 and 2 take an item out of the gates; the M9-05
+audit found that it still counted in the score, so a listed page at strength 20 lifted two weak independent sources
+(likelihood ratio 2.25) to `SUPPORTED`, and the input's own site did the same for its own claims. The maintainer
+decided that an item of a listed network adds no weight in either direction, and that a supporting item of the
+input's own origin adds no weight (a contradicting one still counts): the verdict's scores, ratios and confidence
+are those of the board without them, as for a withdrawn item. A network list's entries are registrable domains only;
+a list naming an exact host on a shared host is refused until every lookup can match one. The web archives and
+proxies a copy is read through are ADR-0025's, amended on the same day (A7).
 
 ## Consequences
 

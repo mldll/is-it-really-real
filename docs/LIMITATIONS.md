@@ -47,5 +47,11 @@ the real-data validation, and links the document that states it. A limitation us
 - **Validated on Windows and Linux, not macOS.** Real-data runs were made on Windows 11 and
   replayed on Ubuntu; the offline tests run on both. macOS is expected to work but is untested
   ([`VALIDATION.md`](VALIDATION.md)).
+- **Influence-network lists are snapshots.** In claims mode only the sites a bundled list names
+  are known as part of an influence network (today the Portal Kombat network, from VIGINUM's
+  February 2024 list and project entries cited to public reports); a site the lists miss, or a
+  network's newer site, counts as an independent source
+  ([`DATA-SOURCES.md`](DATA-SOURCES.md#claims-mode-m9-planned),
+  [`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

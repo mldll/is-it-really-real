@@ -16,6 +16,7 @@ open-meteo.com
 developers.google.com
 ifcncodeofprinciples.poynter.org
 ifcn-cop-prod-server-8q9x7.ondigitalocean.app
+www.sgdsn.gouv.fr
 www.snopes.com
 fullfact.org
 www.stopfake.org
