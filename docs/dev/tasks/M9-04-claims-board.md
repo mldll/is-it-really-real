@@ -198,6 +198,11 @@ refuses a claims-mode run with exit 2 and a clear message, and `init --mode clai
   "the input's own source" rule will read.
 - **`TARGET_MODE` is checked in media mode too** for a claims-only kind written into a media board by hand.
 
+- **Approved by the maintainer on 2026-12-19 (PR review):** the EVIDENCE-RULES choices beyond the spec: the
+  wider `INPUT_CHANGED` (11.7), the `--url` refusals and `domain_origin` origin (11.1), the confidence tie rules
+  (11.6) and leaving `NEAR_DUP` out of the `not counted: media-mode tag` notes (11.5). The merge question stays
+  open (Follow-ups).
+
 ## Outcome
 
 - Claims mode on the board: `board_model` (`ClaimsInput`, `NotChecked`, spans, claims kinds, the two new gate tags),
