@@ -162,7 +162,7 @@ def read_c2pa(path: Path, media_type: str, *, trust_anchors_pem: str | None = No
             state = reader.get_validation_state()
             embedded = bool(reader.is_embedded())
             remote = reader.get_remote_url()
-    except (c2pa.C2paError.ManifestNotFound, c2pa.C2paError.NotSupported):
+    except c2pa.C2paError.ManifestNotFound, c2pa.C2paError.NotSupported:
         return _absent(common)
     except c2pa.C2paError as err:
         message = str(err)

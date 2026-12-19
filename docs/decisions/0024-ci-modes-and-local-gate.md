@@ -5,6 +5,8 @@
 - Date: 2026-11-13
 - Amends: [0010](0010-ci-system-tools-restored.md) decision 3 (cloud sessions require the tools);
   [0006](0006-windows-runtime-support.md) (who runs the Windows tests, and when)
+- Amended: maintainer, 2026-12-18 and 2026-12-19 ([0037](0037-one-python-version.md): decision 8's release
+  checks run Linux and native Windows on Python 3.14 alone, Windows with `pytest -n auto`)
 
 ## Context
 

@@ -384,7 +384,7 @@ def test_a_subject_output_padded_over_16_mib_keeps_its_declared_origin(run: RunD
     ):
         try:
             add(run, file=cited, **fields)
-        except (BadInputError, RefusedError):
+        except BadInputError, RefusedError:
             continue  # refused: the measurement cannot pose as another source
     assert_lone_manifest(run)
 

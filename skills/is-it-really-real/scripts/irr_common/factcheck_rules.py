@@ -111,7 +111,7 @@ def _host(url: str) -> str | None:
         if parts.scheme.lower() not in ("http", "https") or not host:
             return None
         ascii_host = host.encode("idna").decode("ascii").lower()
-    except (ValueError, UnicodeError):
+    except ValueError, UnicodeError:
         return None
     # A-labels (`xn--...`) are compared as written, never decoded: a label such as
     # `xn--fullfact-` decodes to plain `fullfact` without being that name, so decoding would

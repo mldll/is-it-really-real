@@ -278,7 +278,7 @@ class FetchItem(BaseModel):
     claim_review_index: Annotated[int, Field(ge=0, lt=MAX_CLAIM_REVIEWS)] | None = None
 
     @model_validator(mode="after")
-    def _named_together(self) -> "FetchItem":
+    def _named_together(self) -> FetchItem:
         """A picture a page's ClaimReview names (ADR-0028 Q13) has both fields and is no
         position of the page's own `image_urls`."""
         if (self.named_by is None) != (self.claim_review_index is None):

@@ -572,7 +572,7 @@ def gate_notes(
         return ()
     try:
         context = _gate_context(document, schema, evidence, board)
-    except (PointerError, RecursionError):
+    except PointerError, RecursionError:
         return tuple((tag, "the note could not be built") for tag in wanted)
     notes: list[tuple[GateTag, str]] = []
     for tag in wanted:
@@ -644,7 +644,7 @@ def _latest_documents(run: RunDir, schema: str) -> list[Mapping[str, Any]] | Non
     (ADR-0030 section 14.2: a reading whose content is unknown may show the AI side)."""
     try:
         latest = outputs.latest_records(run)
-    except (BadInputError, RefusedError):
+    except BadInputError, RefusedError:
         return None
     found: list[Mapping[str, Any]] = []
     for path in sorted(latest):
@@ -693,7 +693,7 @@ def item_rule_refusal(
         return None
     try:
         context = _gate_context(document, schema, evidence, board)
-    except (PointerError, RecursionError):
+    except PointerError, RecursionError:
         return f"its pointer cannot be followed in this {schema} record: the item is refused"
     view = ItemView(
         kind=evidence.kind,

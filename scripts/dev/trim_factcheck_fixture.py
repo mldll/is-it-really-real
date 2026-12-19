@@ -707,7 +707,7 @@ def trim_page(body: bytes, page_url: str | None, file: str = "page") -> tuple[by
     for i, block in enumerate(facts.jsonld):
         try:
             blocks.append(json.loads(block))
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             # kept as a block that is not JSON, with none of its text: the reader's
             # "malformed block" note stays as on the page
             report.add("replaced JSON-LD block that is not JSON", f"<script {i + 1}>")
@@ -1052,7 +1052,7 @@ def _identity() -> tuple[tuple[str, str], ...]:
                 ["git", "config", "--get", name],  # noqa: S607 - git on PATH
                 capture_output=True, text=True, timeout=10, check=False,
             )  # fmt: skip
-        except (OSError, subprocess.SubprocessError):
+        except OSError, subprocess.SubprocessError:
             continue
         if result.returncode == 0 and result.stdout.strip():
             values.append((kind, result.stdout.strip()))
@@ -1143,7 +1143,7 @@ def _html_findings(text: str, file: str, page_url: str | None) -> list[Finding]:
             continue
         try:
             parsed.append((i, json.loads(match.group(2))))
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             # a block that is not JSON is read as text: a person in it is refused
             if RAW_PERSON_RE.search(_decoded(match.group(2))):
                 found.append(
@@ -1169,7 +1169,7 @@ def check_text(text: str, kind: str, file: str, page_url: str | None = None) -> 
     else:
         try:
             data = json.loads(text)
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             found.append(Finding("JSON file that does not parse", file, "/"))
             data = None
         if data is not None:
@@ -1221,7 +1221,7 @@ def check_fixture(path: Path) -> list[Finding]:
     if suffix == ".json":
         try:
             parsed = json.loads(text)
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             parsed = None
         kind = (
             "entry" if isinstance(parsed, dict) and parsed.get("format") == ENTRY_FORMAT else "json"
@@ -1236,7 +1236,7 @@ def check_fixture(path: Path) -> list[Finding]:
                 entry = json.loads(meta.read_text(encoding="utf-8"))
                 content_type = str(entry.get("headers", {}).get("content-type", "")).lower()
                 page_url = entry.get("url")
-            except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+            except OSError, UnicodeDecodeError, ValueError, AttributeError:
                 pass
         if content_type.startswith("text/html"):
             return check_text(text, "html", file, page_url if isinstance(page_url, str) else None)

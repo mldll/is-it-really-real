@@ -322,7 +322,7 @@ def _untimed_copies(
                 raise BadInputError("missing or changed since it was recorded")
             rows = parse_any_envelope(data, record.path)["result"]["candidates"]
             copies = [str(r["id"]) for r in rows if _copy_row(r)]
-        except (BadInputError, KeyError, TypeError, AttributeError):
+        except BadInputError, KeyError, TypeError, AttributeError:
             found.append(UntimedCopy(file=record.path, candidate="", readable=False))
             continue
         dated = covered.get((record.path, record.sha256), set())
@@ -396,7 +396,7 @@ def _measured(
             result = IntakeResult.model_validate(document["result"])
             inputs = list(document["inputs"])
             read = read_files(inputs, result.files, result.tools)
-        except (BadInputError, ValidationError, KeyError, TypeError):
+        except BadInputError, ValidationError, KeyError, TypeError:
             continue
         for item in result.files:
             extractor = str(item.metadata.extractor)

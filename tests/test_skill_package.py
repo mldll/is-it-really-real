@@ -411,7 +411,7 @@ def test_a_script_that_reaches_into_the_repository_is_caught(installed: dict[str
     """The audit sees both an import of a repository module and a file read there."""
     probe = installed["copy"] / "scripts" / "probe_outside.py"
     probe.write_text(
-        '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
+        '# /// script\n# requires-python = "==3.14.*"\n# dependencies = []\n# ///\n'
         "import sys\n"
         f"sys.path.insert(0, {str(REPO_ROOT / 'scripts' / 'dev')!r})\n"
         "import check_inline_deps  # noqa: F401\n"

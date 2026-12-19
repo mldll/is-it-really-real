@@ -287,7 +287,7 @@ def withdrawal_mismatches(run: RunDir, board: Board) -> list[tuple[str | None, s
         raw = recorded_bytes(run, record)
         try:
             doc = Envelope[WithdrawRecord].model_validate(parse_json_bytes(raw or b"", path))
-        except (BadInputError, ValidationError):
+        except BadInputError, ValidationError:
             found.append((None, f"{path} is not the withdraw record the ledger names"))
             continue
         if path != withdraw_file(doc.result.evidence_id):
@@ -310,7 +310,7 @@ def withdrawal_mismatches(run: RunDir, board: Board) -> list[tuple[str | None, s
 
 
 def write_board_record(
-    run: RunDir, path: str, schema: str, board: Board, result: "InitRecord | WithdrawRecord"
+    run: RunDir, path: str, schema: str, board: Board, result: InitRecord | WithdrawRecord
 ) -> InputRef:
     """Write one of the board's ledger records (`InitRecord`, `WithdrawRecord`) at `path`, with
     the subject files as inputs, and record it in the output ledger (`RunDir.write_output`)."""

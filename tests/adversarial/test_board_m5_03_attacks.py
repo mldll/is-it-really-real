@@ -118,7 +118,7 @@ def try_add(board: Board, run: RunDir, **fields: Any) -> Board | None:
     spec = EvidenceSpec(**{"strength": 20.0, "why": WHY, **fields})
     try:
         return add_evidence(board, run, spec)[0]
-    except (BadInputError, RefusedError):
+    except BadInputError, RefusedError:
         return None
 
 

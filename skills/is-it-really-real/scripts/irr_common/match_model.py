@@ -235,13 +235,13 @@ class MatchCandidate(BaseModel):
     sampled_frame: InputRef | None = None
 
     @model_validator(mode="after")
-    def _overlay_box_with_overlay(self) -> "MatchCandidate":
+    def _overlay_box_with_overlay(self) -> MatchCandidate:
         if (self.overlay_box is not None) != self.overlay:
             raise ValueError("overlay_box is set exactly when overlay is true")
         return self
 
     @model_validator(mode="after")
-    def _sampled_frame_fields(self) -> "MatchCandidate":
+    def _sampled_frame_fields(self) -> MatchCandidate:
         sampled = (self.sampled_from, self.frame_time_s, self.sampled_frame)
         if any(v is None for v in sampled) != all(v is None for v in sampled):
             raise ValueError("sampled_from, frame_time_s and sampled_frame are set together")

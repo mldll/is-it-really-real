@@ -107,7 +107,8 @@ uv add --group dev <package>              # dev-only dep
 
 ## Coding conventions
 
-- Python >= 3.11, full type hints, `mypy --strict` clean, `ruff` clean (config in `pyproject.toml`).
+- Python 3.14 only (`requires-python = "==3.14.*"`, ADR-0037), full type hints, `mypy --strict`
+  clean, `ruff` clean (config in `pyproject.toml`).
 - pydantic v2 models for every JSON contract; `pathlib` for paths; no `print` outside CLI entry
   points and summary helpers.
 - Deterministic outputs: sorted keys, stable ordering, fixed seeds, timestamps only in envelopes.

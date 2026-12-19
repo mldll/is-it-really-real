@@ -144,7 +144,7 @@ def version_from_cli(executable: Path) -> str | None:
         result = run_tool(
             [str(executable), "--version"], timeout_s=VERSION_TIMEOUT_S, max_output_bytes=4096
         )
-    except (OSError, subprocess.TimeoutExpired, ToolOutputError):
+    except OSError, subprocess.TimeoutExpired, ToolOutputError:
         return None
     if result.returncode != 0:
         return None

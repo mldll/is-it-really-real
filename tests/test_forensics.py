@@ -1372,7 +1372,7 @@ def test_a_stopped_worker_is_exit_3(
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             pass
 
-        def __enter__(self) -> "Stopped":
+        def __enter__(self) -> Stopped:
             raise BrokenProcessPool("a child process terminated abruptly")
 
         def __exit__(self, *args: Any) -> None:

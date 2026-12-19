@@ -206,7 +206,7 @@ class Case(_Model):
     offline: bool
 
     @model_validator(mode="after")
-    def _why_with_chosen(self) -> "Case":
+    def _why_with_chosen(self) -> Case:
         if (self.search_skipped_why is not None) != (self.search_skipped == "chosen"):
             raise ValueError("search_skipped_why is given exactly when search_skipped is chosen")
         return self

@@ -315,7 +315,7 @@ class SearchesSection(BaseModel):
         return data
 
     @model_validator(mode="after")
-    def _skip_why_with_chosen(self) -> "SearchesSection":
+    def _skip_why_with_chosen(self) -> SearchesSection:
         if (self.skip_why is not None) != (self.skip_reason == "chosen"):
             raise ValueError("skip_why is given exactly when skip_reason is chosen")
         return self
@@ -362,7 +362,7 @@ class AgentVerdict(BaseModel):
     differs: bool
 
     @model_validator(mode="after")
-    def _consistent(self) -> "AgentVerdict":
+    def _consistent(self) -> AgentVerdict:
         """The fields agree: a value of the five is its own nearest and has no reason; a new
         label has a reason and differs; a confidence exactly when the nearest is decided."""
         if self.new_label:
@@ -414,7 +414,7 @@ class ReportResult(BaseModel):
         return data
 
     @model_validator(mode="after")
-    def _agent_verdict_when_open(self) -> "ReportResult":
+    def _agent_verdict_when_open(self) -> ReportResult:
         if (self.judgement == "open") != (self.agent_verdict is not None):
             raise ValueError("agent_verdict is set exactly when the judgement is open")
         return self

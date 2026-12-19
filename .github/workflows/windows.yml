@@ -3,8 +3,8 @@ name: windows
 # Runs the offline test suite on native Windows, where Claude Code runs the skill's scripts.
 # Started by the maintainer only (Run workflow), as an alternative to the local Windows run of a
 # milestone's release checks (docs/dev/WORKFLOW.md, "Checks"; ADR-0024). Agents never start it:
-# a run costs about 200 included minutes on a private repository (two jobs of about 50 minutes,
-# Windows minutes count double). A change to this file is checked by starting it on the branch before merging.
+# a run is one job on Python 3.14 alone (ADR-0037), and on a private repository Windows minutes
+# count double. A change to this file is checked by starting it on the branch before merging.
 # Format, lint and mypy (including `mypy --platform win32`) run in verify.sh and the Linux `ci`
 # workflow. exiftool and ffmpeg come from pinned Chocolatey packages; a test that needs a missing
 # tool fails instead of skipping (docs/decisions/0010-ci-system-tools-restored.md).
@@ -20,16 +20,12 @@ jobs:
   test-windows:
     # A pinned image, not windows-latest (ADR-0010).
     runs-on: windows-2025
-    # Oldest and newest supported Python: path handling on Windows differs between versions
-    # (a NUL byte in a path raised in 3.12 but not on a newer local install).
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.14"]
-    # Tests took 22 of 25 minutes in run 28; runs 29 and 30 (2026-11-11) hit the old limit.
     # Run 47147876102 (2026-12-03, M7-06) reached 84 % of the tests at the 40-minute limit: the
-    # suite now needs about 46 minutes in one process (M7-03's installed-folder tests run every script).
-    timeout-minutes: 75
+    # suite needed about 46 minutes in one process (M7-03's installed-folder tests run every script).
+    # With `pytest -n auto` it ran in about a sixth of the one-process time on the maintainer's
+    # machine (M9-02); the longest single test takes about 2 minutes. The limit keeps a margin for
+    # a runner with fewer cores.
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -37,7 +33,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.2
         with:
-          python-version: ${{ matrix.python }}
+          # The one version the skill runs on (`requires-python = "==3.14.*"`, ADR-0037).
+          python-version: "3.14"
       - name: Install system tools
         timeout-minutes: 10
         shell: pwsh
@@ -69,6 +66,7 @@ jobs:
           done
       - name: Test (offline)
         # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
+        # `-n auto` runs one pytest-xdist worker per core: the same results as one process (M9-02).
         env:
           IRR_REQUIRE_TOOLS: "1"
-        run: uv run --frozen pytest -q
+        run: uv run --frozen pytest -q -n auto

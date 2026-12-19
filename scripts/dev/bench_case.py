@@ -138,7 +138,7 @@ class BenchExpected(_Model):
     rationale: Text
 
     @model_validator(mode="after")
-    def _not_also(self) -> "BenchExpected":
+    def _not_also(self) -> BenchExpected:
         if self.verdict in self.also_correct:
             raise ValueError("also_correct must not hold the expected verdict")
         return self
@@ -159,7 +159,7 @@ class BenchItem(_Model):
     notes: str
 
     @model_validator(mode="after")
-    def _consistent(self) -> "BenchItem":
+    def _consistent(self) -> BenchItem:
         if self.id.split("-")[1] != self.split:
             raise ValueError(f"id {self.id} does not name split {self.split}")
         if self.kind == "video" and not any(m.type == "video" for m in self.media):
@@ -180,7 +180,7 @@ class BenchSet(_Model):
     items: Annotated[list[BenchSetItem], Field(min_length=1)]
 
     @model_validator(mode="after")
-    def _unique_ids(self) -> "BenchSet":
+    def _unique_ids(self) -> BenchSet:
         _unique([i.id for i in self.items])
         return self
 

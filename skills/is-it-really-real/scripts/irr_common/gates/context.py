@@ -109,7 +109,7 @@ def weather_rule(item: ItemView, context: GateContext, tags: frozenset[GateTag])
     """
     try:
         record = WeatherResult.model_validate(thaw(context.document["result"]))
-    except (ValidationError, KeyError, TypeError, RecursionError):
+    except ValidationError, KeyError, TypeError, RecursionError:
         return "it is not a valid irr.weather/1 record"
     if item.direction != "contradicts":
         return (
@@ -238,7 +238,7 @@ def sun_rule(item: ItemView, context: GateContext, tags: frozenset[GateTag]) -> 
     """
     try:
         record = SunResult.model_validate(thaw(context.document["result"]))
-    except (ValidationError, KeyError, TypeError, RecursionError):
+    except ValidationError, KeyError, TypeError, RecursionError:
         return "it is not a valid irr.context/1 record"
     if item.kind != "computed" or item.family != SUN_FAMILY:
         return "a sun record can only be cited by a computed item of family sun"

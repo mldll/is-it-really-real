@@ -21,7 +21,7 @@ of the repository (`tests/test_skill_package.py`).
 
 | Tool | Needed for | Linux (Debian, Ubuntu) | macOS (Homebrew) | Windows (winget) |
 |---|---|---|---|---|
-| [uv](https://docs.astral.sh/uv/) | every script (`uv run`; it fetches Python 3.11+ when none is installed) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `brew install uv` | `winget install --id astral-sh.uv -e` |
+| [uv](https://docs.astral.sh/uv/) | every script (`uv run`; it fetches Python 3.14 when it is not installed) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `brew install uv` | `winget install --id astral-sh.uv -e` |
 | exiftool 12.38+ | metadata and C2PA capture checks | `sudo apt-get install libimage-exiftool-perl` | `brew install exiftool` | `winget install --id OliverBetz.ExifTool -e` |
 | ffmpeg 5.1+ (with ffprobe) | video subjects, keyframes | `sudo apt-get install ffmpeg` | `brew install ffmpeg` | `winget install --id Gyan.FFmpeg -e` |
 | A Chromium-based browser | browser-mode reverse search (`browsersearch.py`, optional) | Google Chrome, or `uvx playwright==1.64.0 install chromium` | Google Chrome or Microsoft Edge, or the same `uvx` command | Microsoft Edge (preinstalled) or Google Chrome |

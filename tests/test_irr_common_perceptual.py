@@ -1,6 +1,5 @@
 """Tests for irr_common.perceptual: pHash, dHash, Hamming distance (M2-01 criteria 1-3)."""
 
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +31,6 @@ def fixture_path(media: MediaFixtures, name: str) -> Path:
     return path
 
 
-@pytest.mark.skipif(sys.version_info < (3, 12), reason="ImageHash needs scipy (Python >= 3.12)")
 @pytest.mark.parametrize("name", IMAGE_FIXTURES)
 def test_hashes_equal_imagehash_on_every_fixture(media: MediaFixtures, name: str) -> None:
     imagehash = pytest.importorskip("imagehash")
@@ -41,7 +39,6 @@ def test_hashes_equal_imagehash_on_every_fixture(media: MediaFixtures, name: str
     assert dhash(image) == str(imagehash.dhash(image))
 
 
-@pytest.mark.skipif(sys.version_info < (3, 12), reason="ImageHash needs scipy (Python >= 3.12)")
 @pytest.mark.parametrize("mode", ["RGB", "RGBA", "L", "P", "CMYK"])
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_hashes_equal_imagehash_across_modes_and_sizes(mode: str, seed: int) -> None:

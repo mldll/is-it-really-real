@@ -118,7 +118,7 @@ class RunDir:
         self.run_id = run_id
 
     @classmethod
-    def create(cls, root: Path, subject: Path, run_id: str | None = None) -> "RunDir":
+    def create(cls, root: Path, subject: Path, run_id: str | None = None) -> RunDir:
         """Create a new run directory `<root>/<run-id>` for `subject`.
 
         The run ID is `YYYYMMDDTHHMMSSZ-<first 8 hex of sha256(subject)>` from `utc_now()`
@@ -145,7 +145,7 @@ class RunDir:
         return cls(path, run_id)
 
     @classmethod
-    def open(cls, path: Path) -> "RunDir":
+    def open(cls, path: Path) -> RunDir:
         """Open an existing run directory whose name is a valid run ID.
 
         Raises BadInputError if it does not exist, is not a directory, or is badly named. A run
@@ -224,7 +224,7 @@ class RunDir:
             try:
                 if _resolve(prefix) == self.path:
                     spelled = parts[i]
-            except (OSError, RuntimeError, ValueError):  # a loop or a bad name: not the run
+            except OSError, RuntimeError, ValueError:  # a loop or a bad name: not the run
                 continue
         return spelled
 

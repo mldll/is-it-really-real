@@ -48,7 +48,7 @@ _SECRET_NAME_RE = re.compile(r"(?:^|[_-])key$|apikey|token|secret|password", re.
 _VALUE_SHOWN_MAX = 40
 # Tables and arrays below the document (`[media]` is 1, `report = "agent"` in it adds none). A
 # real file uses 1-3; the limit is checked after parsing, so it is the same on every Python
-# (3.11's tomllib parses thousands of dotted keys without RecursionError, 3.14's does not).
+# (whether tomllib parses thousands of dotted keys without RecursionError differs by version).
 MAX_SETTINGS_DEPTH = 32
 
 SourceKind = Literal["run", "env", "project", "user", "default"]

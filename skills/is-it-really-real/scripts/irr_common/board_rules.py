@@ -299,7 +299,7 @@ def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
     return by_target
 
 
-def _direction_ratio(parts: Sequence["_Parts"], direction: str) -> Fraction:
+def _direction_ratio(parts: Sequence[_Parts], direction: str) -> Fraction:
     """The product of one direction's groups (non-detector parts times the capped detector
     excess), as a ratio of at least 1."""
     product, detectors = Fraction(1), Fraction(1)

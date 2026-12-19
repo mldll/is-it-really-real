@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "numpy>=1.26",
 #     "opencv-python-headless==4.14.0.94",
@@ -717,7 +717,7 @@ def compare_candidate(
     reuse: dict[str, Outcome | None] | None = None,
     *,
     subject_sha: str,
-    sampler: "FrameSampler | None" = None,
+    sampler: FrameSampler | None = None,
 ) -> MatchCandidate:
     """Compare one fetched image with every subject picture; keep the best class.
 
@@ -796,7 +796,7 @@ def _best_outcome(
     path: Path,
     sha: str,
     pictures: Sequence[Picture],
-    sampler: "FrameSampler | None" = None,
+    sampler: FrameSampler | None = None,
 ) -> Outcome | None:
     """The best outcome of one body over every subject picture; None when it does not decode.
 
@@ -812,7 +812,7 @@ def _best_outcome(
     gives no `LOCAL_EDIT` another build would not give ("Rows near a limit", B-106)."""
     try:
         image = open_image(path).convert("RGB")
-    except (BadInputError, RefusedError):  # not an image, or over the pixel limit
+    except BadInputError, RefusedError:  # not an image, or over the pixel limit
         return None
     grey = align.luminance(np.asarray(image))
     found = best([classify(align, p, sha, image, grey) for p in pictures])

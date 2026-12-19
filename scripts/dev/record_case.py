@@ -197,7 +197,7 @@ class Mapper:
             path = run_path(self.run, value)
             if not path.is_file() or not path.resolve().is_relative_to(self.run.resolve()):
                 return
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return
         rel = path.resolve().relative_to(self.run.resolve()).as_posix()
         if rel in self.ledgered or rel.startswith(("input/", ".irr/")):
@@ -234,7 +234,7 @@ def unreplayed_requests(run: Path, recorded: Path) -> list[str]:
     for path in sorted(run.rglob("*.json")):
         try:
             data = json.loads(path.read_text("utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         network = data.get("network") if isinstance(data, dict) else None
         if not isinstance(network, dict):

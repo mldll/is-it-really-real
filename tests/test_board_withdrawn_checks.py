@@ -377,7 +377,7 @@ def _hold_board(tmp_path: Path, media: MediaFixtures) -> RunDir:
     def site(doc: Any, obj: Any, ptr: Any) -> str | None:
         try:
             return str(obj["site"])
-        except (KeyError, TypeError):
+        except KeyError, TypeError:
             return None
 
     register_gate(

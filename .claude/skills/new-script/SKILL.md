@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS` (script name without `.py`, then a one-line purpose).
 
 1. Re-read `docs/SCRIPT-CONTRACT.md`. The script must satisfy every rule in it.
 2. Create `skills/is-it-really-real/scripts/<name>.py` with:
-   - a PEP 723 header (`requires-python = ">=3.11"`, exact runtime dependencies),
+   - a PEP 723 header (`requires-python = "==3.14.*"`, exact runtime dependencies),
    - a module docstring: purpose, inputs, outputs, what the result means and does **not** mean,
      and a usage example,
    - argument parsing via `irr_common.cli` helpers (`--run`, `--out`, exit codes),

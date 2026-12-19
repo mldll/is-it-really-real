@@ -2,7 +2,7 @@
 name: is-it-really-real
 description: Checks whether a photo or video is what it claims to be - an authentic capture, edited, AI-generated, or real but shown with the wrong time, place or event - with deterministic scripts (metadata and C2PA, reverse image search, pixel matching, archive dating, forensics, sun and weather checks, existing fact-checks) and an evidence board that refuses any verdict the cited files do not support, then writes a report with an evidence image. Use when someone shares a photo or video, or a post containing one, and asks "is this real?", "is this AI?", "is this really from <event>?" or "where did this first appear?".
 license: MIT
-compatibility: Requires Python 3.11+, uv, exiftool and ffmpeg; network for search, fetch and archive steps, each allowed explicitly.
+compatibility: Requires Python 3.14 (uv fetches it), uv, exiftool and ffmpeg; network for search, fetch and archive steps, each allowed explicitly.
 ---
 
 # is-it-really-real

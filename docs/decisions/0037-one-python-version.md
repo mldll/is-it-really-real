@@ -43,7 +43,9 @@ so more workers cannot shorten the run much further.
 - The release checks run one Windows suite instead of two, in about a sixth of the time of one suite in one process.
 - The first run after the update may download Python 3.14 through `uv`; the first run already needs the network for
   the scripts' dependencies.
-- A user whose agent runs scripts with another Python, outside `uv run`, gets a `doctor.py` report saying so.
+- The code may use 3.14 syntax (the formatter writes `except A, B:` without parentheses, PEP 758), so a
+  script run with an older Python outside `uv run` stops with a `SyntaxError`; with a newer one,
+  `doctor.py` reports the version.
 - Windows-only defects of other Python versions are no longer looked for. Workarounds for behaviour that still
   occurs on 3.14 stay (for example the stdout encoding of ADR-0006, which changes only in 3.15).
 

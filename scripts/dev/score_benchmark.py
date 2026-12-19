@@ -543,7 +543,7 @@ def recorded_judgement(
     elif len(entries) == 1:
         try:
             board = load_board_snapshot(open_run(entries[0].path))[0].result
-        except (IrrError, OSError, ValueError):
+        except IrrError, OSError, ValueError:
             return None
     else:
         return None

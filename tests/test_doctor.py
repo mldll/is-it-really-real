@@ -63,7 +63,7 @@ def make_env(
         run=run or fake_run(),
         cwd=tmp_path,
         environ=environ or {},
-        version_info=(3, 12, 1),
+        version_info=(3, 14, 6),
         transport=transport,
         resolver=lambda host: ["93.184.216.34"],
         platform=platform,
@@ -142,11 +142,34 @@ def test_missing_ffprobe_alone_fails_ffmpeg_check(tmp_path: Path) -> None:
     assert "ffprobe" in check.detail
 
 
-def test_old_python_fails(tmp_path: Path) -> None:
+def test_python_3_14_is_ok(tmp_path: Path) -> None:
+    """M9-03 AC3 (ADR-0037): 3.14.x is the one version the skill runs on."""
+    check = by_id(doctor.run_checks(make_env(tmp_path), network=False, offline=False).checks)
+    assert check["python"].status == "OK"
+    assert check["python"].detail == "3.14.6"
+    assert check["python"].hint is None
+
+
+@pytest.mark.parametrize(
+    ("version", "shown"),
+    [
+        ((3, 10, 4), "3.10.4"),
+        ((3, 11, 9), "3.11.9"),
+        ((3, 13, 18), "3.13.18"),
+        ((3, 15, 0), "3.15.0"),
+    ],
+)
+def test_any_other_python_fails(tmp_path: Path, version: tuple[int, int, int], shown: str) -> None:
+    """M9-03 AC3: an older and a newer version are both reported, with the new detail."""
     env = make_env(tmp_path)
-    env.version_info = (3, 10, 4)
+    env.version_info = version
     result = doctor.run_checks(env, network=False, offline=False)
-    assert by_id(result.checks)["python"].status == "MISSING"
+    check = by_id(result.checks)["python"]
+    assert check.status == "MISSING"
+    assert check.detail == f"Python {shown} is not 3.14"
+    assert check.hint is not None
+    assert "uv run" in check.hint
+    assert "3.14" in check.hint
     assert not result.required_ok
 
 

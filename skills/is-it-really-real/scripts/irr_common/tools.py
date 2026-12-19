@@ -72,7 +72,7 @@ class ToolResult:
     stderr: bytes
 
 
-def _kill_tree(proc: "subprocess.Popen[bytes]") -> None:
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
     """Kill `proc` and, on POSIX, its whole process group (started with its own session).
 
     Windows has no process groups to kill: only the process itself is terminated (with a

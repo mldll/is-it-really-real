@@ -72,7 +72,8 @@ verdict result. A run that a fix cannot re-measure (a table a gate pins by its h
 ### Release checks
 
 Once per milestone, on one commit of `main`, the maintainer runs the full suite on Linux and the
-offline suite on native Windows with Python 3.11 and 3.14 (`docs/dev/WORKFLOW.md`, "Checks"). The
+offline suite on native Windows, both on Python 3.14 alone (from M9, ADR-0037; earlier milestones
+also ran Windows on the oldest supported version) (`docs/dev/WORKFLOW.md`, "Checks"). The
 milestone closes on those results when no file outside `docs/` changed since that commit.
 
 ## Results by milestone

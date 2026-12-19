@@ -103,7 +103,7 @@ def _embedded_entries(html: str) -> dict[str, Any]:
             continue
         try:
             value, _ = _DECODER.raw_decode(html, match.start())
-        except (ValueError, RecursionError):  # not JSON, or nested too deeply to decode
+        except ValueError, RecursionError:  # not JSON, or nested too deeply to decode
             continue
         entries[match.group(1)] = value
     return entries
@@ -119,7 +119,7 @@ def _tiles(html: str, elements: list[Element]) -> list[Hit]:
         if "data-im" in element.attrs:
             try:
                 data = json.loads(element.attrs["data-im"])
-            except (ValueError, RecursionError):
+            except ValueError, RecursionError:
                 continue
             tile_id = data[1] if isinstance(data, list) and len(data) > 1 else None
         elif tile is not None:

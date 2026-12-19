@@ -1,10 +1,10 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = ["httpcore>=1.0", "httpx>=0.27", "pydantic>=2.7"]
 # ///
 """Check whether this machine can run the is-it-really-real skill.
 
-Checks the required tools (Python >= 3.11, uv, exiftool, ffmpeg/ffprobe), whether the current
+Checks the required tools (Python 3.14, uv, exiftool, ffmpeg/ffprobe), whether the current
 directory can hold `irr-runs/` and `.irr-cache/`, whether offline mode is on, which browser
 `browsersearch.py` would use (found without starting it) and whether the API keys of
 `revsearch.py api` and `factcheck.py api` are set (never their values), each user setting
@@ -53,7 +53,9 @@ from pydantic import BaseModel, ConfigDict
 
 SCHEMA = "irr.doctor/1"
 TOOL = "doctor"
-MIN_PYTHON = (3, 11)
+# The one Python version the skill runs and is tested on (ADR-0037): `uv run` selects it from
+# the scripts' `requires-python = "==3.14.*"`; any other version is reported.
+REQUIRED_PYTHON = (3, 14)
 TOOL_TIMEOUT_S = 30.0  # a version probe: waits only on a slow or hung start (metadata.py)
 TOOL_MAX_OUTPUT_BYTES = 1024 * 1024
 PROBE_TIMEOUT_S = 10.0  # network probes: a reply, not a process start (unchanged on purpose)
@@ -71,7 +73,7 @@ Status = Literal["OK", "MISSING", "WARN", "SKIP"]
 Runner = Callable[[Sequence[str], float], tuple[int, str]]
 
 HINTS = {
-    "python": "install Python 3.11 or newer (for example `uv python install 3.12`)",
+    "python": "run the scripts with `uv run`, which fetches Python 3.14 when it is not installed",
     "workdir": "run from a directory you can write to; irr-runs/ and .irr-cache/ are created there",
     "net": "check network access (in a cloud session, its allowed hosts); optional service",
 }
@@ -174,13 +176,14 @@ def _ffmpeg_version(line: str, name: str) -> str:
 
 def check_python(env: Environment) -> Check:
     version = ".".join(str(part) for part in env.version_info)
-    if env.version_info[:2] >= MIN_PYTHON:
+    required = ".".join(str(part) for part in REQUIRED_PYTHON)
+    if env.version_info[:2] == REQUIRED_PYTHON:
         return Check(id="python", required=True, status="OK", detail=version)
     return Check(
         id="python",
         required=True,
         status="MISSING",
-        detail=f"Python {version} is older than 3.11",
+        detail=f"Python {version} is not {required}",
         hint=HINTS["python"],
     )
 

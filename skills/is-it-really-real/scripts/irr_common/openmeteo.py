@@ -200,7 +200,7 @@ def parse_answer(
     for index, stamp in enumerate(stamps):
         try:
             when = datetime.strptime(stamp, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise _malformed("an hourly time is not YYYY-MM-DDTHH:MM") from None
         if when < span.first or when > span.last:
             continue

@@ -237,11 +237,11 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 def test_failed_checks_on_main_are_named(tmp_path: Path) -> None:
     output = (
         f"verify\tcompleted\tfailure\t{SHA}\n"
-        f"test-windows (3.11)\tcompleted\tsuccess\t{SHA}\n"
-        f"test-windows (3.14)\tcompleted\ttimed_out\t{SHA}"
+        f"lint\tcompleted\tsuccess\t{SHA}\n"
+        f"test-windows\tcompleted\ttimed_out\t{SHA}"
     )
     stdout, bin_dir = _main_check(tmp_path, output)
-    assert stdout.startswith("NOTE: checks failed on main (0123456): verify, test-windows (3.14).")
+    assert stdout.startswith("NOTE: checks failed on main (0123456): verify, test-windows.")
     assert "repos/owner/project/commits/main/check-runs" in (bin_dir / "args").read_text(
         encoding="utf-8"
     )

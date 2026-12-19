@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = ["numpy>=1.26", "pillow>=10.3", "pydantic>=2.7", "tldextract==5.4.0"]
 # ///
 """Reduce a video subject file to a few still frames at scene changes (M2-05).

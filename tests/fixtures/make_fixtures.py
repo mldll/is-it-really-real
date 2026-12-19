@@ -288,7 +288,7 @@ def _write_video(seed: int, path: Path) -> Path | None:
         subprocess.run(  # noqa: S603
             cmd, input=bytes(frames), check=True, capture_output=True, timeout=60
         )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+    except subprocess.CalledProcessError, subprocess.TimeoutExpired:
         # An ffmpeg without libx264 (or a hung one) must not break the image fixtures.
         return None
     return path

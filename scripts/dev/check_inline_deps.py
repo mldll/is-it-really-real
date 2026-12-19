@@ -1,16 +1,19 @@
 """Check that each skill script's PEP 723 header matches its imports and pyproject.toml.
 
 Users run the skill scripts with `uv run`, which installs only what the script's PEP 723 header
-lists; development and tests use `pyproject.toml`. This check keeps the two from drifting. For
-every `*.py` directly in the skill's `scripts/` directory it checks that:
+lists; development and tests use `pyproject.toml`. This check keeps the two from drifting. It
+checks that `pyproject.toml` `[project].requires-python` is exactly `==3.14.*` (the one Python
+version the skill runs and is tested on, ADR-0037), and for every `*.py` directly in the skill's
+`scripts/` directory that:
 
 1. exactly one PEP 723 `script` block exists and is valid TOML;
-2. `requires-python` is exactly `>=3.11`;
+2. `requires-python` is exactly `==3.14.*`;
 3. every third-party top-level import of the script, and of the local modules (`irr_common`)
    it imports, transitively, maps to a dependency listed in the header;
 4. every header dependency is listed in `pyproject.toml` `[project].dependencies`.
 
-Output: one line per problem (`<script>: <problem>`) and exit 1, or one summary line and exit 0.
+Output: one line per problem (`<script>: <problem>`, or `pyproject.toml: <problem>`) and exit 1,
+or one summary line and exit 0.
 
 Meaning: exit 0 says every imported distribution is declared by name; it does not compare
 version ranges, and it cannot see imports done dynamically (`importlib`, `__import__`). It is
@@ -37,7 +40,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SCRIPTS_DIR = REPO_ROOT / "skills" / "is-it-really-real" / "scripts"
 DEFAULT_PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-REQUIRED_PYTHON = ">=3.11"
+# The same string in every header and in pyproject.toml (ADR-0037).
+REQUIRED_PYTHON = "==3.14.*"
 
 # Import names whose distribution name differs from `name.replace("_", "-")`, or that are
 # listed to document the distribution chosen. The only place this mapping lives.
@@ -200,11 +204,9 @@ def check_script(script: Path, graph: ImportGraph, project_deps: set[str]) -> li
     block = read_script_block(script.read_text(encoding="utf-8"))
     problems: list[str] = []
 
-    python = block.get("requires-python")
-    if python is None:
-        problems.append(f"requires-python is missing, expected {REQUIRED_PYTHON!r}")
-    elif python != REQUIRED_PYTHON:
-        problems.append(f"requires-python is {python!r}, expected {REQUIRED_PYTHON!r}")
+    python = python_problem(block.get("requires-python"))
+    if python is not None:
+        problems.append(python)
 
     raw_deps = block.get("dependencies", [])
     if not isinstance(raw_deps, list) or not all(isinstance(d, str) for d in raw_deps):
@@ -238,18 +240,32 @@ def check_script(script: Path, graph: ImportGraph, project_deps: set[str]) -> li
     return problems
 
 
-def load_project_deps(pyproject: Path) -> set[str]:
-    """Normalised names of `[project].dependencies`; raises CheckError when unreadable."""
+def python_problem(python: object) -> str | None:
+    """The problem with a `requires-python` value, or None when it is exactly REQUIRED_PYTHON."""
+    if python is None:
+        return f"requires-python is missing, expected {REQUIRED_PYTHON!r}"
+    if python != REQUIRED_PYTHON:
+        return f"requires-python is {python!r}, expected {REQUIRED_PYTHON!r}"
+    return None
+
+
+def load_project(pyproject: Path) -> tuple[set[str], str | None]:
+    """Normalised names of `[project].dependencies`, and the problem with its `requires-python`
+    (None when it is the required pin); raises CheckError when unreadable."""
     try:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise CheckError(f"cannot read {pyproject} ({exc})") from exc
     project = data.get("project", {})
-    deps = project.get("dependencies", []) if isinstance(project, dict) else []
+    if not isinstance(project, dict):
+        project = {}
+    deps = project.get("dependencies", [])
     if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
         raise CheckError(f"{pyproject}: [project].dependencies is not a list of strings")
     names = (requirement_name(d) for d in deps)
-    return {normalize(n) for n in names if n is not None}
+    return {normalize(n) for n in names if n is not None}, python_problem(
+        project.get("requires-python")
+    )
 
 
 def check(scripts_dir: Path, pyproject: Path) -> tuple[list[str], int]:
@@ -257,12 +273,12 @@ def check(scripts_dir: Path, pyproject: Path) -> tuple[list[str], int]:
     if not scripts_dir.is_dir():
         return [f"{scripts_dir}: not a directory"], 0
     try:
-        project_deps = load_project_deps(pyproject)
+        project_deps, project_python = load_project(pyproject)
     except CheckError as exc:
         return [str(exc)], 0
     graph = ImportGraph(scripts_dir)
     scripts = sorted(scripts_dir.glob("*.py"))
-    lines: list[str] = []
+    lines: list[str] = [] if project_python is None else [f"{pyproject.name}: {project_python}"]
     for script in scripts:
         try:
             problems = check_script(script, graph, project_deps)
