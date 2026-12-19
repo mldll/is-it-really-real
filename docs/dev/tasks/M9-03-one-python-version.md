@@ -1,6 +1,6 @@
 # M9-03: One Python version, 3.14, for running and testing
 
-- Status: in-progress
+- Status: done
 - Tags: none (planning tags stay in the private plan; a published task is untagged)
 - Depends on: none (the measurement it rests on, taken on the maintainer's machine, is recorded in ADR-0037
   and "Interface", section 3)
@@ -119,6 +119,15 @@ this spec, records the decision; it amends ADR-0024 decision 8 and ADR-0006.
 
 ## Outcome
 
+- Every script header and `pyproject.toml` require `==3.14.*`; `check_inline_deps.py` checks both and
+  refuses any other string; mypy and ruff target 3.14; `uv.lock` regenerated (numpy, pyee single
+  versions, tomli dropped).
+- `doctor.py` reports `OK` on 3.14.x only, otherwise `MISSING` with "Python <version> is not 3.14".
+- `windows.yml` is one job on 3.14 running `uv run --frozen pytest -q -n auto` (timeout 45 minutes).
+- Documents, `CLAUDE.md`, the `new-script` skill and the skill's `SKILL.md` say 3.14; ADR-0006 and
+  ADR-0024 carry an "Amended" line naming ADR-0037. Deviation: ADR-0037's consequence on other Python
+  versions was corrected (the code now uses 3.14 syntax; see "Decisions").
+
 ## Follow-ups
 
 - PEP 695 type parameters for `Envelope`, `read_envelope` and `evidence.load` (UP046, UP047, now
@@ -127,3 +136,6 @@ this spec, records the decision; it amends ADR-0024 decision 8 and ADR-0006.
   (`irr_common/board_evidence.py`, `irr_common/outputs.py`), `getattr(path, "is_junction", None)`
   (`crop.py`), `getattr(os, "process_cpu_count", None)` (`forensics.py`); backlog B-028 (junctions
   not detected on 3.11) no longer applies: by any later task.
+- Raise the lower bounds of the dependencies (headers and `pyproject.toml`, e.g. `pydantic>=2.7`) to
+  the first releases that support Python 3.14; uv resolves the newest today, so only
+  `--resolution lowest` would fail: by any later task.

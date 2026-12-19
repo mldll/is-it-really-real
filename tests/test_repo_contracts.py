@@ -386,11 +386,14 @@ def test_amended_adrs_name_adr_0037(adr: str) -> None:
     assert "- Status: accepted" in status
 
 
+_TEXT_SUFFIXES = {".md", ".py", ".sh", ".json", ".toml", ".yml", ".yaml", ".txt"}
+
+
 def _current_text_files() -> list[Path]:
     """Tracked text files that state how the skill works now: docs (not ADRs, whose history
     stays as decided, and not task specs), CLAUDE.md, .claude/ and the skill folder."""
-    tracked = subprocess.run(
-        ["git", "ls-files", "docs", "CLAUDE.md", ".claude", "skills"],  # noqa: S607
+    tracked = subprocess.run(  # noqa: S603 - fixed executable and arguments
+        [shutil.which("git") or "git", "ls-files", "docs", "CLAUDE.md", ".claude", "skills"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -400,7 +403,7 @@ def _current_text_files() -> list[Path]:
     return [
         REPO_ROOT / name
         for name in tracked
-        if not name.startswith(skip) and Path(name).suffix in {".md", ".py", ".sh", ".json"}
+        if not name.startswith(skip) and Path(name).suffix in _TEXT_SUFFIXES
     ]
 
 
