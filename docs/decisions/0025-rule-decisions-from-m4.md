@@ -14,6 +14,8 @@
   M5-07 validation follow-ups A-1 to A-3, placed in M5-08; A-2 kept out after review):
   two more archive capture forms that the archives document; see "Amendment (2026-11-19,
   M5-08)" below
+- Amended: maintainer, 2026-12-19 (M9-05, in the implementing session): two more web archives and three proxies
+  in section 4's closed list; see "Amendment (2026-12-19, M9-05)" below
 - Date: 2026-11-13
 - Task: M5-00 (implemented by M5-05 and M5-06; the amendments by M5-05 and M5-08)
 - Amends: ADR-0021 sections 3 and 7, ADR-0023 sections 1.2, 1.5, 1.7, 2.1 and 3.8
@@ -258,6 +260,25 @@ archive.today's own "no capture" page, whose words are not the archived site's (
 Lists, calendars and queries (`/<URL>`, `/<domain>`, `/*.<domain>`, `/<collection>/*/<URL>`,
 `/<collection>/2007*/<URL>`, `-test`, `/all/`) are not one page's capture and still give no
 origin. Placed by the maintainer on 2026-11-19, with the M5-07 follow-ups.
+
+### Amendment (2026-12-19, M9-05)
+
+**A7. Two archives and three proxies.** The M9-05 audit read a listed influence-network page through Arquivo.pt, the
+Library of Congress web archive, the AMP cache, Google's AMP viewer and the Google Translate proxy: each served the
+site's page under its own domain and counted as a second, unlisted origin (the M5-06 attack on proxies and other
+archives, kept as a strict xfail since). The maintainer added them to section 4's list, in both modes:
+
+- Arquivo.pt (`/wayback/<timestamp>[suffix]/<URL>`, `/noFrame/replay/<timestamp>[suffix]/<URL>`) and the Library of
+  Congress (`webarchive.loc.gov/<collection>/<timestamp>[suffix]/<URL>`) carry the original URL; their other pages
+  stay `domain:arquivo.pt` and `domain:loc.gov`;
+- the AMP cache (`<encoded host>.cdn.ampproject.org/c|v|i|r/[s/]<host>/<path>`) and Google's AMP viewer
+  (`google.com/amp/[s/]<host>/<path>`) carry the site's host and path; Google's other pages stay `domain:google.com`;
+- the Google Translate proxy encodes the site's host in its one label under `translate.goog` (`-` for `.`, `--` for
+  `-`) and is read as `https://<host>/<path>`;
+- any other AMP cache path and a translate.goog host that decodes to no site give no origin.
+
+Other archives and proxies (the UK Government Web Archive, Wikiwix, reader proxies) stay out: a copy there is its
+own origin (the M5-06 attack keeps them as a strict xfail).
 
 ## Consequences
 

@@ -354,7 +354,8 @@ value.
   - `account:<platform>/<handle>`: a social media account,
   - `service:<name>`: an external dataset or API (e.g. `service:tineye`; the weather record
     of `context.py` declares `domain:open-meteo.com` instead, below),
-  - `agent`: the agent's own observations and inferences.
+  - `agent`: the agent's own observations and inferences,
+  - `network:<id>`: a listed influence network, derived in claims mode only (section 11.5).
 - **Derived origins** (ADR-0015 sections 3-4): where the rules fix an item's origin, the board
   derives it, `board.py evidence add` fills it in when `--origin` is left out, and a given origin
   must equal it (else refused at add time, `ORIGIN_MISMATCH` in `check`). In this order:
@@ -412,14 +413,28 @@ value.
      `archive.fo` (`/<timestamp>/<URL>`, the date's parts separated by `.`, `-` or `:`,
      and `/o/<id>/<URL>`); Archive-It
      (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`, or `/org-<number>/` in place of
-     the collection; ADR-0025 amendment A6, M5-08). Any user info, port or trailing
-     dot on the archive's host, and a capture of a capture on the same or another listed
-     archive, read the same. A URL of a listed archive that hides the original URL, or matches
-     none of its forms, gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL
+     the collection; ADR-0025 amendment A6, M5-08); Arquivo.pt
+     (`arquivo.pt/wayback/<timestamp>[suffix]/<URL>`, `/noFrame/replay/<timestamp>[suffix]/<URL>`)
+     and the Library of Congress web archive
+     (`webarchive.loc.gov/<collection>/<timestamp>[suffix]/<URL>`).
+     Three proxies that serve a site's page under their own host read the same way: the AMP
+     cache (`<encoded host>.cdn.ampproject.org/c/[s/]<host>/<path>`, also `/v/`, `/i/`, `/r/`),
+     Google's AMP viewer (`google.com/amp/[s/]<host>/<path>`) and the Google Translate proxy
+     (`<encoded host>.translate.goog/<path>`, its one label decoded, `-` to `.` and `--` to `-`,
+     read as `https://<host>/<path>`) (the two archives and three proxies decided by the
+     maintainer on 2026-12-19, M9-05). Any user info, port or trailing dot on the archive's
+     host, and a capture of a capture on the same or another listed archive or proxy, read the
+     same; a `\` in the archived URL reads as `/`, as in a browser (`https://a.com\@b.org/x` is
+     a.com's page; M9-05). A URL of a listed archive that hides the original URL, or matches none of its forms,
+     gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL
      (`ghostarchive.org/archive/<id>`), an archive.today short link (`/<id>`) or any other
-     archive.today path, and any other Archive-It capture path; and a capture nested more than
-     8 levels deep, whose archived site is not reached. The agent cites the long form or a
-     Wayback capture instead. The Wayback Machine's own pages stay `domain:archive.org`.
+     archive.today path, any other Archive-It capture path, any other AMP cache path, and a
+     translate.goog host that decodes to no site; and a capture nested more than 8 levels deep,
+     whose archived site is not reached. The agent cites the long form or a Wayback capture
+     instead. The Wayback Machine's own pages stay `domain:archive.org`, those of Arquivo.pt and
+     the Library of Congress `domain:arquivo.pt` and `domain:loc.gov`, and Google's other pages
+     `domain:google.com`. Other archives and proxies are not listed: a copy there is that
+     site's own origin.
      Copies on
      two sites dated by one archive are two origins (B-130). A fetched picture
      (`pages/images/...`) whose bytes are a candidate's picture with a page origin in any
@@ -463,7 +478,10 @@ value.
   occurs as a whole host label sequence (bounded by `.`, `/`, `?`, `#`, `=`, `&`, `;`, `:`,
   `@`, `\` or the part's ends, after percent-decoding repeated until stable, NFKC and
   casefolding) in its path, query or fragment (`a-site.com/out?url=https://b-site.com/ai`,
-  also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). Hops already on the site
+  also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). A step onto a copy on a listed
+  archive or proxy (section 5, step 3) is also read with the copy's own host, which a proxy
+  that writes the site into its host names in no other way
+  (`a-org.translate.goog/out?url=https://b-org.translate.goog/story`; M9-05). Hops already on the site
   stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
   site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated
@@ -1287,6 +1305,13 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
 - **I27** (M7-05, ADR-0032 Q8, Q11, Q12) A flagged `edited` row withholds another row's
   `LOCAL_EDIT` as a copy would and gives no tag; a board whose withdrawals and recorded withdraw
   records disagree is a violation (`verdict` refuses); a withdrawn item raises no `FAMILY_SPLIT`.
+- **I28** (M9-05, ADR-0036 section 4 rules 1-2) In claims mode, pages of listed influence-network
+  sites (any subdomain, any copy on a listed archive or proxy) are one origin, `network:<id>`,
+  and an item of a listed network is never a gate item and adds no weight, whatever its
+  strength, tags, typed origin or merges: listed sites never give, lift or lower `SUPPORTED` or
+  `CONTRADICTED`. A supporting item of the input's own origin (its final URL's domain or its
+  URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
+  contradicting one still counts. Media mode derives no `network:` origin.
 
 ## 11. Claims mode
 
@@ -1357,9 +1382,48 @@ an item that is not a gate item (8.0) is listed as `not counted:` with its reaso
 mode.
 
 Origins count as in section 5: canonical origins after the board's merges for supporting items,
-their own origins for contradicting items (a merge never weakens a contradiction). The
-claims-mode origin rules of ADR-0036 section 4 (network lists, the input's own source,
-near-identical page text) come with M9-05 and M9-06.
+their own origins for contradicting items (a merge never weakens a contradiction). Two origin
+rules of ADR-0036 section 4 (M9-05) then narrow the gate items; the board applies them, the
+agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
+
+- **Influence networks.** `data/influence-networks.json` lists the domains that a published
+  source places in an influence network (each list with its source, date and licence; see
+  `data/README.md`). In claims mode, an item whose derived origin (section 5, steps 1-3) is
+  `domain:<d>`, with `<d>` a listed registrable domain, gets the origin `network:<id>` instead:
+  every page of the network is one origin. A copy on a listed archive or proxy (section 5,
+  step 3) reads the site's URL, so a copy of a listed site's page is listed too. Every entry is
+  a registrable domain: a list that names an exact host on a shared host is refused (the skill
+  stops as a broken install) until every lookup can match one (decided by the maintainer on
+  2026-12-19).
+  An agent-given origin must equal it (`ORIGIN_MISMATCH`), and a `network:` origin is never
+  derived in media mode. An item of a listed network is **never a gate item** in claims mode
+  (for either direction): an item whose own origin is `network:<id>` or a listed site's
+  `domain:` key (one the agent typed where the board derives none), and a supporting item with
+  a listed site among the origins merged with its own (a site serving a listed site's page).
+  Nor does it count in the score (section 6), in either direction: the verdict's scores,
+  ratios and confidence are those of the board without it, as for a withdrawn item (decided by
+  the maintainer on 2026-12-19). The verdict lists such items as `not counted: <list name>
+  lists <domain> as part of <network name>: E<n> adds no weight and counts for no gate` (a
+  project-written entry adds the report it cites), attributed to the list, never in the
+  skill's own voice; an item stored as `network:<id>` whose listed domain `check` did not
+  trace reads `E<n> carries origin network:<id>, a listed influence network, and adds no weight
+  and counts for no gate`.
+- **The input's own origin.** A supporting item whose counted origin is the input's own is not
+  a gate item for `SUPPORTED` and adds no weight to the score (decided by the maintainer on
+  2026-12-19): the input's `domain:` origin (11.1, the final URL's domain after `input set`),
+  the domain of the input's URL as given (they differ after a redirect to another domain;
+  ADR-0036 section 4 rule 2), each one's canonical origin after merges, and
+  `network:<id>` when the input's site is listed (then the whole network is the input's
+  origin). The verdict lists such items as `not counted: E<n> comes from the input's own origin
+  <origin>, which does not support its own claims: it adds no weight and counts for no gate (an
+  item of it that contradicts a claim still counts)`. A contradicting item of the input's
+  origin still counts, in the score and for `CONTRADICTED`. A pasted text without a URL has no
+  origin of its own.
+
+A listed site says who placed it in the network on the list's date; it says nothing about one
+page, and a site of a network that no bundled list names is unknown to the skill. A change of the
+lists changes the origins `check` derives: after an update, `check` reports `ORIGIN_MISMATCH`
+on a stored item whose listing changed, and the verdict waits until it is resolved.
 
 ### 11.6 Statuses, verdict and confidence
 
@@ -1391,7 +1455,11 @@ and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFI
 notes.
 
 `irr.verdict/1` carries `mode`; in claims mode its verdict is `SUPPORTED`, `CONTRADICTED` or
-`UNVERIFIED` and `integrity` is null. `report.py` and `evidence.py` refuse a claims-mode run
+`UNVERIFIED` and `integrity` is null. Its `network_sources` list the items of a listed network
+whose listed domain `check` traced or the item's origin names (11.5), sorted by evidence ID:
+`evidence`, `domain` (the listed entry), `network` and `network_name`, `lists` (the names of the
+lists that name the domain) and `cited` (the reports of a project-written entry), for the
+report (M9-08); a media-mode verdict carries the field empty. `report.py` and `evidence.py` refuse a claims-mode run
 (exit 2) until M9-08.
 
 ### 11.7 Check

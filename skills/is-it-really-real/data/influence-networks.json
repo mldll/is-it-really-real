@@ -1,0 +1,1201 @@
+{
+  "schema": "irr.influence-networks/1",
+  "version": 1,
+  "networks": [
+    {
+      "id": "portal-kombat",
+      "name": "Portal Kombat (the Pravda network)",
+      "lists": [
+        {
+          "id": "project",
+          "name": "is-it-really-real, from public reports",
+          "licence": "MIT"
+        },
+        {
+          "id": "viginum",
+          "name": "VIGINUM (SGDSN)",
+          "licence": "Etalab-2.0",
+          "url": "https://www.sgdsn.gouv.fr/files/files/20240212_NP_SGDSN_VIGINUM_PORTAL-KOMBAT-NETWORK_ENG_VF.pdf",
+          "title": "Portal Kombat: a structured and coordinated pro-Russian propaganda network",
+          "published": "2024-02-12",
+          "attribution": "Source: SGDSN / VIGINUM, Portal Kombat, February 2024",
+          "retrieved": "2026-12-19"
+        }
+      ],
+      "domains": [
+        {
+          "domain": "abakan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "adygheya-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "alchevsk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "altay-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "amur-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "arkhangelsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "astrakhan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "baikal-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "barnaul-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "bc-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "belgorod-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "berdyansk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "birobidzhan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "bryansk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "cheb-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "chelyabinsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "cherkassy-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "cherkessk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "chernigov-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "chernovcy-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "chita-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "chukotka-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "crimea-news.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "dagestan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "dnepr-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "dneprnews.com.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "dneprodzerzhinsk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "dnr-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "donetsk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "gazeta.kharkiv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "gorlovka-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "grozny-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "if-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ingushetiya-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "irkutsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ivanovo-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "izhevsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kaliningrad-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kalmykia-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kaluga-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kamchatka-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "karelia-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kazan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kemerovo-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "khabarovsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kherson-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "khmelnitskiy-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kiev-news.com.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kirov-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kirovograd-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "komi-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kostroma-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kramatorsk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "krasnodar-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "krasnoyarsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kremenchug-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "krivoy-rog-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kurgan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "kursk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lenta.donetsk.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lenta.if.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lenta.kharkiv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lenta.lviv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lenta.te.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lipetsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lnr-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lugansk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "lvov-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "magadan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "mariel-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "mariupol-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "melitopol-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "moskva-news.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "msk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "murmansk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nabchelny-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nalchik-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nao-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-balashiha.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-kharkov.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-kiev.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-makeevka.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-odessa.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "news-pravda.com",
+          "lists": [
+            "project"
+          ],
+          "cited": [
+            {
+              "url": "https://dfrlab.org/2026/04/08/pravda-in-the-pipeline/",
+              "title": "Pravda in the pipeline",
+              "publisher": "DFRLab",
+              "date": "2026-04-08"
+            }
+          ]
+        },
+        {
+          "domain": "news-surgut.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "niknews.com.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nikolaev-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nikolaevnews.com.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nikopol-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "nn-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "norilsk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "novgorod-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "novosibirsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "novyny.kr.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "novyny.zt.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "omsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "orel-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "orenburg-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pavlograd-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "penza-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "perm-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "piter-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "poltava-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pravda-de.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pravda-en.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pravda-es.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pravda-fr.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pravda-pl.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "pskov-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "rostov-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "rovno-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ryazan-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "sakhalin-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "samara-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "saransk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "saratov-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "sevastopol-news.com",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "slavyansk-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "smolensk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "sochi-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "stavropol-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "sumy-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tagil-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tambov-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ternopol-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tiraspol-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tolyatti-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tomsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.ck.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.cn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.cv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.kiev.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.km.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.kr.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.ks.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.lg.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.odessa.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.pl.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.rv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.sebastopol.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.sumy.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.uz.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.vn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.volyn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.zp.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "topnews.zt.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tula-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tuva-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tver-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "tyumen-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.ck.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.cn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.crimea.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.cv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.donetsk.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.dp.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.if.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.kharkiv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.km.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.kr.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.ks.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.lg.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.lviv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.odessa.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.pl.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.rv.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.sumy.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.te.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.uz.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.vn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.volyn.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.zp.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uanews.zt.ua",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "udmurt-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ufa-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ugra-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ulyanovsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "ural-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "uzhgorod-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "vin-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "vladikavkaz-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "vladimir-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "vladivostok-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "volgograd-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "vologda-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "volyn-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "volzhskiy-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "voronezh-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "yakutsk-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "yamal-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "yaroslavl-news.net",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "zhitomir-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        },
+        {
+          "domain": "zp-news.ru",
+          "lists": [
+            "viginum"
+          ]
+        }
+      ]
+    }
+  ]
+}

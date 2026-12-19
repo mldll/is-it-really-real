@@ -27,6 +27,7 @@ open-meteo.com
 developers.google.com
 ifcncodeofprinciples.poynter.org
 ifcn-cop-prod-server-8q9x7.ondigitalocean.app
+www.sgdsn.gouv.fr
 www.snopes.com
 fullfact.org
 www.stopfake.org
@@ -61,6 +62,12 @@ answer trimmed with `--trim` as the new `tests/fixtures/http/factcheck/ifcn/` fi
 tests (an entry of `data/factcheck-sites.json` that is no longer listed is removed with it). A
 language id the list starts to use must first be added to `scripts/dev/ifcn-languages.json` from
 the language table in the signatories page's script; the refresh stops rather than guess a code.
+`scripts/dev/refresh_networks.py` rebuilds `skills/is-it-really-real/data/influence-networks.json`
+(M9-05) offline from a saved text of annex 1 of VIGINUM's Portal Kombat report: download the PDF
+named in `data/README.md` (from `www.sgdsn.gouv.fr`, which answered the cloud session on
+2026-12-19), save its text with `pdftotext -layout`, run the script with `--from <text>` and
+`--retrieved <date>`, and run the tests. It keeps the project-written entries of the current
+file; those are edited by hand, each with the public report that names the domain.
 `scripts/dev/allowed-hosts.txt` is the list of record: a task that needs a new host adds it
 there and here in the same PR, and tells the maintainer and contributors to add it to their own
 `irr-dev` environments (each person's environment is their own). In every cloud session the

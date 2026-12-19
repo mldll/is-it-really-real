@@ -43,6 +43,7 @@ from irr_common.board_model import (
     active_evidence,
 )
 from irr_common.firstseen_model import EARLIER_COPY_MARGIN, UtcTimestamp
+from irr_common.networks_model import NetworkSource
 
 __all__ = [
     "DETECTOR_AGGREGATE_CAP",
@@ -637,7 +638,9 @@ class RunFacts:
     the AI corroboration (ADR-0032 Q4). `untimed_copies`: copies the run matched that no
     recorded timeline dates (`UntimedCopy`, ADR-0032 Q6). `lifted_holds`: outage holds of an
     older timeline that a later timeline on the same match record answered (ADR-0032 Q7 (b')),
-    read nowhere. The default is a run without any.
+    read nowhere. `network_sources`: the claims-mode items whose derived origin is a listed
+    influence network (M9-05), with the listed domain the board found behind it. The default is
+    a run without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -666,6 +669,9 @@ class RunFacts:
     # ADR-0032 Q7 (b'): outage holds a later timeline on the same match record answered; not
     # read on the items that cite them (the uncited ones are left out of `uncited_tags`).
     lifted_holds: tuple[UncitedTag, ...] = field(default=())
+    # M9-05 (ADR-0036 section 4 rule 1): claims-mode items whose derived origin is a listed
+    # influence network, with the listed domain and lists, for the notes and the report.
+    network_sources: tuple[NetworkSource, ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -714,7 +720,9 @@ class VerdictReport(BaseModel):
     `mode` is the board's (M9-04): a verdict written before it loads as `media`. In claims mode
     (EVIDENCE-RULES section 11) `integrity` is None, the verdict is `SUPPORTED`, `CONTRADICTED`
     or `UNVERIFIED` (`board_rules_claims`), and `SUPPORTED` means every claim meets the rules,
-    not that the text is true as a whole or that its author is honest.
+    not that the text is true as a whole or that its author is honest. `network_sources` (claims
+    mode, M9-05) lists the items of a listed influence network, sorted by evidence ID, with who
+    listed the site: never a finding about one page.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -728,6 +736,7 @@ class VerdictReport(BaseModel):
     deciding_gates: list[GateUse]
     secondary_findings: list[str]
     notes: list[str]
+    network_sources: list[NetworkSource] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _fits_mode(self) -> VerdictReport:
@@ -736,6 +745,8 @@ class VerdictReport(BaseModel):
             raise ValueError(f"{self.verdict} is not a verdict of {self.mode} mode")
         if (self.integrity is None) != (self.mode == "claims"):
             raise ValueError("integrity is given in media mode only")
+        if self.network_sources and self.mode != "claims":
+            raise ValueError("network sources are given in claims mode only")
         return self
 
     def media_verdict(self) -> Verdict:

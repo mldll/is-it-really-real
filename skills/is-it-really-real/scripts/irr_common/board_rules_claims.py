@@ -13,13 +13,24 @@ gates differ (ADR-0036 section 5):
 - otherwise `UNVERIFIED`.
 
 Origins count as in media mode (`board_rules.counted_origin`, EVIDENCE-RULES section 5): merges
-apply to supporting items only, so a merge never weakens a contradiction. The origin rules of
-ADR-0036 section 4 (network lists, the input's own source, near-identical page text) come with
-M9-05 and M9-06. Media-mode tags on a claims-mode item decide nothing and are listed as
-`not counted: media-mode tag`. Every function is pure, like `board_rules`.
+apply to supporting items only, so a merge never weakens a contradiction. Two origin rules of
+ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then narrow the gate items:
+
+- an item of a listed influence network (its origin `network:<id>`, a `domain:` of a listed
+  site, or, for a supporting item, any origin merged with its own of either form) is never a
+  gate item and adds no weight to any score;
+- a supporting item whose counted origin is the input's own (the domains of the input's URL
+  and of the page its text came from, their canonical origins, their network) is not a gate
+  item and adds no weight; a contradicting one still counts against a claim.
+
+Both weight rules were decided by the maintainer on 2026-12-19 (M9-05). Near-identical page
+text (rule 3) comes with M9-06. Media-mode
+tags on a claims-mode item decide nothing and are listed as `not counted: media-mode tag`.
+Every function is pure, like `board_rules`.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from irr_common.board_model import (
@@ -27,6 +38,7 @@ from irr_common.board_model import (
     GATE_FLOOR,
     Board,
     Claim,
+    Direction,
     Evidence,
     GateTag,
 )
@@ -50,13 +62,147 @@ from irr_common.board_rules import (
     _View,
     board_view,
     describe_run_error,
+    likelihood_ratios,
+    score_targets,
+    supporting_ratios,
 )
+from irr_common.networks_model import NetworkSource
+from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
 
 __all__ = ["derive_claims_verdict"]
 
 # The claims-mode gate tags in the order notes name them.
 _GATE_TAGS: tuple[GateTag, ...] = (GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED)
 _GATE_ITEM = "gate item (computed or read, strength at least 1.5)"
+
+
+@dataclass(frozen=True)
+class _Origins:
+    """The claims-mode origin rules of ADR-0036 section 4 over a board (11.5).
+
+    `networks`: the items of a listed influence network, each with its listed domain when known
+    (`NetworkSource`) or the network's id alone (an item stored as `network:<id>` that `check`
+    did not trace to a listed domain). `own_input`: the supporting items whose counted origin is
+    the input's own, by origin. Neither is a gate item (`own_input` for `SUPPORTED` only)."""
+
+    networks: Mapping[str, NetworkSource | str]
+    own_input: Mapping[str, str]
+
+    def excluded(self, item: Evidence) -> bool:
+        return item.id in self.networks or item.id in self.own_input
+
+
+def _listed(origin: str, evidence: str) -> NetworkSource | str | None:
+    """The network of one origin key: `network:<id>` gives the id, a `domain:` key of a listed
+    site its listed domain (`NetworkSource`), any other key None."""
+    if origin.startswith(NETWORK_PREFIX):
+        return origin.removeprefix(NETWORK_PREFIX)
+    match = network_origin(origin)
+    return None if match is None else match.source(evidence)
+
+
+def _network_of(
+    view: _View,
+    item: Evidence,
+    known: Mapping[str, NetworkSource],
+    merged: Mapping[str, list[str]],
+) -> NetworkSource | str | None:
+    """The listed network of `item`: what `check` traced (`RunFacts.network_sources`), else its
+    own origin (`network:<id>`, or a `domain:` key of a listed site that the agent typed where
+    the board derives none), else for a supporting item any origin merged with its own (a site
+    that serves a listed site's page is the network's copy; merges apply to supporting items
+    only)."""
+    found = known.get(item.id)
+    if found is not None:
+        return found
+    own = _listed(item.origin, item.id)
+    if own is not None or item.direction != "supports":
+        return own
+    for origin in merged.get(view.origin_of(item), ()):
+        in_set = _listed(origin, item.id)
+        if in_set is not None:
+            return in_set
+    return None
+
+
+def _input_keys(board: Board, view: _View) -> frozenset[str]:
+    """The counted origins that are the input's own (ADR-0036 section 4 rule 2): the domain of
+    the input's URL as given and of the page its text was taken from (`input.origin`, the
+    fetch's final URL; they differ after a domain move), their canonical origins after merges,
+    and their network's origin when either site is listed; none for a pasted text without a
+    URL."""
+    claims_input = board.input
+    if claims_input is None or claims_input.origin is None:
+        return frozenset()
+    keys: set[str] = set()
+    for origin in (claims_input.origin, domain_origin(claims_input.url)):
+        if origin is None:
+            continue
+        keys.update((origin, view.canon.get(origin, origin)))
+        match = network_origin(origin)
+        if match is not None:
+            keys.add(match.origin)
+    return frozenset(keys)
+
+
+def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
+    known = {source.evidence: source for source in facts.network_sources}
+    merged: dict[str, list[str]] = {}
+    for origin, root in view.canon.items():  # sorted keys: each set in a stable order
+        merged.setdefault(root, []).append(origin)
+    networks: dict[str, NetworkSource | str] = {}
+    for item in view.evidence:
+        found = _network_of(view, item, known, merged)
+        if found is not None:
+            networks[item.id] = found
+    keys = _input_keys(board, view)
+    own_input: dict[str, str] = {}
+    for item in view.evidence:
+        if item.direction != "supports":
+            continue
+        counted = view.origin_of(item)
+        network = networks.get(item.id)
+        if isinstance(network, NetworkSource):
+            network = network.network
+        candidates = [counted, item.origin]
+        if network is not None:
+            candidates.append(f"{NETWORK_PREFIX}{network}")
+        hit = next((c for c in candidates if c in keys), None)
+        if hit is not None:
+            own_input[item.id] = counted if counted in keys else hit
+    return _Origins(networks=networks, own_input=own_input)
+
+
+def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
+    """`view` with the scores and ratios of the items 11.5 leaves weight to: an item of a listed
+    network and a supporting item of the input's own origin add nothing to any score, as a
+    withdrawn item adds nothing. Everything else of the view is unchanged."""
+    excluded = set(rules.networks) | set(rules.own_input)
+    if not excluded:
+        return view
+    scored = board.model_copy(
+        update={"evidence": [e for e in board.evidence if e.id not in excluded]}
+    )
+    return replace(
+        view,
+        scores={t: s.score for t, s in score_targets(scored).items()},
+        ratios=likelihood_ratios(scored),
+        support=supporting_ratios(scored),
+    )
+
+
+def _gate_items(view: _View, rules: _Origins, target: str, direction: Direction) -> list[Evidence]:
+    """8.0's gate items for `target` in `direction`, less those 11.5 excludes: an item of a
+    listed network, and for `supports` an item of the input's own origin."""
+    items = view.gate_items(target, direction)
+    if direction == "supports":
+        return [e for e in items if not rules.excluded(e)]
+    return [e for e in items if e.id not in rules.networks]
+
+
+def _tag_uses(view: _View, rules: _Origins, target: str, direction: Direction) -> list[GateUse]:
+    items = _gate_items(view, rules, target, direction)
+    return [view.use(target, tag, c) for tag in _GATE_TAGS if (c := view.carrying(items, tag))]
 
 
 def _gate_origins(view: _View, items: Iterable[Evidence]) -> list[str]:
@@ -69,10 +215,11 @@ def _carrying_any(view: _View, items: Iterable[Evidence]) -> list[Evidence]:
     return [e for e in items if view.tags_of(e) & CLAIMS_GATE_TAGS]
 
 
-def _contradicted(view: _View, claim: Claim) -> _Check:
+def _contradicted(view: _View, rules: _Origins, claim: Claim) -> _Check:
     """11.6: score(C) <= -T and a contradicting gate item with `FACTCHECK_RATED`, or contradicting
-    gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED` from two canonical origins."""
-    items = view.gate_items(claim.id, "contradicts")
+    gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED` from two canonical origins (11.5: no
+    item of a listed network)."""
+    items = _gate_items(view, rules, claim.id, "contradicts")
     rated = view.carrying(items, GateTag.FACTCHECK_RATED)
     origins = _gate_origins(view, _carrying_any(view, items))
     missing: list[str] = []
@@ -87,14 +234,15 @@ def _contradicted(view: _View, claim: Claim) -> _Check:
             f"missing: CONTRADICTED needs score({claim.id}) <= -{_T_TEXT} "
             f"(likelihood ratio <= 1/10); {_is_text(view, claim.id)}"
         )
-    uses = view.tag_uses(claim.id, "contradicts", _GATE_TAGS) if not missing else []
+    uses = _tag_uses(view, rules, claim.id, "contradicts") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
-def _supported(view: _View, claim: Claim) -> _Check:
+def _supported(view: _View, rules: _Origins, claim: Claim) -> _Check:
     """11.6: score(C) >= T and supporting gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED`
-    from two canonical origins. Missing texts are fragments, as in media mode."""
-    items = view.gate_items(claim.id, "supports")
+    from two canonical origins (11.5: no item of a listed network or of the input's own
+    origin). Missing texts are fragments, as in media mode."""
+    items = _gate_items(view, rules, claim.id, "supports")
     origins = _gate_origins(view, _carrying_any(view, items))
     missing: list[str] = []
     if view.ratio(claim.id) < _TEN:
@@ -107,7 +255,7 @@ def _supported(view: _View, claim: Claim) -> _Check:
             f"SOURCE_QUOTED or FACTCHECK_RATED from two distinct canonical origins (it has "
             f"{len(origins)})"
         )
-    uses = view.tag_uses(claim.id, "supports", _GATE_TAGS) if not missing else []
+    uses = _tag_uses(view, rules, claim.id, "supports") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
@@ -159,6 +307,74 @@ def _not_counted(view: _View) -> list[str]:
         verb = "carries" if len(ordered) == 1 else "carry"
         notes.append("not counted: " + key.format(ids=", ".join(ordered), verb=verb))
     return notes
+
+
+def _attribution(source: NetworkSource) -> str:
+    """Who places the site in the network, in the list's words, never the skill's (ADR-0036
+    section 4): `<list> lists <domain> as part of <network>`, with the reports a
+    project-written entry cites."""
+    listed = " and ".join(source.lists)
+    text = f"{listed} {'list' if len(source.lists) > 1 else 'lists'} {source.domain} as part of "
+    text += source.network_name
+    if source.cited:
+        cites = "; ".join(f'{c.publisher}, "{c.title}", {c.date}' for c in source.cited)
+        text += f" (from {cites})"
+    return text
+
+
+def _origin_notes(view: _View, rules: _Origins) -> list[str]:
+    """`not counted:` notes of 11.5: the items of a listed network, by who listed the site, and
+    the supporting items of the input's own origin, by origin. Items with the same text share
+    one note."""
+    groups: dict[str, list[str]] = {}
+    for item in view.evidence:
+        network = rules.networks.get(item.id)
+        if isinstance(network, NetworkSource):
+            key = f"{_attribution(network)}: {{ids}} {{add}} no weight and {{count}} for no gate"
+        elif network is not None:
+            key = (
+                f"{{ids}} {{carry}} origin {NETWORK_PREFIX}{network}, a listed influence "
+                "network, and {add} no weight and {count} for no gate"
+            )
+        else:
+            continue
+        groups.setdefault(key, []).append(item.id)
+    for item in view.evidence:
+        origin = rules.own_input.get(item.id)
+        if origin is None:
+            continue
+        key = (
+            f"{{ids}} {{come}} from the input's own origin {origin}, which does not support its "
+            "own claims: {it} {add} no weight and {count} for no gate (an item of it that "
+            "contradicts a claim still counts)"
+        )
+        groups.setdefault(key, []).append(item.id)
+    notes: list[str] = []
+    for key, ids in groups.items():
+        ordered = sorted(set(ids), key=_id_number)
+        one = len(ordered) == 1
+        notes.append(
+            "not counted: "
+            + key.format(
+                ids=", ".join(ordered),
+                count="counts" if one else "count",
+                carry="carries" if one else "carry",
+                come="comes" if one else "come",
+                add="adds" if one else "add",
+                it="it" if one else "they",
+            )
+        )
+    return notes
+
+
+def _network_sources(view: _View, rules: _Origins) -> list[NetworkSource]:
+    """The items of a listed network whose listed domain is known, sorted by evidence ID."""
+    found = [
+        source
+        for item in view.evidence
+        if isinstance(source := rules.networks.get(item.id), NetworkSource)
+    ]
+    return sorted(found, key=lambda s: _id_number(s.evidence))
 
 
 def _missing(
@@ -248,9 +464,11 @@ def derive_claims_verdict(
     is true or false, nor anything about its author.
     """
     view = board_view(board, tags, facts)
+    rules = _origin_rules(board, view, facts)
+    view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
-    contradicted = {c.id: _contradicted(view, c) for c in claims}
-    supported = {c.id: _supported(view, c) for c in claims}
+    contradicted = {c.id: _contradicted(view, rules, c) for c in claims}
+    supported = {c.id: _supported(view, rules, c) for c in claims}
     statuses: dict[str, ClaimStatus] = {}
     for claim in claims:
         if contradicted[claim.id].holds:
@@ -318,6 +536,7 @@ def derive_claims_verdict(
         for t in run_errors
     )
     notes.extend(_not_counted(view))
+    notes.extend(_origin_notes(view, rules))
     if verdict == "UNVERIFIED":
         notes.extend(_missing(view, claims, unknown, contradicted, supported))
     notes.extend(_open_notes(view, claims, statuses, contradicted, supported))
@@ -331,4 +550,5 @@ def derive_claims_verdict(
         deciding_gates=deciding,
         secondary_findings=secondary,
         notes=notes,
+        network_sources=_network_sources(view, rules),
     )
