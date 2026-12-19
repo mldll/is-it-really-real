@@ -194,11 +194,14 @@ translate.goog (both modes). Tests: `tests/test_networks.py`, `tests/test_board_
   translate.goog against each service's documentation (`docs/DATA-SOURCES.md` records them as unchecked), by M9-11.
 - Google's AMP viewer is read on `google.com` and `www.google.com` only; its country domains (`google.de/amp/s/...`)
   are still a second origin: with the other archives and proxies above.
-- Questions from the second audit, for the maintainer by M9-06: should `board.py rank` and `show` apply 11.5's
-  weights in claims mode (they still weigh listed and input-origin items, and the open judgement mode ranks from
-  them)? Should Arquivo.pt's `/textextracted?m=<URL>/<timestamp>` join the closed list (strict xfail in
-  `tests/adversarial/test_board_m9_05_attacks.py`)? An item both listed and of the input's origin gets two notes
-  (both true). Google's `/AMP/` and `/amp/S/` spellings are not read.
+- `board.py rank` and `show` apply 11.5's weights in claims mode (they still weigh listed and input-origin items;
+  the open judgement mode ranks from them), by M9-08: decided by the maintainer on 2026-12-19 as a follow-up, not
+  part of M9-05; verdicts already apply them.
+- Arquivo.pt's `/textextracted?m=<URL>/<timestamp>` stays a stated gap (decided by the maintainer on 2026-12-19;
+  strict xfail in `tests/adversarial/test_board_m9_05_attacks.py`): added when a real case needs it, after checking
+  Arquivo.pt's documentation.
+- Minor, from the second audit: an item both listed and of the input's origin gets two notes (both true); Google's
+  `/AMP/` and `/amp/S/` spellings are not read.
 - Exact-host entries in a network list: supported only once origin resolvers and merges can match a host (needed
   if a later list names a site on a shared host such as `blogspot.com`).
 - The report (M9-08) words the `not counted:` notes and `network_sources` for a reader.
