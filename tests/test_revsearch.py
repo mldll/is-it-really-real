@@ -254,7 +254,7 @@ def test_several_subjects_need_file(tmp_path: Path, media: MediaFixtures, capsys
     code, _, err = cli(revsearch.main, ["links", "--run", str(run.path)], capsys)
     assert code == 2
     assert "--file" in err
-    subject = load_board(run).subject.files[1].path
+    subject = load_board(run).subject_files[1].path
     code, _, err = cli(revsearch.main, ["links", "--run", str(run.path), "--file", subject], capsys)
     assert code == 0, err
     result = result_of(only_output(run, "search/revsearch-links-*.json"))
@@ -279,7 +279,7 @@ def test_output_is_recorded_traces_to_the_subject_and_cannot_be_computed(
     path = only_output(image_run, "search/revsearch-tineye-*.json")
     rel = image_run.relative(path)
     assert recorded_output(image_run, rel, sha256_file(path), "irr.revsearch/1") is not None
-    assert traces_to_subject(image_run, rel, sha256_file(path), load_board(image_run).subject.files)
+    assert traces_to_subject(image_run, rel, sha256_file(path), load_board(image_run).subject_files)
     assert revsearch_gates.SCHEMA == "irr.revsearch/1"
     assert declared_families("irr.revsearch/1") == frozenset()
     assert "irr.revsearch/1" not in registered_schemas()  # no predicates

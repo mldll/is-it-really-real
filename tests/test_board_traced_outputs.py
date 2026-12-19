@@ -107,7 +107,7 @@ def hand_written(run: RunDir, rel: str, result: dict[str, Any], schema: str = TE
         "tool_version": "0.0.0",
         "created_at": "2026-03-04T05:06:07Z",
         "run_id": run.run_id,
-        "inputs": [ref.model_dump() for ref in load_board(run).subject.files],
+        "inputs": [ref.model_dump() for ref in load_board(run).subject_files],
         "params": {},
         "result": result,
     }

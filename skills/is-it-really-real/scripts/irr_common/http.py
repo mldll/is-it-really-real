@@ -43,11 +43,12 @@ from irr_common.cli import BadInputError, IrrError, RefusedError, UnavailableErr
 from irr_common.envelope import NetworkLog, NetworkRequest
 from irr_common.hashing import sha256_bytes
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text, canonical_dumps
+from irr_common.urlforms import SECRET_PARAMS as SECRET_PARAMS  # re-exported for dev tools
+from irr_common.urlforms import carries_secret
 
 DEFAULT_USER_AGENT = (
     f"is-it-really-real/{irr_common.__version__} (+https://github.com/mldll/is-it-really-real)"
 )
-SECRET_PARAMS = frozenset({"key", "api_key", "apikey", "token", "access_token", "secret"})
 REDACTED = "REDACTED"
 KEPT_HEADERS = ("content-type", "content-length", "last-modified", "date", "etag")
 MAX_REDIRECTS = 5
@@ -212,14 +213,7 @@ def record_url(url: str) -> str:
     (M5-07, N-3). A URL kept here is exactly what was requested; it says nothing about what the
     server answered (`final_url` and `redirects` stay as the HTTP layer recorded them).
     """
-    try:
-        parts = urlsplit(url)
-        names = [name for name, _ in parse_qsl(parts.query, keep_blank_values=True)]
-    except ValueError:
-        return redact_url(url)
-    if "@" in parts.netloc or any(name.lower() in SECRET_PARAMS for name in names):
-        return redact_url(url)
-    return url
+    return redact_url(url) if carries_secret(url) else url
 
 
 def cache_key(method: str, url: str, body: bytes) -> str:

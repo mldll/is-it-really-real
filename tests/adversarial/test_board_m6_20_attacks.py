@@ -243,7 +243,7 @@ def test_an_observed_item_is_clamped_below_its_kind_cap(
     clamp reads the cited schema (an intake record), not the family: `c2pa` on the subject
     picture is only capped at 3, and as an `observed` item it is never a gate."""
     run = _test_run(tmp_path, media)
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     item = add(run, target=target, kind="observed", strength=requested, family=family,
                file=subject.path, origin=None)  # fmt: skip
     stored = 2.0 if clamp is not None else 3.0

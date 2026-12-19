@@ -59,7 +59,7 @@ from typing import Any
 import irr_common
 from irr_common import envelope, http, media, openmeteo, outputs
 from irr_common import sun as solar
-from irr_common.board_model import BOARD_FILE, Board, Claim, PlaceValue, TimeValue
+from irr_common.board_model import BOARD_FILE, Board, Claim, PlaceValue, TimeValue, media_subject
 from irr_common.board_store import load_board_snapshot
 from irr_common.cli import (
     BadInputError,
@@ -427,7 +427,7 @@ def sun(
         run_id=run.run_id,
         inputs=[
             InputRef(path=BOARD_FILE, sha256=board_sha),
-            *doc.result.subject.files,
+            *media_subject(doc.result, "context.py sun").files,
             crop_ref,
         ],
         params=params,

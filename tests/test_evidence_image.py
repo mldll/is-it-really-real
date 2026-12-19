@@ -409,7 +409,7 @@ def test_a_video_subject_is_drawn_as_the_keyframe_its_row_compares(
     doc, _ = draw(run, capsys)
     copy = panel(doc, "copy")
     subject = copy.pictures[0]
-    sha8 = load_board(run).subject.files[0].sha256[:8]
+    sha8 = load_board(run).subject_files[0].sha256[:8]
     keyframes = json.loads(
         (run.path / "intake" / "keyframes" / sha8 / "keyframes.json").read_text("utf-8")
     )["result"]["frames"]

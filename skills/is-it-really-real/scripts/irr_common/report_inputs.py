@@ -35,6 +35,7 @@ __all__ = [
     "StaleVerdictError",
     "current_verdict",
     "issue_text",
+    "refuse_claims_mode",
     "verdict_inputs",
 ]
 
@@ -117,10 +118,23 @@ def _unchanged(run: RunDir, ref: InputRef) -> bool:
     return path.is_file() and sha256_file(path) == ref.sha256
 
 
+def refuse_claims_mode(board: Board) -> None:
+    """BadInputError (exit 2) for a claims-mode board (ADR-0036): `report.py` and `evidence.py`
+    write media-mode reports only until M9-08. A media board passes."""
+    if board.mode == "claims":
+        raise BadInputError(
+            "this is a claims-mode run: report.py and evidence.py do not write claims-mode "
+            "reports yet",
+            hint="board.py verdict --run <run> gives the board's verdict and its notes",
+        )
+
+
 def current_verdict(run: RunDir) -> CurrentVerdict:
     """The run's `report/verdict.json` when it is current (see the module docstring), else
     `StaleVerdictError` (exit 1). A board that cannot be read is BadInputError (exit 2), as
-    for `board.py`."""
+    for `board.py`; so is a claims-mode board (ADR-0036): its report and evidence image come
+    with M9-08, and until then `report.py` and `evidence.py` refuse it."""
+    refuse_claims_mode(load_board_snapshot(run)[0].result)
     doc, ref = _stored(run)
     record = outputs.latest_records(run).get(VERDICT_FILE)
     if record is None or (record.sha256, record.schema_) != (ref.sha256, VERDICT_SCHEMA):

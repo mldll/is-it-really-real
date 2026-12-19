@@ -192,7 +192,7 @@ def test_the_edited_copy_has_a_mask_around_the_paste(
     assert bw <= (x1 - x0) + 64
     assert bh <= (y1 - y0) + 64
     mask = run.path / local.mask.path
-    subject_sha8 = load_board(run).subject.files[0].sha256[:8]  # ADR-0028 Q3 (b)
+    subject_sha8 = load_board(run).subject_files[0].sha256[:8]  # ADR-0028 Q3 (b)
     assert local.mask.path == f"match/diffs/{subject_sha8}-{edited.image.sha256[:8]}.png"
     assert sha256_file(mask) == local.mask.sha256
     with Image.open(mask) as img:
@@ -904,7 +904,7 @@ def test_two_subject_files_keep_their_own_masks(
     write_plain_intake(run)
     rel = fetch_output(run, [image_item(run, media.edited, name="edited.jpg")])
     masks: list[str] = []
-    for subject in load_board(run).subject.files:
+    for subject in load_board(run).subject_files:
         path = run_match(
             run,
             capsys,

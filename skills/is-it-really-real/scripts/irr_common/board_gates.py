@@ -724,7 +724,7 @@ def _gate_context(
     # Only the target claim's value: neither its wording nor another claim may change this
     # item's tags (I9).
     value = next((c.value for c in board.claims if c.id == evidence.target), None)
-    files = frozenset((f.path, f.sha256) for f in board.subject.files)
+    files = frozenset((f.path, f.sha256) for f in board.subject_files)
     return _context_at(document, schema, evidence.pointer, evidence.target, value, files)
 
 
@@ -971,7 +971,9 @@ def untraced_reason(run: RunDir, board: Board, path: str, sha256: str, schema: s
                 f"{path} is not a recorded output of this run (no line in {outputs.LEDGER_PATH} "
                 "for these bytes): only files written by a skill script count"
             )
-        if not outputs.traces_to_subject(run, key, sha256, board.subject.files):
+        if not outputs.traces_to_subject(run, key, sha256, board.subject_files):
+            if board.mode == "claims":
+                return f"{path} does not trace to the input (no input text among its inputs)"
             return f"{path} does not trace to the subject (no subject file among its inputs)"
     except (BadInputError, RefusedError) as err:
         return f"{path} cannot be traced: {err.message}"

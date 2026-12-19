@@ -65,7 +65,7 @@ def make_run(
 def _ref(run: RunDir) -> InputRef:
     from irr_common.board_store import load_board
 
-    return load_board(run).subject.files[0]
+    return load_board(run).subject_files[0]
 
 
 def encode(path: Path, frames: list[Frame], fps: int = VIDEO_FPS) -> Path:

@@ -55,7 +55,7 @@ from urllib.parse import quote
 
 import irr_common
 from irr_common import envelope
-from irr_common.board_model import BOARD_FILE
+from irr_common.board_model import BOARD_FILE, media_subject
 from irr_common.board_store import load_board
 from irr_common.cli import (
     BadInputError,
@@ -142,7 +142,7 @@ def clean_query(value: str) -> str:
 def context_query(run: RunDir) -> str:
     """The first CONTEXT_WORDS words of the subject's claimed context (untrusted text,
     cleaned). Raises BadInputError (exit 2) when the board has no claimed context."""
-    context = load_board(run).subject.claimed_context.text
+    context = media_subject(load_board(run), "factcheck.py without --query").claimed_context.text
     words = " ".join(strip_invisible(context, multiline=True).split()).split(" ")
     query = " ".join(words[:CONTEXT_WORDS]).strip()
     if not query:

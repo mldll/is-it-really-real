@@ -195,7 +195,7 @@ def record_keyed_output(run_dir: RunDir, rel: str, result: object) -> None:
                 "tool_version": "0.0.0",
                 "created_at": "2026-03-04T05:06:07Z",
                 "run_id": run_dir.run_id,
-                "inputs": [ref.model_dump() for ref in load_board(run_dir).subject.files],
+                "inputs": [ref.model_dump() for ref in load_board(run_dir).subject_files],
                 "params": {},
                 "result": result,
             }

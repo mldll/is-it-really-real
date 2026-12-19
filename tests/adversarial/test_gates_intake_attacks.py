@@ -339,7 +339,7 @@ def subject_run(
     run = RunDir.open(tmp_path / "20260101T000000Z-0000000a")
     ok(["claim", "add", "--run", str(run.path), "--kind", "time", "--text", "A time claim.",
         "--value", CLAIM_12_TO_13], capsys)  # fmt: skip
-    return run, list(load_board(run).subject.files)
+    return run, list(load_board(run).subject_files)
 
 
 # Decided by the maintainer on 2026-11-20 (ADR-0028 Q2; was a strict [ARCH] xfail of B-067).

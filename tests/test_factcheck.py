@@ -377,7 +377,7 @@ def write_match(run: RunDir, rows: list[dict[str, Any]], rel: str = "match/match
 def board_subject(run: RunDir) -> InputRef:
     from irr_common.board_store import load_board
 
-    return load_board(run).subject.files[0]
+    return load_board(run).subject_files[0]
 
 
 def source_record(run: RunDir, rel: str, schema: str, **result: Any) -> dict[str, str]:

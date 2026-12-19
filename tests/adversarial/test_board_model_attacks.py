@@ -244,7 +244,7 @@ def test_identical_subject_content_under_two_names_is_recorded_once(tmp_path: Pa
         ]
     )
     assert code == 0, err
-    files = load_board(RunDir.open(tmp_path / RUN_ID)).subject.files
+    files = load_board(RunDir.open(tmp_path / RUN_ID)).subject_files
     assert len({ref.sha256 for ref in files}) == len(files)
 
 

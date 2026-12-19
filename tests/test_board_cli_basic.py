@@ -136,7 +136,7 @@ def test_init_with_several_subjects(
     run = init_run(
         tmp_path / "irr-runs", subject, capsys, "--subject", str(frame), "--subject", str(subject)
     )
-    files = [ref.path for ref in load_board(run).subject.files]
+    files = [ref.path for ref in load_board(run).subject_files]
     assert files == ["input/subject.jpg", "input/frame.png"]  # order kept, duplicate dropped
     assert run.run_id.endswith(hashlib.sha256(subject.read_bytes()).hexdigest()[:8])
 

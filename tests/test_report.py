@@ -542,7 +542,7 @@ def revsearch(
     candidates: int = 0,
     outcome: str | None = None,
 ) -> InputRef:
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     rows = [
         {"id": f"K{i}", "engine": engine or "manual", "rank": i,
          "page_url": f"https://site{i}.example.com/p", "image_url": None,
@@ -562,7 +562,7 @@ def revsearch(
 
 
 def match_record(run: RunDir, search: InputRef, classes: list[str]) -> None:
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     fetch = InputRef(path="fetch/f.json", sha256="b" * 64)
     rows = [
         {"id": f"M{i}", "image": {"path": f"pages/images/{i}.jpg", "sha256": "c" * 64},

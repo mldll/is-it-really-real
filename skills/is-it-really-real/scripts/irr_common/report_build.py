@@ -22,7 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 import irr_common
 from irr_common import c2pa_trust, outputs
-from irr_common.board_model import Evidence, PlaceValue, TimeValue
+from irr_common.board_model import Evidence, PlaceValue, TimeValue, media_subject
 from irr_common.board_rules import VerdictReport
 from irr_common.board_store import BOARD_FILE
 from irr_common.cli import BadInputError, IrrError
@@ -297,7 +297,8 @@ def _context(current: CurrentVerdict) -> ContextSection:
             )
         )
     return ContextSection(
-        claimed=untrusted(board.subject.claimed_context.text, CONTEXT_CHARS), claims=rows
+        claimed=untrusted(media_subject(board, "report.py").claimed_context.text, CONTEXT_CHARS),
+        claims=rows,
     )
 
 
@@ -658,21 +659,23 @@ def build_report(
         elif item.cited_schema == INTAKE_SCHEMA and item.file not in intakes:
             intakes[item.file] = reader.cited(ref, IntakeResult, named_by)
     why, missing = _why(report, {c.id: c.kind for c in current.board.claims})
+    # A claims-mode run is refused before this (`report_inputs.current_verdict`, until M9-08).
+    verdict, integrity = report.media_verdict(), report.media_integrity()
     result = ReportResult(
         mode=mode,
         verdict=VerdictSection(
-            verdict=report.verdict,
+            verdict=verdict,
             confidence=report.confidence,
             sentence=(
                 unverified_sentence(report.notes, report.scores)
-                if report.verdict == "UNVERIFIED"
-                else verdict_sentence(report.verdict, report.confidence)
+                if verdict == "UNVERIFIED"
+                else verdict_sentence(verdict, report.confidence)
             ),
             details=verdict_details(
-                report.verdict, report.integrity, [str(u.tag) for u in report.deciding_gates]
+                verdict, integrity, [str(u.tag) for u in report.deciding_gates]
             ),
-            integrity=report.integrity,
-            not_meaning=NOT_MEANING[report.verdict],
+            integrity=integrity,
+            not_meaning=NOT_MEANING[verdict],
         ),
         claims=dict(sorted(report.claims.items(), key=lambda kv: _number(kv[0]))),
         context=_context(current),

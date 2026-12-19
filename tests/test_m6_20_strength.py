@@ -355,7 +355,7 @@ def r8_run(tmp_path: Path, media: MediaFixtures, signature: str) -> RunDir:
     place = PlaceValue(lat=25.033, lon=121.5654, radius_m=500.0)
     board, _ = add_claim(board, "place", "At the Harbour Memorial.", place)
     save_board(run, board, expected_revision=board.revision)
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     active = {**manifest("urn:active", act(dst=CAPTURE)), "signature_time": signature}
     rec = record(store("Trusted", active), path=subject.path, sha256=subject.sha256)
     rec["metadata"]["capture"] = {}
@@ -406,7 +406,7 @@ def test_an_r8_board_with_a_c2pa_item_on_the_place_is_clamped(
 def test_the_signed_exif_case_is_unchanged(tmp_path: Path, media: MediaFixtures) -> None:
     """A manifest that signs `DateTimeOriginal` keeps the match of ADR-0013 section 4."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     capture = signed(exif="2025:11:20 14:12:00", offset="+08:00")
     active = {**manifest("urn:active", act(dst=CAPTURE), capture=capture),
               "signature_time": "2025-12-01T00:00:00Z"}  # fmt: skip

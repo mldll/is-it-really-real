@@ -178,7 +178,7 @@ def test_a_signed_value_from_a_conflicting_record_cannot_decide_out_of_context(
     signed time outside the claim keeps 20; citing the same record for `H:authentic` gives
     `CONFLICT`, citing it only against the claim gives `OUT_OF_CONTEXT`."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured(AFTER)), [declaration()], path=subject.path,
                  sha256=subject.sha256)  # fmt: skip
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
@@ -259,7 +259,7 @@ def test_holds_a_record_that_signs_no_usable_value_clamps_a_contradiction(
     """Clamp (2): a contradiction is spared only when the record would carry `C2PA_CAPTURE` for
     `H:authentic` and signs a zoned time or a stand-in signature time (bare capture only)."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store(state, active, ingredients, **fields), path=subject.path,
                  sha256=subject.sha256)  # fmt: skip
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
@@ -283,7 +283,7 @@ def test_holds_a_record_measured_with_other_tables_signs_no_value(
     """Clamp (2): a record the predicate does not read (other tables, `GATES_CHANGED` cause)
     signs no value."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(rec, tools=tools), schema="irr.intake/1")
     item = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
@@ -294,7 +294,7 @@ def test_holds_a_record_whose_trust_list_hash_differs_from_the_envelope_signs_no
     tmp_path: Path, media: MediaFixtures
 ) -> None:
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     c2pa = {**store("Trusted", captured(AFTER)), "trust_list_sha256": "0" * 64}
     rec = record(c2pa, path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
@@ -321,7 +321,7 @@ def test_holds_a_record_of_a_file_outside_the_envelope_inputs_signs_no_value(
 ) -> None:
     """A record whose path or sha256 is not among the envelope's inputs is not read."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     ident = {"path": subject.path, "sha256": subject.sha256}
     ident[what] = "input/elsewhere.jpg" if what == "path" else "0" * 64
     good = record(path=subject.path, sha256=subject.sha256)
@@ -347,7 +347,7 @@ def test_holds_a_copy_of_the_intake_record_at_another_path_is_still_clamped(
     """Clamp (2) is keyed on the cited schema, not the path: a second recorded intake output
     of the same file that signs nothing in the day clamps both ways."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured(None)), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/copy.json", result(rec), schema="irr.intake/1")
     fields = {"kind": "computed", "family": "metadata", "file": "intake/copy.json",
@@ -618,7 +618,7 @@ def test_holds_a_record_with_a_generative_edit_signs_no_value(
     `C2PA_CAPTURE` for `H:authentic` (an AI-involved type is not capture-compatible; a chain
     means a `parentOf` ingredient), so the AI-side test is a second, redundant barrier."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", active, ingredients), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
     against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
@@ -713,7 +713,7 @@ def weak_earlier_copy_of_file_0(
 
     from tests.adversarial import test_board_m3_06_attacks as m3_06
 
-    first = load_board(run).subject.files[0].path
+    first = load_board(run).subject_files[0].path
 
     def run_match(run_: RunDir, *fetches: str, out: str | None = None) -> str:
         _, path = match.run_match(run_, fetches=list(fetches), file=first, out=out)
@@ -777,7 +777,7 @@ def two_readings(tmp_path: Path, media: MediaFixtures) -> RunDir:
     reading also found an AI declaration in the file's own metadata (another exiftool version,
     say)."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     path, sha256 = subject.path, subject.sha256
     clean = record(store("Trusted", captured(AFTER)), path=path, sha256=sha256)
     declared = record(store("Trusted", captured(AFTER)), [declaration()], path=path, sha256=sha256)
@@ -823,7 +823,7 @@ def test_an_exiftool_reading_with_an_error_signs_no_value(
     note "tags may be incomplete" (`metadata._exiftool_tags`); the record is still
     `extractor: exiftool`, so a contradiction citing it keeps 20."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     rec["metadata"]["notes"] = [
         "exiftool reported an error reading the file; tags may be incomplete"
@@ -848,7 +848,7 @@ def test_a_record_of_a_non_subject_input_in_a_traced_envelope_signs_no_value(
     so this needs an envelope written by hand into the ledger (the ledger stops accidents, not
     a forger)."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     other = run.copy_input(media.recompressed)
     plain = record(path=subject.path, sha256=subject.sha256)
     signed_other = record(store("Trusted", captured(AFTER)), path=other.path, sha256=other.sha256)
@@ -907,7 +907,7 @@ def watermarked_capture(tmp_path: Path, media: MediaFixtures) -> RunDir:
     from tests.test_gates_aigen import record as aigen_record
 
     run = signed_run(tmp_path, media, captured(AFTER))
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     ident = {"path": subject.path, "sha256": subject.sha256}
     marked = aigen_record(aigen_picture(**ident), subject=ident)
     write_test_output(run, "aigen/aigen.json", marked, schema="irr.aigen/1")
@@ -1071,7 +1071,7 @@ def test_holds_r11c_a_spared_place_contradiction_beside_a_watermark_conflicts(
     from tests.test_gates_aigen import record as aigen_record
 
     run = signed_run(tmp_path, media, captured(capture=signed(lat=25.2, lon=121.5654)))
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     ident = {"path": subject.path, "sha256": subject.sha256}
     write_test_output(run, "aigen/aigen.json", aigen_record(aigen_picture(**ident), subject=ident),
                       schema="irr.aigen/1")  # fmt: skip
@@ -1084,7 +1084,7 @@ def test_holds_r11c_a_spared_place_contradiction_beside_a_watermark_conflicts(
 def h_authentic_probe(run: RunDir) -> str:
     """The integrity when the same record is cited for `H:authentic` instead."""
     add(run, target="H:authentic", **ADD_INTAKE)
-    return run_verdict(run).integrity
+    return run_verdict(run).media_integrity()
 
 
 @pytest.mark.parametrize("scene", ["clean", "watermark", "second-reading"])
@@ -1153,7 +1153,7 @@ def test_holds_r11c_an_exiftool_warning_alone_still_signs_a_value(
 
     assert intake_model.NOTE_EXIFTOOL_ERROR == metadata.NOTE_EXIFTOOL_ERROR
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     rec["metadata"]["notes"] = [metadata.NOTE_EXIFTOOL_WARNING]
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
@@ -1183,7 +1183,7 @@ def ai_edit_in_second_reading(tmp_path: Path, media: MediaFixtures) -> RunDir:
     clean signed capture of the next day, and `intake/second.json`, whose reading of the same
     store also records a generative edit on the active manifest (`C2PA_AI_EDIT`)."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     path, sha256 = subject.path, subject.sha256
     clean = record(store("Trusted", captured(AFTER)), path=path, sha256=sha256)
     edited = manifest("urn:active", act(dst=CAPTURE, when=AFTER), act("c2pa.edited", dst=COMPOSITE))

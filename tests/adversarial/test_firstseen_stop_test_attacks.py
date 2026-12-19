@@ -269,7 +269,7 @@ def _fetch_lines(search: ArchivedSearch, engine: str, lines: list[str], pages: d
     """One stage of `search` from raw import lines (`PAGE` or `PAGE<TAB>IMAGE`)."""
     results = search.tmp / f"results-{engine}.txt"
     results.write_text("".join(f"{ln}\n" for ln in lines), "utf-8")
-    subject = load_board(search.run).subject.files[0]
+    subject = load_board(search.run).subject_files[0]
     _, rev = revsearch.import_results(search.run, subject, engine=engine, results=results,
                                       out=None)  # fmt: skip
     requests, rev_ref = fetch.candidate_requests(search.run, search.run.relative(rev), 10)

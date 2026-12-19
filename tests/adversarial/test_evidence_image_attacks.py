@@ -170,7 +170,7 @@ def test_an_output_resting_on_the_record_does_not_trace_to_the_subject(
     `report/evidence.json` does not trace through it and cannot be cited as `computed`."""
     record = drawn_run.path / "report" / "evidence.json"
     ref = InputRef(path="report/evidence.json", sha256=sha256_file(record))
-    subject = load_board(drawn_run).subject.files
+    subject = load_board(drawn_run).subject_files
     assert set(subject) & set(evidence_inputs(record))  # the record does list the subject
     out = write_test_output(drawn_run, "notes/derived.json", {"tags": []}, inputs=[ref])
     argv = ["evidence", "add", "--run", str(drawn_run.path), "--target", "C1", "--direction",

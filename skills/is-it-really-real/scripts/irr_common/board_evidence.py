@@ -56,6 +56,7 @@ from irr_common.board_gates import (
 )
 from irr_common.board_model import (
     BOARD_FILE,
+    CLAIMS_CLAIM_KINDS,
     CLAMP_STRENGTH,
     DETECTOR_FAMILIES,
     FAMILY_MAX,
@@ -63,8 +64,10 @@ from irr_common.board_model import (
     HYPOTHESIS_IDS,
     INTAKE_GROUP_SCHEMAS,
     KIND_CAPS,
+    MEDIA_CLAIM_KINDS,
     QUOTE_MAX,
     QUOTE_MIN_CHARS,
+    SPAN_MAX,
     WHY_MAX,
     Board,
     ClampReason,
@@ -133,15 +136,20 @@ __all__ = [
     "check_one_family",
     "check_pointer",
     "check_quote",
+    "check_span",
+    "claim_mode_problem",
     "envelope_schema",
+    "evidence_mode_problem",
     "family_splits",
     "needs_content",
     "normalize_family",
     "normalize_origin",
     "read_cited_file",
+    "read_input_text",
     "recover_rewritten_pointer",
     "required_origin",
     "resolve_cited_file",
+    "span_in_input",
 ]
 
 
@@ -1045,9 +1053,106 @@ def needs_content(kind: str, canonical: str, *, pointer: str | None, quote: str 
 
 
 def _check_target(board: Board, target: str) -> None:
-    known = [*(c.id for c in board.claims), *HYPOTHESIS_IDS]
+    hypotheses = HYPOTHESIS_IDS if board.mode == "media" else ()
+    known = [*(c.id for c in board.claims), *hypotheses]
     if target not in known:
-        raise BadInputError(f"unknown target {target!r}", hint=f"targets: {', '.join(known)}")
+        if board.mode == "claims" and target in HYPOTHESIS_IDS:
+            raise BadInputError(evidence_mode_problem(board, target, "read") or "")
+        raise BadInputError(
+            f"unknown target {target!r}", hint=f"targets: {', '.join(known) or 'none yet'}"
+        )
+
+
+def evidence_mode_problem(board: Board, target: str, kind: str) -> str | None:
+    """Why an item of `kind` for `target` does not fit a claims-mode board (EVIDENCE-RULES
+    11.4, ADR-0036 section 2), or None: a claims board's targets are claims only, and it holds
+    no picture to observe or measure (`observed`, `detector`). Media boards take every target
+    and kind (section 3). Reported at add time (exit 2) and by `check` (`TARGET_MODE`)."""
+    if board.mode == "media":
+        return None
+    if not target.startswith("C"):
+        return (
+            f"target {target}: a claims-mode board has no integrity hypotheses; its targets "
+            "are claims (C<n>)"
+        )
+    if kind in ("observed", "detector"):
+        return (
+            f"kind {kind}: a claims-mode board holds no picture to observe or measure; cite "
+            "fetched pages (read) or recorded outputs (computed)"
+        )
+    return None
+
+
+def claim_mode_problem(board: Board, kind: str, span: str | None) -> str | None:
+    """Why a claim of `kind` with `span` does not fit the board's mode (ADR-0036 section 2), or
+    None: `source` is a media-mode kind, `quote` and `number` claims-mode kinds; a claims-mode
+    claim needs a span, a media-mode claim takes none. Reported at add time (exit 2) and, for
+    the kind, by `check` (`TARGET_MODE`)."""
+    if board.mode == "media":
+        if kind not in MEDIA_CLAIM_KINDS:
+            allowed = _kinds(MEDIA_CLAIM_KINDS)
+            return f"kind {kind} is a claims-mode kind; a media board takes {allowed}"
+        if span is not None:
+            return "--span is for claims-mode boards: a media claim tests the claimed context"
+        return None
+    if kind not in CLAIMS_CLAIM_KINDS:
+        return (
+            f"kind {kind} is a media-mode kind; a claims board takes {_kinds(CLAIMS_CLAIM_KINDS)}"
+        )
+    if span is None:
+        return "a claims-mode claim needs --span: the words of the input it rests on"
+    return None
+
+
+def _kinds(kinds: frozenset[str]) -> str:
+    order = ("time", "place", "event", "source", "quote", "number", "other")
+    return ", ".join(k for k in order if k in kinds)
+
+
+def read_input_text(board: Board, run: RunDir) -> bytes:
+    """The bytes of a claims board's `input/text.txt`, read as a cited file is (inside the run,
+    no links, one hard link) and checked against the sha256 recorded at `init` or `input
+    set`. BadInputError (exit 2) for a media board, a pending input ("set the input first"), a
+    missing, outside or changed file; RefusedError (exit 4) for one over the size limit."""
+    if board.input is None:
+        raise BadInputError("this board has no input text: it is a media-mode board")
+    ref = board.input.text
+    if ref is None:
+        raise BadInputError(
+            "the input is pending: set the input first: board.py input set",
+            hint="fetch the URL with fetch.py --url, then board.py input set --fetch FILE "
+            "--pointer /result/items/<i>",
+        )
+    path, canonical = resolve_cited_file(run, ref.path)
+    sha256, data = read_cited_file(path, canonical, keep=True)
+    if sha256 != ref.sha256 or data is None:
+        raise BadInputError(
+            f"{ref.path} changed since it was recorded (sha256 {sha256[:12]}, recorded "
+            f"{ref.sha256[:12]})",
+            hint="the input is read-only; start a new run",
+        )
+    return data
+
+
+def span_in_input(data: bytes, span: str) -> bool:
+    """Whether `span` occurs in the input text `data` as a quote does (`textnorm`: normalised,
+    whole words) with at least 8 letters or digits. True says the input holds those words, not
+    that a claim reads them right."""
+    return quote_letters(span) >= QUOTE_MIN_CHARS and quote_in_bytes(data, "text.txt", span)
+
+
+def check_span(board: Board, run: RunDir, span: str) -> None:
+    """Refuse (BadInputError, exit 2) a span over `SPAN_MAX` characters, with fewer than 8
+    letters or digits, or not found in the board's input text (`read_input_text`)."""
+    if len(span) > SPAN_MAX:
+        raise BadInputError(f"--span has {len(span)} characters; the limit is {SPAN_MAX}")
+    if quote_letters(span) < QUOTE_MIN_CHARS:
+        raise BadInputError(f"--span needs at least {QUOTE_MIN_CHARS} letters or digits")
+    if not span_in_input(read_input_text(board, run), span):
+        raise BadInputError(
+            f"the span is not in the input: {_shown_text(span, 120)}",
+            hint="copy the words verbatim from input/text.txt (board.py show)",
+        )
 
 
 def _check_strength(strength: float, kind: str) -> tuple[float, float | None, list[str]]:
@@ -1174,6 +1279,9 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
+    mode_problem = evidence_mode_problem(board, spec.target, spec.kind)
+    if mode_problem is not None:
+        raise BadInputError(mode_problem)
     if len(spec.why) > WHY_MAX or is_blank(spec.why):
         raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")
     strength, requested, notes = _check_strength(spec.strength, spec.kind)
@@ -1303,7 +1411,7 @@ def clamp_reason(
         claim_kind=kind,
         tags=item.gate_tags,
         signs_value=signed,
-        one_subject_file=len(board.subject.files) == 1,
+        one_subject_file=len(board.subject_files) == 1,
     )
 
 

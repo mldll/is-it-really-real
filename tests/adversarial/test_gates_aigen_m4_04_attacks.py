@@ -314,7 +314,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
                      "--text", "A flood in X."], capsys)  # fmt: skip
     assert code == 0, err
     rd = RunDir.open(target)
-    ref = load_board(rd).subject.files[0]
+    ref = load_board(rd).subject_files[0]
     pic = picture(path=ref.path, sha256=ref.sha256)
     write_test_output(rd, "aigen/aigen-x.json",
                       record(pic, subject={"path": ref.path, "sha256": ref.sha256}),

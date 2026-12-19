@@ -138,7 +138,7 @@ def write_test_output(
     (ADR-0011); pass `inputs=[]` for a recorded output that does not trace. `run_id` defaults to
     the run's. The board only takes gate tags and `computed` evidence from such outputs.
     """
-    refs = list(load_board(run).subject.files) if inputs is None else list(inputs)
+    refs = list(load_board(run).subject_files) if inputs is None else list(inputs)
     doc = Envelope[Any](
         schema_=schema,
         tool=tool,
@@ -170,7 +170,7 @@ def replace_test_output(
         tool_version="0.0.0",
         created_at=TEST_OUTPUT_CREATED_AT,
         run_id=run.run_id,
-        inputs=list(load_board(run).subject.files) if inputs is None else list(inputs),
+        inputs=list(load_board(run).subject_files) if inputs is None else list(inputs),
         params={},
         result=result,
     )

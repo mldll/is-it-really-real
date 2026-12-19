@@ -974,7 +974,7 @@ def cli_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     source = tmp_path / "subject.png"
     source.write_bytes(SUBJECT_BYTES)
     run = init_run(tmp_path, capsys, source)
-    assert load_board(run).subject.files == [SUBJECT]
+    assert load_board(run).subject_files == [SUBJECT]
     ok(["claim", "add", "--run", str(run.path), "--kind", "event", "--text", "A flood."], capsys)
     return run
 
@@ -1531,5 +1531,5 @@ def write_plain_intake(run: RunDir, rel: str = "intake/intake.json") -> InputRef
     tags): what tests of other schemas need so their outputs trace to the subject. Since M6-06
     every latest intake output of the run is read by the conflict check (ADR-0028 Q2, Q3), so a
     stand-in that does not validate would be a predicate error."""
-    files = [record(path=f.path, sha256=f.sha256) for f in load_board(run).subject.files]
+    files = [record(path=f.path, sha256=f.sha256) for f in load_board(run).subject_files]
     return write_test_output(run, rel, result(*files), schema=SCHEMA)

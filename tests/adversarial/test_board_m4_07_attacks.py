@@ -241,7 +241,7 @@ def test_a_renamed_forensic_family_cannot_take_authentic_from_a_signed_capture(
     `H:authentic`. Both are refused at add time (`DETECTOR_TARGET`, ADR-0025 section 1) and the
     verdict stays AUTHENTIC."""
     signed_capture_case(run)
-    subject = load_board(run).subject.files[0].path
+    subject = load_board(run).subject_files[0].path
     copy = side_file(run, "crops/noise-map.png")
     for file, family, origin in ((subject, "error-level", None), (copy, "noise-map", "agent")):
         err = refused(run, file=file, family=family, target="H:authentic",

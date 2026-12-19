@@ -11,6 +11,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from irr_common.board_model import media_subject
 from irr_common.board_store import load_board, subject_file
 from irr_common.cli import BadInputError, IrrError
 from irr_common.engines import Hit
@@ -38,7 +39,7 @@ def choose_subject(run: RunDir, file: str | None) -> InputRef:
     """The subject file named by `--file`, or the board's only subject file (exit 2 if several)."""
     if file is not None:
         return subject_file(run, file)
-    files = load_board(run).subject.files
+    files = media_subject(load_board(run), "this script").files
     if len(files) != 1:
         raise BadInputError(
             f"the board has {len(files)} subject files; name one with --file",

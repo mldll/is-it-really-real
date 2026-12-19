@@ -7,21 +7,31 @@ carries the same provenance fields as every other output. Every save increments 
 
 import hashlib
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+)
 
 import irr_common
 from irr_common import envelope
 from irr_common.board_model import (
     BOARD_FILE,
     Board,
+    ClaimsInput,
     Evidence,
     EvidenceId,
     Mode,
     RecordedSetting,
     Withdrawal,
     checked_settings,
+    media_subject,
     next_id,
     withdraw_evidence,
 )
@@ -104,7 +114,7 @@ def load_board_snapshot(run: RunDir) -> tuple[Envelope[Board], str]:
     if doc.schema_ != BOARD_SCHEMA:
         raise BadInputError(f"{path}: schema is {doc.schema_!r}, expected {BOARD_SCHEMA!r}")
     board = doc.result
-    if doc.tool != BOARD_TOOL or doc.inputs != board.subject.files:
+    if doc.tool != BOARD_TOOL or doc.inputs != board.subject_files:
         raise BadInputError(f"{path}: envelope does not match the board (tool or inputs)")
     if doc.run_id != run.run_id or board.run_id != run.run_id:
         raise BadInputError(f"{path}: board belongs to another run, not {run.run_id}")
@@ -166,7 +176,7 @@ def save_board(run: RunDir, board: Board, *, expected_revision: int) -> Board:
         tool_version=irr_common.__version__,
         created_at=envelope.utc_now(),
         run_id=run.run_id,
-        inputs=list(saved.subject.files),
+        inputs=saved.subject_files,
         params={},
         warnings=[],
         result=saved,
@@ -196,7 +206,8 @@ def subject_file(run: RunDir, path: str) -> InputRef:
             f"not a file under input/: {path}",
             hint="pass a subject copy as input/NAME (see `board.py show`)",
         )
-    ref = next((item for item in load_board(run).subject.files if item.path == path), None)
+    files = media_subject(load_board(run), "this script").files
+    ref = next((item for item in files if item.path == path), None)
     if ref is None:
         raise BadInputError(
             f"not a subject file of the board: {path}",
@@ -235,11 +246,21 @@ class InitRecord(BaseModel):
 
     mode: Mode
     settings: dict[str, RecordedSetting]
+    # M9-04: the claims-mode input as init wrote it (`check` compares the board's with it,
+    # `board_input.input_problem`); absent in media mode, so a media record is written as before.
+    input: ClaimsInput | None = None
 
     @field_validator("settings")
     @classmethod
     def _known_settings(cls, recorded: dict[str, RecordedSetting]) -> dict[str, RecordedSetting]:
         return checked_settings(recorded)
+
+    @model_serializer(mode="wrap")
+    def _without_input(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and data.get("input") is None:
+            data.pop("input", None)
+        return data
 
 
 class WithdrawRecord(BaseModel):
@@ -320,7 +341,7 @@ def write_board_record(
         tool_version=irr_common.__version__,
         created_at=envelope.utc_now(),
         run_id=run.run_id,
-        inputs=list(board.subject.files),
+        inputs=board.subject_files,
         params={},
         warnings=[],
         result=result,

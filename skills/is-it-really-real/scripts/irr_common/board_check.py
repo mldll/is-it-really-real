@@ -51,16 +51,21 @@ from irr_common.board_evidence import (
     check_merge_source,
     check_pointer,
     check_quote,
+    claim_mode_problem,
     clamp_reason,
     envelope_schema,
+    evidence_mode_problem,
     family_splits,
     needs_content,
     read_cited_file,
+    read_input_text,
     required_origin,
     resolve_cited_file,
+    span_in_input,
     spared_contradiction,
 )
 from irr_common.board_gates import evaluate_gate_bytes, gate_notes
+from irr_common.board_input import input_problem
 from irr_common.board_model import (
     CLAMP_STRENGTH,
     GATE_FLOOR,
@@ -87,7 +92,7 @@ from irr_common.board_rules import (
     describe_run_error,
 )
 from irr_common.board_store import withdrawal_mismatches
-from irr_common.board_timeline import run_timeline_facts
+from irr_common.board_timeline import RunTimeline, run_timeline_facts
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult, flagged_copy
@@ -132,6 +137,10 @@ ViolationCode = Literal[
     "DETECTOR_MISMATCH",
     "STRENGTH_UNCLAMPED",
     "WITHDRAWAL_UNRECORDED",
+    # Claims mode (EVIDENCE-RULES 11.7, M9-04).
+    "INPUT_CHANGED",
+    "SPAN_NOT_IN_INPUT",
+    "TARGET_MODE",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -186,7 +195,12 @@ class CheckIssue(BaseModel):
     section 7 lowers by the tags its file shows now, and by whether the record signs the claim's
     value: a hand edit), `WITHDRAWAL_UNRECORDED` (board.json's withdrawals and the run's
     ledger-recorded withdraw records disagree, either way: ADR-0032 Q11,
-    `board_store.withdrawal_mismatches`, the check `report.py` makes); `FAMILY_UNDECLARED` also
+    `board_store.withdrawal_mismatches`, the check `report.py` makes), `INPUT_CHANGED` (a claims
+    board's `input/text.txt` is missing, outside or changed), `SPAN_NOT_IN_INPUT` (a claim's or
+    a not-checked item's span is not in the input), `TARGET_MODE` (an item, target or claim
+    kind the board's mode does not take: a hypothesis target, a `detector` or `observed` item,
+    a `source` claim in claims mode; a `quote` or `number` claim in media mode; EVIDENCE-RULES
+    11.4); `FAMILY_UNDECLARED` also
     reports a detector family on another kind and a `detector` item naming an undeclared
     detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
     `INTEGRITY_CONFLICT`,
@@ -708,11 +722,51 @@ def _wide_claims(board: Board) -> list[CheckIssue]:
     return issues
 
 
+def _mode_issues(board: Board, run: RunDir) -> list[CheckIssue]:
+    """The claims-mode violations of EVIDENCE-RULES 11.7 (`TARGET_MODE` in both modes): an item,
+    target or claim kind the mode does not take (`evidence_mode_problem`,
+    `claim_mode_problem`); in claims mode `INPUT_CHANGED` when `input/text.txt` is missing,
+    outside the run or changed (spans are then not checked), or the input is not what `init`
+    or `input set` writes (`board_input.input_problem`), and `SPAN_NOT_IN_INPUT` for each
+    claim and not-checked span the input does not hold."""
+    issues: list[CheckIssue] = []
+    for claim in board.claims:
+        # A loaded board has a span exactly in claims mode (`Board`): only the kind can differ.
+        problem = claim_mode_problem(board, claim.kind, claim.span)
+        if problem is not None:
+            issues.append(_violation("TARGET_MODE", None, f"{claim.id}: {problem}"))
+    for item in board.evidence:
+        problem = evidence_mode_problem(board, item.target, item.kind)
+        if problem is not None:
+            issues.append(_violation("TARGET_MODE", item.id, problem))
+    if board.input is None or board.input.text is None:
+        return issues
+    try:
+        data = read_input_text(board, run)
+    except (BadInputError, RefusedError) as err:
+        issues.append(_violation("INPUT_CHANGED", None, err.message))
+        return issues
+    problem = input_problem(board, run, data)
+    if problem is not None:
+        issues.append(_violation("INPUT_CHANGED", None, problem))
+    spans = [(c.id, c.span) for c in board.claims] + [(n.id, n.span) for n in board.not_checked]
+    for owner, span in spans:
+        if span is not None and not span_in_input(data, span):
+            issues.append(
+                _violation(
+                    "SPAN_NOT_IN_INPUT",
+                    None,
+                    f"the span of {owner} is not in {board.input.text.path}",
+                )
+            )
+    return issues
+
+
 def _board_warnings(
     board: Board, tags: Mapping[str, frozenset[GateTag]], facts: RunFacts
 ) -> list[CheckIssue]:
     issues: list[CheckIssue] = []
-    if not any(c.kind in _CONTEXT_KINDS for c in board.claims):
+    if board.mode == "media" and not any(c.kind in _CONTEXT_KINDS for c in board.claims):
         issues.append(
             _warning(
                 "NO_CONTEXT_CLAIM",
@@ -730,7 +784,8 @@ def _board_warnings(
                 _warning("CLAIM_UNTESTED", None, f"{claim.id} ({claim.kind}) has no evidence")
             )
     claim_ids = [c.id for c in board.claims]
-    for target in [*claim_ids, *HYPOTHESIS_IDS]:
+    hypotheses = HYPOTHESIS_IDS if board.mode == "media" else ()
+    for target in [*claim_ids, *hypotheses]:
         support = [e for e in active if e.target == target and e.direction == "supports"]
         if support and all(e.kind not in GATE_KINDS or e.strength < GATE_FLOOR for e in support):
             ids = ", ".join(e.id for e in sorted(support, key=lambda e: int(e.id[1:])))
@@ -811,8 +866,15 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
     issues.extend(_withdrawals(board, run))
+    issues.extend(_mode_issues(board, run))
     shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
-    found = run_timeline_facts(run, shown, board.subject.files)
+    # The run's timelines, intake and watermark records concern a picture: media mode only (a
+    # claims run holds none, ADR-0036 section 1; the scripts that write them refuse it).
+    found = (
+        run_timeline_facts(run, shown, board.subject.files)
+        if board.subject is not None
+        else RunTimeline()
+    )
     uncited, errors = list(found.uncited), list(found.errors)
     # ADR-0032 Q7 (b'): a failed lookup a later timeline answered is read as that answer
     # (B-100 then sees its date, cited or not; M7-05 audit), never simply dropped.

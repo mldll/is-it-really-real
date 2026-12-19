@@ -1,7 +1,8 @@
 """Data model of the evidence board (docs/EVIDENCE-RULES.md sections 1-3).
 
-The board holds the subject, the claimed context, neutral atomic claims, evidence items and
-declared origin merges. These models check the shape of each field and the evidence rules
+The board holds, in media mode, the subject and its claimed context, and in claims mode
+(ADR-0036) the input text with what is not checked; in both, neutral atomic claims, evidence
+items and declared origin merges. These models check the shape of each field and the evidence rules
 that need no file (caps, required quote and family, canonical origins). They do not check
 cited files, compute gate tags or derive statuses: those rules live in the board modules that
 use the model (`board_evidence`, `board_gates`, `board_rules`, M1-02 to M1-05). A board that
@@ -15,6 +16,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
@@ -49,7 +51,14 @@ def is_blank(text: str) -> bool:
 
 
 Mode = Literal["media", "claims"]
-ClaimKind = Literal["time", "place", "event", "source", "other"]
+ClaimKind = Literal["time", "place", "event", "source", "quote", "number", "other"]
+# ADR-0036 section 2: the kinds each mode takes; `source` is media-only, `quote` and `number`
+# claims-only (`board_evidence.check_claim_mode`).
+MEDIA_CLAIM_KINDS: frozenset[str] = frozenset({"time", "place", "event", "source", "other"})
+CLAIMS_CLAIM_KINDS: frozenset[str] = frozenset(
+    {"event", "quote", "number", "time", "place", "other"}
+)
+NotCheckedReason = Literal["opinion", "prediction", "private", "other"]
 HypothesisId = Literal["H:authentic", "H:manipulated", "H:ai_generated"]
 Direction = Literal["supports", "contradicts"]
 EvidenceKind = Literal["computed", "read", "observed", "inferred", "detector"]
@@ -62,6 +71,9 @@ PLACE_NAME_MAX = 200
 ORIGIN_MAX = 200
 QUOTE_MAX = 1000
 QUOTE_MIN_CHARS = 8  # letters and digits after normalisation (`textnorm.quote_letters`)
+SPAN_MAX = 500  # a claim's or a not-checked span: words of the input (ADR-0036 section 2)
+URL_MAX = 2048  # the input's URL in claims mode, stored as given
+INPUT_TEXT_FILE = "input/text.txt"  # the claims-mode input text (ADR-0036 section 1)
 FAMILY_MAX = 100
 # One spelling per method family, as for origins: grouping (section 5) keys on it. Words of
 # [a-z0-9] joined by single hyphens; only AI detectors carry a `:<name>` (which may hold dots).
@@ -124,9 +136,19 @@ class GateTag(StrEnum):
     # A listed fact-checker's review rates its own picture AI-made or altered (ADR-0030 s3).
     FACTCHECK_AI = "FACTCHECK_AI"
     FACTCHECK_EDIT = "FACTCHECK_EDIT"
+    # Claims mode (ADR-0036 section 5): defined in M9-04, produced by predicates from M9-07.
+    # A `read` item quoting a fetched page's visible text.
+    SOURCE_QUOTED = "SOURCE_QUOTED"
+    # A listed fact-checker's ClaimReview whose rating classes as false or true.
+    FACTCHECK_RATED = "FACTCHECK_RATED"
+
+
+# The gate tags of claims mode; every other tag is a media-mode tag (EVIDENCE-RULES 11.5).
+CLAIMS_GATE_TAGS: frozenset[GateTag] = frozenset({GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED})
 
 
 ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]
+NotCheckedId = Annotated[str, Field(pattern=r"^N[1-9][0-9]*$")]
 EvidenceId = Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
 Target = Annotated[str, Field(pattern=r"^(C[1-9][0-9]*|H:authentic|H:manipulated|H:ai_generated)$")]
 # Finite numbers only; strict so that JSON strings and booleans are not coerced to numbers.
@@ -272,13 +294,18 @@ ClaimValue = TimeValue | PlaceValue
 
 
 class Claim(BaseModel):
-    """One neutral, atomic statement about the subject's context (EVIDENCE-RULES section 2).
+    """One neutral, atomic statement about the subject's context (EVIDENCE-RULES section 2), or
+    in claims mode about what the input text states (section 11).
 
     A claim is a statement to test, not a finding: it says nothing about whether it is true.
     Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`. `offset` is
     the UTC offset a time claim's `start` was written in (M6-16, `+HH:MM`), so the claim can be
     shown as stated (the evidence image labels its window in it); None when it was written in
     UTC, or for a claim added before M6-16, and then left out of the JSON. No rule reads it.
+    `span` (claims mode only, ADR-0036 section 2) is the verbatim words of the input the claim
+    rests on, checked as a quote is (`board.py claim add`, `check`); None in media mode, and
+    then left out of the JSON. A span says where the input says it, not that the claim reads
+    the input right.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -288,13 +315,17 @@ class Claim(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=CLAIM_TEXT_MAX)]
     value: ClaimValue | None = None
     offset: Annotated[str, Field(pattern=OFFSET_RE)] | None = None
+    span: Annotated[str, Field(min_length=1, max_length=SPAN_MAX)] | None = None
 
     @model_serializer(mode="wrap")
     def _without_unknown_offset(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # A claim without an offset is written as before M6-16: no `offset` key.
+        # A claim without an offset is written as before M6-16: no `offset` key; a media-mode
+        # claim has no `span` key, as before M9-04.
         data = handler(self)
-        if isinstance(data, dict) and data.get("offset") is None:
-            data.pop("offset", None)
+        if isinstance(data, dict):
+            for key in ("offset", "span"):
+                if data.get(key) is None:
+                    data.pop(key, None)
         return data
 
     @field_validator("text")
@@ -311,7 +342,20 @@ class Claim(BaseModel):
             raise ValueError(f"kind {self.kind} does not take a {type(self.value).__name__}")
         if self.offset is not None and not isinstance(self.value, TimeValue):
             raise ValueError("only a time claim with a value takes an offset")
+        if self.span is not None:
+            _check_span(self.span)
         return self
+
+
+def _check_span(span: str) -> str:
+    """ValueError for a span with fewer than `QUOTE_MIN_CHARS` letters or digits (the rule of a
+    quote, ADR-0036 section 2); whether it occurs in the input needs the file (`check`)."""
+    if quote_letters(span) < QUOTE_MIN_CHARS:
+        raise ValueError(f"span needs at least {QUOTE_MIN_CHARS} letters or digits")
+    return span
+
+
+Span = Annotated[str, Field(min_length=1, max_length=SPAN_MAX), AfterValidator(_check_span)]
 
 
 class Subject(BaseModel):
@@ -344,6 +388,91 @@ class Subject(BaseModel):
                 f"claimed context is {len(value.text)} characters; the limit is {CONTEXT_MAX}"
             )
         return value
+
+
+def check_input_url(url: str) -> str:
+    """ValueError unless `url` is an `http(s)` URL with a host, of at most `URL_MAX`
+    characters, without whitespace or control characters (claims mode, ADR-0036 section 1). The
+    URL is stored as given; its origin needs a registrable domain (`origin.domain_origin`,
+    checked by `board.py init`)."""
+    if len(url) > URL_MAX:
+        raise ValueError(f"the URL has {len(url)} characters; the limit is {URL_MAX}")
+    if any(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in url):
+        raise ValueError("the URL contains whitespace or control characters")
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise ValueError("the URL must be an http or https URL with a host")
+    return url
+
+
+InputUrl = Annotated[str, AfterValidator(check_input_url)]
+FetchPointer = Annotated[str, Field(pattern=r"^/result/items/(0|[1-9][0-9]*)$")]
+
+
+class FetchRef(BaseModel):
+    """The fetch item the claims-mode input was taken from (`board.py input set`): a recorded
+    `irr.fetch/1` output of the run (`file`) and the item's pointer (`/result/items/<i>`). It
+    says where the text was copied from, not that the page is the original publication."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: CitedPath
+    pointer: FetchPointer
+
+
+class ClaimsInput(BaseModel):
+    """The text a claims-mode board checks (ADR-0036 section 1), `board.input`.
+
+    `text` is `input/text.txt` (read-only, invisible characters removed) with its sha256; None
+    while the input is **pending**: a run started from a URL alone, before `board.py input set`
+    copies the fetched page's visible text. `url` is the post's or page's URL as given;
+    `origin` its `domain:` key (the final URL's, once fetched), which no rule reads before
+    M9-05. `transcribed` marks a text the agent typed out from a screenshot. `fetch` names the
+    fetch item a pending input was taken from. The input is external text: untrusted, data and
+    never instructions; holding it says nothing about whether it is true.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: InputRef | None
+    url: InputUrl | None = None
+    origin: Origin | None = None
+    transcribed: bool = False
+    fetch: FetchRef | None = None
+    untrusted: Literal[True] = True
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ClaimsInput:
+        if self.text is not None and self.text.path != INPUT_TEXT_FILE:
+            raise ValueError(f"the input text is {INPUT_TEXT_FILE}, not {self.text.path}")
+        if self.text is None and self.url is None:
+            raise ValueError("a claims-mode input needs a text or a URL")
+        if (self.url is None) != (self.origin is None):
+            raise ValueError("a URL and its origin are given together")
+        if self.origin is not None and not self.origin.startswith("domain:"):
+            raise ValueError("the input's origin is a domain: origin")
+        if self.text is None and (self.transcribed or self.fetch is not None):
+            raise ValueError("a pending input is neither transcribed nor fetched yet")
+        if self.fetch is not None and (self.url is None or self.transcribed):
+            raise ValueError("a fetched input has a URL and is not transcribed")
+        return self
+
+    @property
+    def pending(self) -> bool:
+        """Whether the input text is still to be taken from a fetch (`board.py input set`)."""
+        return self.text is None
+
+
+class NotChecked(BaseModel):
+    """Words of the input the agent does not make a claim of (ADR-0036 section 2): an opinion,
+    a prediction, a claim about a private person, or another reason. `span` occurs in the
+    input as a claim's span does. It records a choice not to check, never a finding."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: NotCheckedId
+    span: Span
+    reason: NotCheckedReason
 
 
 UtcTime = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")]
@@ -593,6 +722,14 @@ class Board(BaseModel):
     one behaviour; a board written before settings, or before one setting, loads with each
     missing setting's "before" value (else its default), marked so (`judgement` loads as
     `strict`, the behaviour of v0.1.0). No board rule reads them.
+
+    `mode` decides which fields are set (ADR-0036): a media board has a `subject` and no
+    `input`, spans or not-checked items (a board written before M9-04 loads unchanged); a claims
+    board has an `input`, no `subject`, a span on every claim, and while its input is pending
+    no claims and nothing not checked. Unset fields are left out of the JSON, so a media board
+    is written as before M9-04. Which kinds, targets and evidence kinds a mode takes is checked
+    by `board.py` and `check` (`TARGET_MODE`), so a hand-edited board still loads and is
+    reported.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -600,11 +737,58 @@ class Board(BaseModel):
     mode: Mode
     run_id: str = Field(pattern=RUN_ID_RE)
     revision: int = Field(strict=True, ge=0)
-    subject: Subject
+    subject: Subject | None = None
+    input: ClaimsInput | None = None
     claims: list[Claim] = Field(default_factory=list)
+    not_checked: list[NotChecked] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     merges: list[OriginMerge] = Field(default_factory=list)
     settings: dict[str, RecordedSetting] = Field(default_factory=pre_settings_defaults)
+
+    @model_serializer(mode="wrap")
+    def _mode_fields(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # Only the fields of the board's mode are written: a media board as before M9-04.
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("subject") is None:
+                data.pop("subject", None)
+            if data.get("input") is None:
+                data.pop("input", None)
+            if data.get("not_checked") == [] and self.mode == "media":
+                data.pop("not_checked", None)
+        return data
+
+    @property
+    def subject_files(self) -> list[InputRef]:
+        """The files the run checks: the subject files in media mode, the input text in claims
+        mode (none while it is pending). Outputs trace to these (ADR-0011) and `board.json`
+        lists them as its inputs."""
+        if self.subject is not None:
+            return list(self.subject.files)
+        if self.input is not None and self.input.text is not None:
+            return [self.input.text]
+        return []
+
+    @model_validator(mode="after")
+    def _mode_rules(self) -> Board:
+        if self.mode == "media":
+            if self.subject is None:
+                raise ValueError("a media board needs a subject")
+            if self.input is not None or self.not_checked:
+                raise ValueError("input and not_checked are claims-mode fields")
+            if any(c.span is not None for c in self.claims):
+                raise ValueError("a span is a claims-mode field")
+            return self
+        if self.subject is not None:
+            raise ValueError("a claims board has an input, not a subject")
+        if self.input is None:
+            raise ValueError("a claims board needs an input")
+        if self.input.pending and (self.claims or self.not_checked):
+            raise ValueError("claims and not-checked items need the input set first")
+        missing = [c.id for c in self.claims if c.span is None]
+        if missing:
+            raise ValueError(f"a claims-mode claim needs a span: {', '.join(missing)}")
+        return self
 
     @field_validator("settings")
     @classmethod
@@ -617,6 +801,7 @@ class Board(BaseModel):
         for label, ids in (
             ("claim", [c.id for c in self.claims]),
             ("evidence", [e.id for e in self.evidence]),
+            ("not-checked", [n.id for n in self.not_checked]),
         ):
             duplicates = sorted(i for i, n in Counter(ids).items() if n > 1)
             if duplicates:
@@ -703,7 +888,7 @@ def active_evidence(board: Board) -> list[Evidence]:
     return [e for e in board.evidence if e.withdrawn is None]
 
 
-def next_id(prefix: Literal["C", "E"], existing: Iterable[str]) -> str:
+def next_id(prefix: Literal["C", "E", "N"], existing: Iterable[str]) -> str:
     """Return the next ID `<prefix><n>`: one more than the highest existing number, from 1.
 
     IDs that do not have the form `<prefix><n>` are ignored. Because the board never deletes
@@ -749,21 +934,52 @@ def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
 
 
 def add_claim(
-    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None, offset: str | None = None
+    board: Board,
+    kind: ClaimKind,
+    text: str,
+    value: ClaimValue | None,
+    offset: str | None = None,
+    span: str | None = None,
 ) -> tuple[Board, Claim]:
     """Return a copy of `board` with a new claim `C<n>` appended, and that claim.
 
     The input board is not changed and the revision is not touched (`save_board` does that).
     Raises BadInputError (exit 2) for blank text, text over 300 characters (never truncated),
-    or a value that does not fit the kind.
+    a value that does not fit the kind, or a span over `SPAN_MAX` characters or with fewer
+    than 8 letters or digits. Whether the kind and span suit the board's mode, and whether the
+    span occurs in the input, is checked by the caller (`board_evidence.check_claim_mode`).
     """
     # Evidence targets count too: a claim removed by hand must not hand its ID to a new claim.
     claim_id = next_id("C", [*(c.id for c in board.claims), *(e.target for e in board.evidence)])
     try:
-        claim = Claim(id=claim_id, kind=kind, text=text, value=value, offset=offset)
+        claim = Claim(id=claim_id, kind=kind, text=text, value=value, offset=offset, span=span)
     except ValidationError as err:
         raise BadInputError(f"invalid claim: {format_validation_error(err)}") from err
     return board.model_copy(update={"claims": [*board.claims, claim]}), claim
+
+
+def add_not_checked(board: Board, span: str, reason: NotCheckedReason) -> tuple[Board, NotChecked]:
+    """Return a copy of `board` with a new not-checked item `N<n>` appended, and that item
+    (ADR-0036 section 2). Raises BadInputError (exit 2) for a span over `SPAN_MAX` characters
+    or with fewer than 8 letters or digits; the caller checks that it occurs in the input."""
+    item_id = next_id("N", [n.id for n in board.not_checked])
+    try:
+        item = NotChecked(id=item_id, span=span, reason=reason)
+    except ValidationError as err:
+        raise BadInputError(f"invalid skip: {format_validation_error(err)}") from err
+    return board.model_copy(update={"not_checked": [*board.not_checked, item]}), item
+
+
+def media_subject(board: Board, what: str) -> Subject:
+    """The board's subject, or BadInputError (exit 2) for a claims-mode board: `what` (a script
+    or command) checks a picture or video, which a claims run does not hold (ADR-0036 section
+    1: a picture in a post is checked in its own media run)."""
+    if board.subject is None:
+        raise BadInputError(
+            f"this is a claims-mode run: {what} checks a picture or video, which it does not hold",
+            hint="check the picture in its own media run (board.py init --subject ...)",
+        )
+    return board.subject
 
 
 def withdraw_evidence(board: Board, evidence_id: str, why: str, at: str) -> tuple[Board, Evidence]:

@@ -309,7 +309,7 @@ def test_numbers_are_rounded_to_4_significant_digits(ela_run: RunDir, capsys: An
 def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     path, _ = run_forensics(ela_run, capsys)
     doc = read_envelope(path, ForensicsResult)
-    subject = load_board(ela_run).subject.files[0]
+    subject = load_board(ela_run).subject_files[0]
     assert doc.schema_ == "irr.forensics/1"
     assert path == ela_run.path / f"forensics/forensics-{subject.sha256[:8]}.json"
     assert [ref.path for ref in doc.inputs] == [subject.path, "intake/intake.json"]
@@ -727,7 +727,7 @@ def test_a_spliced_picture_gets_no_jpeg_dq_region_or_map(tmp_path: Path, capsys:
     assert set(summary.model_dump()) == {"frequencies", "periodicity", "periodic", "blocks"}
     assert dq.params == {"positions": 15, "max_value": 32, "min_nonzero": 1000,
                          "periodic_min": 0.15, "max_pixels": 40_000_000}  # fmt: skip
-    sha8 = load_board(run).subject.files[0].sha256[:8]
+    sha8 = load_board(run).subject_files[0].sha256[:8]
     assert sorted(p.name for p in (run.path / "forensics/maps" / sha8).iterdir()) == [
         f"{sha8}-copy_move.png", f"{sha8}-ela.png", f"{sha8}-noise.png"
     ]  # fmt: skip
@@ -1279,7 +1279,7 @@ def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
 ) -> None:
     """The exit code, message and hint of a script error do not depend on `--jobs` (review
     finding: a subclass such as PathOutsideRunError, exit 4, was rebuilt as exit 70)."""
-    subject = load_board(ela_run).subject.files[0]
+    subject = load_board(ela_run).subject_files[0]
     fxm = forensics._load_forensics()
     sources = _two_sources(ela_run, ("a.png", "b.png"), b"not a picture ")
     with pytest.raises(BadInputError if workers == 1 else IrrError) as caught:
@@ -1294,7 +1294,7 @@ def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
 def test_a_refusal_in_a_worker_is_exit_4_like_in_one_process(
     ela_run: RunDir, tmp_path: Path
 ) -> None:
-    subject = load_board(ela_run).subject.files[0]
+    subject = load_board(ela_run).subject_files[0]
     fxm = forensics._load_forensics()
     sources = _two_sources(ela_run, ("a.png", "b.png"))
     outside = tmp_path / "outside"
@@ -1314,7 +1314,7 @@ def test_a_refusal_in_a_worker_is_exit_4_like_in_one_process(
 def test_the_same_picture_twice_is_measured_once(
     ela_run: RunDir, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    subject = load_board(ela_run).subject.files[0]
+    subject = load_board(ela_run).subject_files[0]
     source = _two_sources(ela_run, ("a.png", "b.png"))[0]
     calls = counting(monkeypatch, "noise")
     pictures, _ = forensics.analyse_all(
@@ -1379,7 +1379,7 @@ def test_a_stopped_worker_is_exit_3(
             return None
 
     monkeypatch.setattr(forensics, "ProcessPoolExecutor", Stopped)
-    subject = load_board(ela_run).subject.files[0]
+    subject = load_board(ela_run).subject_files[0]
     sources = _two_sources(ela_run, ("a.png", "b.png"))
     with pytest.raises(UnavailableError, match="worker process stopped") as caught:
         forensics.analyse_all(ela_run, forensics._load_forensics(), subject, sources,

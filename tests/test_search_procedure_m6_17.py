@@ -304,7 +304,7 @@ class Search:
         self.copies += copies
         results = self.tmp / f"results-{engine}.txt"
         results.write_text("".join(f"{c.page_url}\t{c.image_url}\n" for c in copies), "utf-8")
-        subject = load_board(self.run).subject.files[0]
+        subject = load_board(self.run).subject_files[0]
         _, rev = revsearch.import_results(self.run, subject, engine=engine, results=results,
                                           out=None)  # fmt: skip
         requests, rev_ref = fetch.candidate_requests(self.run, self.run.relative(rev), 10)
