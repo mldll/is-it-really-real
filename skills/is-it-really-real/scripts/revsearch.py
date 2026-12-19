@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "httpcore>=1.0",
 #     "httpx>=0.27",
@@ -222,7 +222,7 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 
 
-def _adapter(engine: str) -> "ModuleType":
+def _adapter(engine: str) -> ModuleType:
     """The engine's adapter module, imported only for `api`."""
     from irr_common.engines import tineye, vision
 
@@ -238,7 +238,7 @@ def api_search(
     image_url: str | None,
     limit: int,
     out: str | None,
-    client: "HttpClient | None" = None,
+    client: HttpClient | None = None,
     offline: bool = False,
 ) -> tuple[Envelope[RevsearchResult], Path]:
     """Search one engine's API (ADR-0014 decisions 3-5). Refused (exit 4) without

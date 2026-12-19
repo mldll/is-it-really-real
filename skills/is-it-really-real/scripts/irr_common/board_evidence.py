@@ -660,7 +660,7 @@ def _recorded_document(
             return None
         if recorded_output(run, key, sha256, schema) is None:
             return None
-    except (BadInputError, RefusedError):
+    except BadInputError, RefusedError:
         return None
     return document
 
@@ -815,7 +815,7 @@ def required_origin(
     return None
 
 
-def redirect_finals(run: "RunDir", requested_domain: str) -> frozenset[str]:
+def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
     """The `domain:` origins that fetch items requested on `requested_domain` were redirected to
     (final URL on another registrable domain), across the run's recorded `irr.fetch/1` outputs.
     More than one makes the requested domain a redirect hub (a link shortener, an aggregator,
@@ -831,7 +831,7 @@ def redirect_finals(run: "RunDir", requested_domain: str) -> frozenset[str]:
     return frozenset(finals)
 
 
-def picture_page_origin(run: "RunDir", sha256: str) -> str | None:
+def picture_page_origin(run: RunDir, sha256: str) -> str | None:
     """The page origin of a fetched picture with body `sha256` (ADR-0023 sections 1.3-1.4,
     B-133, B-138 d): `domain:` of the page of a candidate whose image item has these bytes, whose
     page (`requested_as: page`, fetched) is in the same recorded `irr.fetch/1` output and whose
@@ -1099,7 +1099,7 @@ def recover_rewritten_pointer(
             return pointer, None
         _, data = read_cited_file(path, canonical, keep=True)
         document = parse_json_bytes(data or b"", canonical)
-    except (BadInputError, RefusedError):
+    except BadInputError, RefusedError:
         return pointer, None
     for prefix, candidate in candidates:
         try:

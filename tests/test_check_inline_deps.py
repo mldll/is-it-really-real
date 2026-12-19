@@ -15,12 +15,12 @@ CHECKER = REPO_ROOT / "scripts" / "dev" / "check_inline_deps.py"
 PYPROJECT = """\
 [project]
 name = "demo"
-requires-python = ">=3.11"
+requires-python = "==3.14.*"
 dependencies = ["httpx>=0.27", "Pillow>=10.3", "pydantic>=2.7", "opencv_python_headless"]
 """
 
 
-def header(deps: str = '["pydantic>=2.7"]', python: str = ">=3.11") -> str:
+def header(deps: str = '["pydantic>=2.7"]', python: str = "==3.14.*") -> str:
     return f'# /// script\n# requires-python = "{python}"\n# dependencies = {deps}\n# ///\n'
 
 
@@ -113,21 +113,51 @@ def test_invalid_header_toml_fails(tree: Path, capsys: pytest.CaptureFixture[str
     assert lines[0].startswith("broken.py: PEP 723 block is not valid TOML")
 
 
-@pytest.mark.parametrize("python", [">=3.12", ">=3.11,<4", ""])
+@pytest.mark.parametrize("python", [">=3.11", ">=3.14", "==3.14", "==3.15.*", ""])
 def test_wrong_requires_python_fails(
     tree: Path, capsys: pytest.CaptureFixture[str], python: str
 ) -> None:
     write(tree / "scripts" / "old.py", header(python=python))
     code, lines = run(tree, capsys)
     assert code == 1
-    assert lines == [f"old.py: requires-python is {python!r}, expected '>=3.11'"]
+    assert lines == [f"old.py: requires-python is {python!r}, expected '==3.14.*'"]
 
 
 def test_missing_requires_python_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tree / "scripts" / "nopy.py", "# /// script\n# dependencies = []\n# ///\n")
     code, lines = run(tree, capsys)
     assert code == 1
-    assert lines == ["nopy.py: requires-python is missing, expected '>=3.11'"]
+    assert lines == ["nopy.py: requires-python is missing, expected '==3.14.*'"]
+
+
+@pytest.mark.parametrize("python", [">=3.11", ">=3.14", ""])
+def test_pyproject_with_another_requires_python_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str], python: str
+) -> None:
+    """M9-03 (ADR-0037): pyproject.toml carries the same pin as the headers."""
+    write(tree / "pyproject.toml", PYPROJECT.replace('"==3.14.*"', repr(python).replace("'", '"')))
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == [f"pyproject.toml: requires-python is {python!r}, expected '==3.14.*'"]
+
+
+def test_pyproject_without_requires_python_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "pyproject.toml", PYPROJECT.replace('requires-python = "==3.14.*"\n', ""))
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["pyproject.toml: requires-python is missing, expected '==3.14.*'"]
+
+
+def test_the_repository_pins_one_python_version() -> None:
+    """M9-03 AC1: every script header and pyproject.toml say `==3.14.*`, and the check passes."""
+    assert check_inline_deps.REQUIRED_PYTHON == "==3.14.*"
+    lines, count = check_inline_deps.check(
+        check_inline_deps.DEFAULT_SCRIPTS_DIR, check_inline_deps.DEFAULT_PYPROJECT
+    )
+    assert lines == []
+    assert count >= 16
 
 
 def test_numpy_import_without_header_dependency_fails(
@@ -216,7 +246,7 @@ def test_problems_from_several_scripts_are_all_reported_in_order(
     code, lines = run(tree, capsys)
     assert code == 1
     assert lines == [
-        "a.py: requires-python is '>=3.10', expected '>=3.11'",
+        "a.py: requires-python is '>=3.10', expected '==3.14.*'",
         "b.py: no PEP 723 'script' block",
     ]
 

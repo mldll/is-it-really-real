@@ -341,9 +341,9 @@ repository path in the environment. A `sitecustomize.py` on `PYTHONPATH` install
 that records every file opened or folder listed under the repository; any record fails the test.
 The script runs need each script's dependencies in the uv cache: `verify.sh` (full tier) and the
 `windows` workflow warm it first with `uv sync --script`. The cache holds one environment per
-Python version, and the offline runs use whichever Python uv picks outside the repository, so a
-local run with another Python than the cache was warmed for warms it for that version too
-(`uv sync --python 3.11 --script ...`; the release-check template does both versions, M7-06).
+Python version; every script header pins Python 3.14 (`requires-python = "==3.14.*"`,
+[ADR 0037](decisions/0037-one-python-version.md)), so uv picks 3.14 outside the repository too
+and one warm-up covers the offline runs.
 Offline with a cold cache the tests skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command. The same file checks the
 frontmatter against the Agent Skills specification (parsed with PyYAML, a dev dependency), the
 `metadata.internal` flag of the development skills, the commands in `SKILL.md` and
@@ -356,13 +356,15 @@ The skill's scripts must run on native Windows
 
 - `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
   `PLW1514` (text I/O without `encoding`).
-- The Windows suite (`pytest`, offline, Python 3.11 and 3.14, `IRR_REQUIRE_TOOLS=1`) runs once
+- The Windows suite (`uv run --frozen pytest -q -n auto`, offline, Python 3.14 alone,
+  `IRR_REQUIRE_TOOLS=1`; [ADR 0037](decisions/0037-one-python-version.md)) runs once
   per milestone in the release checks of the `[MAINTAINER]` task (`docs/dev/WORKFLOW.md`,
   "Checks"): on the maintainer's Windows machine, or through the `windows` workflow on
   `windows-2025` with exiftool and ffmpeg from pinned Chocolatey packages, which only the
   maintainer starts.
-  Run time: about 2 min 10 s per job with the tools, of which about 35 s is the
-  Chocolatey install (2026-10-28, M2-09); about 35 s before the tools were added.
+  Run time on the maintainer's machine (M9-02, 2026-12-19): 589 s with `-n auto` (12 workers),
+  against 3479 s in one process, with the same results; the longest single test takes about
+  2 minutes. The workflow's Chocolatey install takes about 35 s (M2-09).
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on

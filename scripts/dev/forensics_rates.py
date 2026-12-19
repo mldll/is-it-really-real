@@ -128,7 +128,7 @@ def _result(path: Path) -> Json | None:
     """The `result` of the envelope at `path`, or None when it is missing or unreadable."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     result = data.get("result") if isinstance(data, dict) else None
     return result if isinstance(result, dict) else None
@@ -248,7 +248,7 @@ def _image_size(path: Path) -> tuple[int, int] | None:
     try:
         with Image.open(path) as image:
             return image.size
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
@@ -928,7 +928,7 @@ CITED_SCHEMAS = ("irr.match/1", "irr.firstseen/1")
 def _envelope(path: Path) -> Json:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return {}
     return data if isinstance(data, dict) else {}
 

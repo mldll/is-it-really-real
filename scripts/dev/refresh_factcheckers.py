@@ -96,7 +96,7 @@ def website_domain(website: str) -> tuple[str | None, str | None]:
     try:
         host = (urlsplit(value if "://" in value else f"https://{value}").hostname or "").lower()
         host = host.rstrip(".").encode("idna").decode("ascii")
-    except (ValueError, UnicodeError):
+    except ValueError, UnicodeError:
         return None, f"unreadable website {value!r}"
     if not host or not _HOST_RE.fullmatch(host):
         return None, f"unreadable website {value!r}"

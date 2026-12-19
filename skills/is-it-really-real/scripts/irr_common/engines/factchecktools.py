@@ -139,7 +139,7 @@ def _key_invalid(body: bytes) -> bool:
     """Whether a 400 answer says the key is not valid (`ErrorInfo.reason` `API_KEY_INVALID`)."""
     try:
         data = json.loads(body)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     error = data.get("error") if isinstance(data, dict) else None
     details = error.get("details") if isinstance(error, dict) else None

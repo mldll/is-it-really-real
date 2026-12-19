@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "httpcore>=1.0",
 #     "httpx>=0.27",
@@ -170,7 +170,7 @@ def api_time(raw: str | None) -> str | None:
         return None
     try:
         return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except (OverflowError, ValueError):
+    except OverflowError, ValueError:
         return None
 
 
@@ -251,7 +251,7 @@ def public_image_url(run: RunDir, raw: str) -> tuple[str, InputRef]:
             if recorded_output(run, rel, sha, MATCH_SCHEMA) is None:
                 continue
             doc = read_envelope(path, MatchResult)
-        except (IrrError, OSError):
+        except IrrError, OSError:
             continue
         if doc.run_id != run.run_id:
             continue
@@ -302,12 +302,12 @@ def reported_by_an_index(run: RunDir, candidate: CandidateRef | None) -> bool:
                 )
                 if doc.run_id == run.run_id and (result.mode == "api" or live_browser):
                     return True
-        except (IrrError, OSError):
+        except IrrError, OSError:
             continue
     return False
 
 
-def reviews_from_rows(rows: "list[ReviewRow]", limit: int) -> tuple[list[Review], list[str]]:
+def reviews_from_rows(rows: list[ReviewRow], limit: int) -> tuple[list[Review], list[str]]:
     """The API's rows as `Review`s, in order: texts cleaned and cut, dates parsed, the review
     URL normalised (a row without a usable URL is skipped with a warning)."""
     reviews: list[Review] = []
@@ -349,7 +349,7 @@ def api_search(
     max_age_days: int | None,
     limit: int,
     out: str | None,
-    client: "HttpClient | None" = None,
+    client: HttpClient | None = None,
     offline: bool = False,
 ) -> tuple[Envelope[FactcheckResult], Path]:
     """Ask the Fact Check Tools API (see the module docstring). Exit 2 for bad arguments, 4

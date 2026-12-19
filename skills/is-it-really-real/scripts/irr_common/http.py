@@ -257,7 +257,7 @@ def _parse_url(url: str) -> httpx.URL | None:
     try:
         urlsplit(url)
         return httpx.URL(url)
-    except (httpx.InvalidURL, ValueError):
+    except httpx.InvalidURL, ValueError:
         return None
 
 
@@ -278,7 +278,7 @@ def _retry_after_s(value: str | None) -> float | None:
         return min(float(value.strip()), MAX_RETRY_AFTER_S)
     try:
         when = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     if when.tzinfo is None:
         return None
@@ -402,7 +402,7 @@ class HttpClient:
             self._client.close()
             self._client = None
 
-    def __enter__(self) -> "HttpClient":
+    def __enter__(self) -> HttpClient:
         return self
 
     def __exit__(
@@ -808,7 +808,7 @@ def _read_entry(directory: Path | None, key: str, ttl_s: int | None) -> HttpResp
     try:
         entry = _Entry.model_validate_json(meta_path.read_text(encoding="utf-8"))
         content = (directory / f"{key}.body").read_bytes()
-    except (OSError, ValueError, ValidationError):
+    except OSError, ValueError, ValidationError:
         return None
     if entry.key != key or sha256_bytes(content) != entry.sha256:
         return None

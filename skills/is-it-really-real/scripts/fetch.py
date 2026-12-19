@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "httpcore>=1.0",
 #     "httpx>=0.27",
@@ -253,7 +253,7 @@ def parse_time(raw: str) -> str | None:
 def _http_date(raw: str) -> str | None:
     try:
         value = parsedate_to_datetime(raw)
-    except (TypeError, ValueError, IndexError):
+    except TypeError, ValueError, IndexError:
         return None
     if value.tzinfo is None:
         return None
@@ -267,7 +267,7 @@ def _walk_jsonld(blocks: list[str]) -> Iterator[dict[str, Any]]:
     for block in blocks:
         try:
             stack.append((json.loads(block), 0))
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             continue
     while stack and count < 1000:
         node, depth = stack.pop()
@@ -548,7 +548,7 @@ def safe_url(url: str | None) -> str | None:
         parts = urlsplit(url)
         host = parts.hostname or ""
         ascii_host = host.encode("idna").decode("ascii") if host and not host.isascii() else host
-    except (ValueError, UnicodeError):
+    except ValueError, UnicodeError:
         return None
     if ascii_host != host:  # an IDN host in its `xn--` form names the same host
         netloc = ascii_host + (f":{parts.port}" if parts.port else "")
@@ -584,7 +584,7 @@ def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
             # Only text encodings (not `idna`, `rot13` or the bytes codecs a page could name).
             if getattr(info, "_is_text_encoding", True):
                 return body.decode(info.name, "replace"), False
-        except (LookupError, UnicodeError, ValueError, TypeError):
+        except LookupError, UnicodeError, ValueError, TypeError:
             continue
     try:
         return body.decode("utf-8"), False
@@ -676,7 +676,7 @@ class Fetcher:
             return "too_large", {}
         except UnavailableError:
             return "unavailable", {}
-        except (RefusedError, BadInputError):
+        except RefusedError, BadInputError:
             return "refused", {}
         common: dict[str, Any] = {
             "final_url": safe_url(response.url),
@@ -778,7 +778,7 @@ class Fetcher:
         try:
             with Image.open(path) as img:
                 width, height = img.size
-        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+        except Image.DecompressionBombError, Image.DecompressionBombWarning:
             return fields | {"notes": ["image over the pixel limit: metadata not read"]}
         except Exception:
             return fields | {"notes": ["image header unreadable: metadata not read"]}

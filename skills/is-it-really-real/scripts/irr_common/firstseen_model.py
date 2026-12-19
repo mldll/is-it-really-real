@@ -23,7 +23,7 @@ ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
 EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
 
 
-def flagged_different(c: "TimelineCandidate") -> bool:
+def flagged_different(c: TimelineCandidate) -> bool:
     """A `different` row flagged `near_threshold`: the tone map refused or nearly reached it, so
     another OpenCV build can class it as a copy (ADR-0023 section 4.3 as amended on 2026-11-12,
     decided by the maintainer on 2026-11-13). Such a row is dated and withholds as a copy would;
@@ -31,7 +31,7 @@ def flagged_different(c: "TimelineCandidate") -> bool:
     return c.cls == "different" and bool(c.near_threshold)
 
 
-def flagged_copy(c: "TimelineCandidate") -> bool:
+def flagged_copy(c: TimelineCandidate) -> bool:
     """A flagged row that counts as a copy wherever a copy withholds a tag ("Rows near a
     limit"): a flagged `different` row (`flagged_different`), or a flagged `edited` row
     (ADR-0032 Q8: another build can class it as the copy class its rest meets, ADR-0030 section
@@ -42,7 +42,7 @@ def flagged_copy(c: "TimelineCandidate") -> bool:
     return flagged_different(c) or (c.cls == "edited" and bool(c.near_threshold))
 
 
-def may_be_earliest(c: "TimelineCandidate") -> bool:
+def may_be_earliest(c: TimelineCandidate) -> bool:
     """A candidate that can be the earliest copy: one that shows the whole subject (ADR-0016
     section 2: `crop` only with `covers_subject`), or a flagged `different` row (taken as whole,
     the safe reading: as the earliest copy it is flagged and gives no tag)."""
@@ -150,7 +150,7 @@ class TimelineCandidate(BaseModel):
     frame_time_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
     @model_validator(mode="after")
-    def _dated_only_when_found(self) -> "TimelineCandidate":
+    def _dated_only_when_found(self) -> TimelineCandidate:
         # `archived_at` comes from a found capture and from nothing else (ADR-0016 section 2).
         if (self.archived_at is not None) != (self.archive_status == "found"):
             raise ValueError("archived_at is set exactly when archive_status is found")
@@ -185,7 +185,7 @@ class Earliest(BaseModel):
     frame_time_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
     @model_validator(mode="after")
-    def _sampled_fields(self) -> "Earliest":
+    def _sampled_fields(self) -> Earliest:
         _check_sampled(self.keyframe, self.sampled_from, self.frame_time_s)
         return self
 

@@ -1,6 +1,6 @@
 # M9-03: One Python version, 3.14, for running and testing
 
-- Status: ready
+- Status: in-progress
 - Tags: none (planning tags stay in the private plan; a published task is untagged)
 - Depends on: none (the measurement it rests on, taken on the maintainer's machine, is recorded in ADR-0037
   and "Interface", section 3)
@@ -87,6 +87,43 @@ this spec, records the decision; it amends ADR-0024 decision 8 and ADR-0006.
 
 ## Decisions
 
+- `check_inline_deps.py` also checks `pyproject.toml` `[project].requires-python` (Interface 1 names
+  both); a problem there is one line `pyproject.toml: requires-python is ...`.
+- `doctor.py`: `MIN_PYTHON` is renamed `REQUIRED_PYTHON` (`(3, 14)`), since it is no longer a minimum;
+  the hint reads "run the scripts with `uv run`, which fetches Python 3.14 when it is not installed".
+- The mechanical changes of the target move are kept: `ruff check --fix` removed 72 quoted annotations
+  (UP037; 3.14 evaluates annotations lazily), and `ruff format` wrote `except A, B:` without
+  parentheses (PEP 758) in 41 files. The code therefore no longer parses on Python 3.13 or older:
+  run there outside `uv run`, a script stops with a `SyntaxError` at import before `doctor.py` can
+  report the version (checked on 3.13; on 3.15.0b4 `doctor.py` reports "Python 3.15.0 is not 3.14").
+  ADR-0037's consequence line was corrected to say so; users run the scripts through `uv run`, which
+  picks 3.14 from the header.
+- UP046 and UP047 (PEP 695 type parameters) are ignored in `pyproject.toml`: their fixes rewrite the
+  generic `Envelope` model and its readers, beyond the mechanical changes (Out of scope); follow-up.
+- The `imagehash` dev dependency loses its `python_full_version >= '3.12'` marker, and the two
+  `skipif(sys.version_info < (3, 12))` marks of `tests/test_irr_common_perceptual.py` are removed:
+  the case cannot occur on 3.14. `docs/DATA-SOURCES.md` drops the matching note.
+- Tests naming 3.11 that are kept, because what they guard still holds on 3.14: the JSON depth limit
+  (`test_irr_common_envelope.py`, the M5-08 attack) and the settings depth limit (`test_settings.py`)
+  are decided by the check, not the interpreter; the symlink-loop test (`test_irr_common_rundir.py`)
+  keeps both outcomes, since `resolve()` of a loop is not pinned on Windows. Comments in
+  `irr_common/envelope.py` and `irr_common/settings.py` no longer name 3.11.
+- `verify.sh` and `ci.yml` get no version flag: with 3.13 (system), 3.14.6 and 3.15.0b4 installed,
+  `uv run --frozen python -V` in a fresh project environment printed `Python 3.14.6`; the contract test
+  `test_the_suite_runs_on_the_pinned_python` asserts the suite runs on 3.14 and that neither file
+  names a version.
+- `windows.yml`: `timeout-minutes` 75 -> 45 (the M9-02 run took about 10 minutes on 12 workers; the
+  runner has fewer cores), and the comment on cost speaks of one job.
+- AC5's check is `test_no_current_document_names_python_3_11` (docs without ADRs and specs,
+  `CLAUDE.md`, `.claude/`, the skill folder; VALIDATION.md before "Results by milestone").
+
 ## Outcome
 
 ## Follow-ups
+
+- PEP 695 type parameters for `Envelope`, `read_envelope` and `evidence.load` (UP046, UP047, now
+  ignored): by any later task.
+- Fallbacks for versions before 3.14 can become direct calls: `getattr(os.path, "isjunction", None)`
+  (`irr_common/board_evidence.py`, `irr_common/outputs.py`), `getattr(path, "is_junction", None)`
+  (`crop.py`), `getattr(os, "process_cpu_count", None)` (`forensics.py`); backlog B-028 (junctions
+  not detected on 3.11) no longer applies: by any later task.

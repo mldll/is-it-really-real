@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "c2pa-python==0.38.0",
 #     "numpy>=1.26",

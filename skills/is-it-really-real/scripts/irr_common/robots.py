@@ -122,9 +122,9 @@ class RobotsChecker:
         robots_url = urlunsplit((parts.scheme.lower(), parts.netloc.lower(), "/robots.txt", "", ""))
         try:
             response = self._client.get(robots_url, ttl_s=TTL_S, cache_client_errors=True)
-        except (OfflineMissError, BlockedAddressError, BadInputError):
+        except OfflineMissError, BlockedAddressError, BadInputError:
             raise  # unknown offline; a refused address is the page's refusal, not robots'
-        except (UnavailableError, RefusedError):
+        except UnavailableError, RefusedError:
             rules = RobotsRules(disallow_all=True)  # unreachable (RFC 9309 section 2.3.1.4)
         else:
             if 200 <= response.status < 300:

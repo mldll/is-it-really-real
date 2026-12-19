@@ -45,11 +45,11 @@ class FakeResponse:
 
 
 class FakeLocator:
-    def __init__(self, page: "FakePage", kind: str) -> None:
+    def __init__(self, page: FakePage, kind: str) -> None:
         self.page, self.kind = page, kind
 
     @property
-    def first(self) -> "FakeLocator":
+    def first(self) -> FakeLocator:
         return self
 
     def set_input_files(self, path: str, timeout: float) -> None:
@@ -59,7 +59,7 @@ class FakeLocator:
     def count(self) -> int:
         return 1 if self.kind in self.page.labels else 0
 
-    def nth(self, i: int) -> "FakeLocator":
+    def nth(self, i: int) -> FakeLocator:
         return self
 
     def is_visible(self) -> bool:
@@ -146,16 +146,16 @@ class FakePlaywright:
     context: FakeContext | None = None
 
     # sync_playwright() -> object with start(); start() -> this object
-    def __call__(self) -> "FakePlaywright":
+    def __call__(self) -> FakePlaywright:
         return self
 
-    def start(self) -> "FakePlaywright":
+    def start(self) -> FakePlaywright:
         if self.start_error is not None:
             raise self.start_error
         return self
 
     @property
-    def chromium(self) -> "FakePlaywright":
+    def chromium(self) -> FakePlaywright:
         return self
 
     def launch_persistent_context(self, user_data_dir: str, **options: Any) -> FakeContext:

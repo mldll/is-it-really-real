@@ -596,7 +596,7 @@ def _evidence_image(reader: _Reader, current: CurrentVerdict) -> InputRef | None
         return None
     try:
         doc = Envelope[EvidenceResult].model_validate(parse_json_bytes(data, EVIDENCE_FILE))
-    except (BadInputError, ValidationError):
+    except BadInputError, ValidationError:
         return None
     if current.ref not in doc.inputs:
         return None

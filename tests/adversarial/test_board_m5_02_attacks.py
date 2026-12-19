@@ -637,7 +637,7 @@ def test_only_a_rule_with_a_mismatch_can_be_pointed_at(
     try:
         restage(run, pointer=pointer)
         found = codes(run)
-    except (BadInputError, ValidationError):
+    except BadInputError, ValidationError:
         return  # not a JSON pointer: with it `board.json` is no board, and no command reads it
     assert "CONTEXT_RULE" in found or "POINTER_UNRESOLVED" in found
 

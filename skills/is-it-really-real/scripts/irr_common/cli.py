@@ -185,7 +185,7 @@ def _run_dir(argv: Sequence[str]) -> Path | None:
         if value:
             try:
                 path = Path(value).resolve()
-            except (OSError, RuntimeError, ValueError):
+            except OSError, RuntimeError, ValueError:
                 return None
             return path if (path / "board.json").is_file() else None
     return None
@@ -209,7 +209,7 @@ def _logged_path(value: str, run: Path | None) -> str:
             return "{run}"
         if not path.exists():
             return value
-    except (OSError, RuntimeError, ValueError):
+    except OSError, RuntimeError, ValueError:
         return value
     if run is not None and path.is_relative_to(run):
         return "{run}/" + path.relative_to(run).as_posix()

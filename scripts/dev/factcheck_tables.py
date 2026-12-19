@@ -108,7 +108,7 @@ def records(run: Path) -> Iterator[tuple[str, Json]]:
             continue
         try:
             doc = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except OSError, UnicodeDecodeError, json.JSONDecodeError:
             continue
         if isinstance(doc, dict) and isinstance(doc.get("schema"), str):
             yield rel.as_posix(), doc
@@ -484,7 +484,7 @@ def record(cache: Path, hosts: Sequence[str], out: Path) -> list[str]:
         body = meta.with_suffix(".body")
         try:
             entry = json.loads(meta.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except OSError, UnicodeDecodeError, json.JSONDecodeError:
             continue
         if not isinstance(entry, dict) or not _host_matches(entry.get("url"), hosts):
             continue

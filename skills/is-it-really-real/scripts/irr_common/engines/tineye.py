@@ -81,7 +81,7 @@ def answer_ok(content: bytes) -> bool:
     """False for an answer whose `code` is not 200 (an error sent with HTTP 200): not cached."""
     try:
         data = json.loads(content)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     return isinstance(data, dict) and data.get("code", 200) == 200
 

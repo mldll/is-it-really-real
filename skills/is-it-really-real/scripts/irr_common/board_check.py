@@ -210,7 +210,7 @@ class CheckIssue(BaseModel):
     message: str
 
     @model_validator(mode="after")
-    def _code_matches_level(self) -> "CheckIssue":
+    def _code_matches_level(self) -> CheckIssue:
         codes = VIOLATION_CODES if self.level == "violation" else WARNING_CODES
         if self.code not in codes:
             raise ValueError(f"{self.code} is not a {self.level} code")
@@ -576,7 +576,7 @@ def _no_exiftool(item: Evidence, data: bytes, canonical: str) -> list[CheckIssue
         found = _FILE_RECORD.fullmatch(item.pointer or "")
         records = [files[int(found.group(1))]] if found else list(files)
         extractors = sorted({str(r["metadata"]["extractor"]) for r in records})
-    except (BadInputError, KeyError, TypeError, IndexError, ValueError):
+    except BadInputError, KeyError, TypeError, IndexError, ValueError:
         return []
     other = [e for e in extractors if e != "exiftool"]
     if not other:
@@ -601,7 +601,7 @@ def _timeline(data: bytes, canonical: str) -> tuple[list[InputRef], FirstseenRes
             return None
         inputs = [InputRef.model_validate(i) for i in doc["inputs"]]
         return inputs, FirstseenResult.model_validate(doc["result"])
-    except (BadInputError, ValidationError, KeyError, TypeError):
+    except BadInputError, ValidationError, KeyError, TypeError:
         return None
 
 
@@ -908,7 +908,7 @@ def _firstseen_origins(
         try:
             path, canonical = resolve_cited_file(run, item.file)
             sha256, data = read_cited_file(path, canonical, keep=True)
-        except (CitedFileError, RefusedError, BadInputError):
+        except CitedFileError, RefusedError, BadInputError:
             continue
         if sha256 != item.file_sha256 or data is None:
             continue

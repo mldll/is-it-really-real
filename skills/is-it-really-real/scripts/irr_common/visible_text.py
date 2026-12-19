@@ -495,7 +495,7 @@ def claim_review_scan(blocks: list[str]) -> tuple[list[dict[str, Any]], int, boo
     for block in blocks:
         try:
             root = json.loads(block)
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             malformed += 1
             continue
         stack: list[tuple[Any, int]] = [(root, 0)]

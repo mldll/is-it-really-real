@@ -81,7 +81,7 @@ def _tile_hit(element: Element) -> Hit | None:
     """The hit a tile names, or None when its data is not the expected JSON object."""
     try:
         data = json.loads(element.attrs["m"])
-    except (ValueError, RecursionError):  # not JSON, or nested too deeply to decode
+    except ValueError, RecursionError:  # not JSON, or nested too deeply to decode
         return None
     if not isinstance(data, dict):
         return None
@@ -109,7 +109,7 @@ def _decoded_target(encoded: str) -> str | None:
     data = encoded[2:]
     try:
         return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError, ValueError):
+    except binascii.Error, UnicodeDecodeError, ValueError:
         return None
 
 
@@ -142,7 +142,7 @@ def _text_search_tile(element: Element) -> bool:
     `unknown` rather than being uploaded to again."""
     try:
         data = json.loads(element.attrs["m"])
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     if not isinstance(data, dict) or "purl" in data:
         return False

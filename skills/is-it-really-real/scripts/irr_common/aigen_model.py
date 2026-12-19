@@ -124,7 +124,7 @@ class WatermarkCheck(BaseModel):
     matched: bool
 
     @model_validator(mode="after")
-    def _consistent(self) -> "WatermarkCheck":
+    def _consistent(self) -> WatermarkCheck:
         """`ok` carries the decoded bits (one hex digit per started nibble), their bit errors
         (at most `bits`) and the order, and `matched` says exactly `bit_errors <=
         max_bit_errors`; `not_applicable` carries none of them and never matches."""
@@ -228,7 +228,7 @@ class DetectorPlugin(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _one_image(self) -> "DetectorPlugin":
+    def _one_image(self) -> DetectorPlugin:
         """Exactly one whole `{image}` element, not the program; no other element mentions it
         and none holds a NUL character."""
         if self.argv.count(IMAGE_PLACEHOLDER) != 1 or self.argv[0] == IMAGE_PLACEHOLDER:
@@ -274,7 +274,7 @@ class DetectorResult(BaseModel):
     input: InputRef
 
     @model_validator(mode="after")
-    def _consistent(self) -> "DetectorResult":
+    def _consistent(self) -> DetectorResult:
         """The family is `ai-detector:<name>`; `ok` has a score and no reason, `failed` a
         reason and no score, label or reported version; plugin text is bounded."""
         if self.family != AI_DETECTOR_PREFIX + self.name:

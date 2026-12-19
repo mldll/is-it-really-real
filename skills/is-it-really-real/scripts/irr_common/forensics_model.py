@@ -87,7 +87,7 @@ class DctFrequency(BaseModel):
     score: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
 
     @model_validator(mode="after")
-    def _defined_together(self) -> "DctFrequency":
+    def _defined_together(self) -> DctFrequency:
         if (self.period is None) != (self.score is None):
             raise ValueError("period and score are both set or both None")
         return self
@@ -173,7 +173,7 @@ class CopyMoveSummary(BaseModel):
     scale: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 
     @model_validator(mode="after")
-    def _ranked(self) -> "CopyMoveSummary":
+    def _ranked(self) -> CopyMoveSummary:
         if [p.rank for p in self.pairs] != list(range(1, len(self.pairs) + 1)):
             raise ValueError("pairs are ranked 1, 2, ... in order")
         return self
@@ -210,7 +210,7 @@ class MethodResult(BaseModel):
     map: InputRef | None
 
     @model_validator(mode="after")
-    def _fields_by_status(self) -> "MethodResult":
+    def _fields_by_status(self) -> MethodResult:
         measured = self.status == "ok"
         if measured != (self.summary is not None):
             raise ValueError("summary is set exactly when the status is ok")
@@ -259,7 +259,7 @@ class ForensicPicture(BaseModel):
     methods: dict[MethodName, MethodResult]
 
     @model_validator(mode="after")
-    def _summary_types(self) -> "ForensicPicture":
+    def _summary_types(self) -> ForensicPicture:
         for name, result in self.methods.items():
             if result.summary is None:
                 continue

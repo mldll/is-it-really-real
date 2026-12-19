@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = [
 #     "numpy>=1.26",
 #     "opencv-python-headless==4.14.0.94",

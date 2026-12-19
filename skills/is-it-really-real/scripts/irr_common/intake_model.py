@@ -249,12 +249,12 @@ def _span(text: str) -> tuple[datetime, datetime] | None:
     try:
         floor = datetime.fromisoformat(f"{whole}.{digits[:6]}{'+00:00' if zone == 'Z' else zone}")
         ceil = floor + timedelta(microseconds=1) if int(digits[6:]) else floor
-    except (ValueError, OverflowError):  # a day or hour out of range, or past year 9999
+    except ValueError, OverflowError:  # a day or hour out of range, or past year 9999
         return None
     return floor, ceil
 
 
-def _capture_texts(summary: "C2paManifestSummary") -> list[str]:
+def _capture_texts(summary: C2paManifestSummary) -> list[str]:
     texts = [a.when for a in summary.actions if a.action == "c2pa.created" and a.when is not None]
     capture = summary.signed_capture
     if capture is not None and capture.datetime_original is not None:
@@ -279,7 +279,7 @@ def _own_zone(text: str) -> str | None:
     return "+00:00" if match.group(1) == "Z" else match.group(1)
 
 
-def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, datetime]]:
+def signed_capture_spans(summary: C2paManifestSummary) -> list[tuple[datetime, datetime]]:
     """The signed capture times of a manifest that carry a valid zone, each as the microsecond
     interval `[floor, ceil]` holding it exactly (ADR-0013 section 4; see `_span`).
 
@@ -295,7 +295,7 @@ def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime,
     return [span for span in map(_span, _capture_texts(summary)) if span is not None]
 
 
-def signs_capture_time(summary: "C2paManifestSummary") -> bool:
+def signs_capture_time(summary: C2paManifestSummary) -> bool:
     """Whether the manifest signs a capture time at all: a `c2pa.created` action with a `when`,
     or an EXIF assertion with a `DateTimeOriginal`, in any form (without a zone, or with zones
     that disagree, B-061, included).
@@ -310,7 +310,7 @@ def signs_capture_time(summary: "C2paManifestSummary") -> bool:
     return capture is not None and capture.datetime_original is not None
 
 
-def all_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, datetime]] | None:
+def all_capture_spans(summary: C2paManifestSummary) -> list[tuple[datetime, datetime]] | None:
     """`signed_capture_spans` when every capture time the manifest signs is usable (a valid
     RFC 3339 zone, parsed; a `DateTimeOriginal` that agrees with `OffsetTimeOriginal`), else None:
     a signed time left out could lie anywhere, so a rule that needs *every* signed time
@@ -323,7 +323,7 @@ def all_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, da
     return spans if len(spans) == signed else None
 
 
-def signature_span(summary: "C2paManifestSummary") -> tuple[datetime, datetime] | None:
+def signature_span(summary: C2paManifestSummary) -> tuple[datetime, datetime] | None:
     """The manifest's signature time (`signature_time`, the time the signer put on the claim
     signature) as the microsecond interval `[floor, ceil]` that holds it exactly (`_span`), or
     None when there is none or it has no valid RFC 3339 zone. It is an upper bound of a
@@ -333,7 +333,7 @@ def signature_span(summary: "C2paManifestSummary") -> tuple[datetime, datetime] 
     return None if summary.signature_time is None else _span(summary.signature_time)
 
 
-def signed_capture_times(summary: "C2paManifestSummary") -> list[datetime]:
+def signed_capture_times(summary: C2paManifestSummary) -> list[datetime]:
     """The signed capture times of `signed_capture_spans`, each truncated to the microsecond
     (its floor); compare with a claim through the spans, which are exact."""
     return [floor for floor, _ in signed_capture_spans(summary)]
@@ -692,7 +692,7 @@ class IntakeFile(BaseModel):
     notes: list[IntakeNote]
 
     @model_validator(mode="after")
-    def _consistent(self) -> "IntakeFile":
+    def _consistent(self) -> IntakeFile:
         # A record the predicates read (ADR-0013 section 5) must not mix the parts of
         # different media types.
         if (self.jpeg is not None) != (self.media_type == "image/jpeg"):
@@ -721,7 +721,7 @@ class IntakeResult(BaseModel):
     tools: ToolVersions
 
     @model_validator(mode="after")
-    def _one_trust_list(self) -> "IntakeResult":
+    def _one_trust_list(self) -> IntakeResult:
         if any(f.c2pa.trust_list_sha256 != self.tools.trust_list_sha256 for f in self.files):
             raise ValueError("every file must be read against tools.trust_list_sha256")
         return self

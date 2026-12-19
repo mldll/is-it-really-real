@@ -3,6 +3,8 @@
 - Status: accepted
 - Amended: maintainer, 2026-11-13 ([0024](0024-ci-modes-and-local-gate.md) decision 8: the
   Windows suite runs once per milestone in the release checks, started by the maintainer)
+- Amended: maintainer, 2026-12-18 ([0037](0037-one-python-version.md): the Windows suite runs on
+  Python 3.14 alone, with `pytest -n auto`)
 - Date: 2026-10-23
 
 ## Context

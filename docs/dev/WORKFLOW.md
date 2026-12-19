@@ -202,14 +202,14 @@ step.
 | pull request | nothing | `--fast` |
 | push to `main` (each merge) | `--static` | `--fast` |
 | Run workflow `ci` (input `tier`) | any tier | any tier |
-| Run workflow `windows` | Windows suite, Python 3.11 and 3.14 | same |
+| Run workflow `windows` | Windows suite, Python 3.14, `pytest -n auto` | same |
 
 The session-start hook reports a failed check on the newest commit of `main`; the session fixes
 it first, in a `fix/` PR.
 
 **Only the maintainer starts workflows.** Sessions never start, re-run, enable or disable a
 workflow and never change Actions variables: on a private repository every run spends the
-owner's included minutes, and a `windows` run costs about 200 of them. A `PreToolUse` hook
+owner's included minutes, and Windows minutes count double. A `PreToolUse` hook
 (`.claude/hooks/guard-workflow-runs.sh`) blocks such commands and GitHub MCP tools. When a
 change needs a run (a PR that changes a workflow file, for example), the PR body asks the
 maintainer for it under "Needs maintainer attention", naming the workflow, branch and tier.
@@ -219,8 +219,9 @@ on native Windows ([ADR 0006](../decisions/0006-windows-runtime-support.md)); ev
 this statically (`mypy --platform win32`, ruff `PLW1514`), and the Windows suite runs once per
 milestone. In the milestone's validation (its runbook is kept in the planning repository), on one
 commit of `main`, the maintainer runs the
-full suite on Linux and the offline suite on native Windows with Python 3.11 and 3.14, locally or
-by Run workflow, and records the commit and the results. The milestone close reads them and
+full suite on Linux and the offline suite on native Windows (`uv run --frozen pytest -q -n auto`),
+both on Python 3.14 alone ([ADR 0037](../decisions/0037-one-python-version.md)), locally or by
+Run workflow, and records the commit and the results. The milestone close reads them and
 re-runs nothing: it closes when they are green and no file outside `docs/` changed on `main`
 since that commit (`git diff --name-only <commit> origin/main`); otherwise it lists the commits
 and asks the maintainer whether to check again.

@@ -52,7 +52,7 @@ def _bing_target(encoded: str) -> str | None:
     data = encoded[2:]
     try:
         text = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError, ValueError):
+    except binascii.Error, UnicodeDecodeError, ValueError:
         return None
     return text if _is_web_url(text) else None
 
@@ -127,7 +127,7 @@ class Element:
     tag: str
     attrs: dict[str, str]
     text_parts: list[str] = field(default_factory=list)
-    children: list["Element"] = field(default_factory=list)
+    children: list[Element] = field(default_factory=list)
 
     @property
     def text(self) -> str:

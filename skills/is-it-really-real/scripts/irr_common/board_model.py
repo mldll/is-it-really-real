@@ -226,7 +226,7 @@ class TimeValue(BaseModel):
             raise ValueError("out of range after conversion to UTC") from err
 
     @model_validator(mode="after")
-    def _ordered(self) -> "TimeValue":
+    def _ordered(self) -> TimeValue:
         if self.start > self.end:
             raise ValueError("start must not be after end")
         return self
@@ -258,7 +258,7 @@ class PlaceValue(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _circle_or_name(self) -> "PlaceValue":
+    def _circle_or_name(self) -> PlaceValue:
         coords = (self.lat, self.lon, self.radius_m)
         given = [c is not None for c in coords]
         if any(given) and not all(given):
@@ -305,7 +305,7 @@ class Claim(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _value_matches_kind(self) -> "Claim":
+    def _value_matches_kind(self) -> Claim:
         expected = {"time": TimeValue, "place": PlaceValue}.get(self.kind)
         if self.value is not None and (expected is None or not isinstance(self.value, expected)):
             raise ValueError(f"kind {self.kind} does not take a {type(self.value).__name__}")
@@ -417,7 +417,7 @@ class Evidence(BaseModel):
         return sorted(set(tags))
 
     @model_validator(mode="after")
-    def _add_time_rules(self) -> "Evidence":
+    def _add_time_rules(self) -> Evidence:
         # The rules of section 3 that need no file: a hand-edited board.json cannot skip them.
         cap = KIND_CAPS[self.kind]
         if self.strength > cap:
@@ -613,7 +613,7 @@ class Board(BaseModel):
         return checked_settings(recorded)
 
     @model_validator(mode="after")
-    def _unique_ids(self) -> "Board":
+    def _unique_ids(self) -> Board:
         for label, ids in (
             ("claim", [c.id for c in self.claims]),
             ("evidence", [e.id for e in self.evidence]),
@@ -663,7 +663,7 @@ def strength_clamp(
     return None
 
 
-def clamp_text(reason: ClampReason, item: "Evidence", claim_kind: str | None) -> str:
+def clamp_text(reason: ClampReason, item: Evidence, claim_kind: str | None) -> str:
     """Why `item` was clamped, for notes and `STRENGTH_CLAMPED` (ADR-0030 sections 7 and 12),
     in the item's direction."""
     kind = claim_kind or "a"

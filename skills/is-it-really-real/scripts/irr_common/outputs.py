@@ -88,7 +88,7 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def ledger_file(run: "RunDir") -> Path:
+def ledger_file(run: RunDir) -> Path:
     """Return the ledger path, refusing (exit 4) a ledger reached through a link.
 
     `RunDir.write_output` calls it before writing, so a refused ledger leaves no output behind.
@@ -119,7 +119,7 @@ def ledger_file(run: "RunDir") -> Path:
     return path
 
 
-def append_record(run: "RunDir", record: OutputRecord) -> None:
+def append_record(run: RunDir, record: OutputRecord) -> None:
     """Append `record` to the ledger as one canonical JSON line, creating `.irr/` if needed.
 
     The line is written with a single `write` call in append mode. Raises BadInputError (exit 2)
@@ -139,7 +139,7 @@ def append_record(run: "RunDir", record: OutputRecord) -> None:
         ) from err
 
 
-def read_ledger(run: "RunDir") -> list[OutputRecord]:
+def read_ledger(run: RunDir) -> list[OutputRecord]:
     """Return every ledger record in file order; a missing ledger is an empty list.
 
     Raises BadInputError (exit 2) naming a line that is not a valid record (a last line without
@@ -175,7 +175,7 @@ def read_ledger(run: "RunDir") -> list[OutputRecord]:
     return records
 
 
-def latest_records(run: "RunDir") -> dict[str, OutputRecord]:
+def latest_records(run: RunDir) -> dict[str, OutputRecord]:
     """Return the last ledger record for each recorded path (the one that counts)."""
     return {record.path: record for record in read_ledger(run)}
 
@@ -191,7 +191,7 @@ def _recorded(
     return record
 
 
-def recorded_output(run: "RunDir", path: str, sha256: str, schema: str) -> OutputRecord | None:
+def recorded_output(run: RunDir, path: str, sha256: str, schema: str) -> OutputRecord | None:
     """Return the latest record for `path` if it names these bytes and this schema, else None.
 
     `sha256` and `schema` are those of the file as it is now; the caller hashes and parses it.
@@ -206,7 +206,7 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or bool(isjunction is not None and isjunction(path))
 
 
-def _read_envelope_bytes(run: "RunDir", path: str) -> bytes | None:
+def _read_envelope_bytes(run: RunDir, path: str) -> bytes | None:
     """The bytes at `path` in the run, or None if they cannot be a traced envelope.
 
     Like a cited file on the board, the file must be reached without any symlink or junction
@@ -226,11 +226,11 @@ def _read_envelope_bytes(run: "RunDir", path: str) -> bytes | None:
         if info.st_nlink != 1 or info.st_size > MAX_TEXT_BYTES:
             return None
         return resolved.read_bytes()
-    except (OSError, BadInputError, RefusedError):
+    except OSError, BadInputError, RefusedError:
         return None
 
 
-def recorded_bytes(run: "RunDir", record: OutputRecord) -> bytes | None:
+def recorded_bytes(run: RunDir, record: OutputRecord) -> bytes | None:
     """The current bytes of the output `record` names, or None when they cannot be read as
     recorded: missing, reached through a symlink or junction, with another hard link, over
     `MAX_TEXT_BYTES`, or other bytes than the record's sha256. None says what the output held is
@@ -242,7 +242,7 @@ def recorded_bytes(run: "RunDir", record: OutputRecord) -> bytes | None:
 
 
 def traces_to_subject(
-    run: "RunDir",
+    run: RunDir,
     path: str,
     sha256: str,
     subject: Sequence[InputRef],
@@ -311,7 +311,7 @@ class FetchedFileRef(BaseModel):
     redirects: tuple[str, ...] = ()  # every redirect hop of those items (M5-06), sorted
 
 
-def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResult"]]:
+def recorded_fetch_results(run: RunDir) -> list[tuple[OutputRecord, FetchResult]]:
     """Every recorded `irr.fetch/1` output of this run (latest ledger line per path, current
     bytes, this run's ID, a result that validates), with its parsed result, in path order.
     Outputs that do not meet this are skipped: they list nothing."""
@@ -327,7 +327,7 @@ def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResu
         try:
             doc = parse_any_envelope(data, record.path)
             result = FetchResult.model_validate(doc["result"])
-        except (BadInputError, ValidationError):
+        except BadInputError, ValidationError:
             continue
         if doc["schema"] != FETCH_SCHEMA or doc["run_id"] != run.run_id:
             continue
@@ -335,7 +335,7 @@ def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResu
     return found
 
 
-def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None:
+def fetched_file(run: RunDir, path: str, sha256: str) -> FetchedFileRef | None:
     """The fetch item listing the file at run-relative `path` with bytes `sha256`, or None when
     no recorded `irr.fetch/1` output of this run lists it (ADR-0015 section 1).
 
@@ -379,7 +379,7 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
 MATCH_SCHEMA = "irr.match/1"
 
 
-def _required_fetch_output(run: "RunDir", record: OutputRecord) -> bool:
+def _required_fetch_output(run: RunDir, record: OutputRecord) -> bool:
     """Whether a recorded `irr.fetch/1` output must be covered by a timeline (B-099): it holds
     a fetched image item with a body, or it cannot be read as this run's valid fetch output
     (missing, reached through a link out of the run, changed since recorded, malformed): what
@@ -390,14 +390,14 @@ def _required_fetch_output(run: "RunDir", record: OutputRecord) -> bool:
     try:
         path = run.resolve_inside(record.path)
         data = path.read_bytes() if path.is_file() else None
-    except (OSError, BadInputError, RefusedError):
+    except OSError, BadInputError, RefusedError:
         data = None
     if data is None or sha256_bytes(data) != record.sha256:
         return True
     try:
         doc = parse_any_envelope(data, record.path)
         result = FetchResult.model_validate(doc["result"])
-    except (BadInputError, ValidationError):
+    except BadInputError, ValidationError:
         return True
     if doc["run_id"] != run.run_id:
         return False
@@ -407,7 +407,7 @@ def _required_fetch_output(run: "RunDir", record: OutputRecord) -> bool:
     )
 
 
-def uncovered_fetch_outputs(run: "RunDir", inputs: Sequence[InputRef]) -> list[str]:
+def uncovered_fetch_outputs(run: RunDir, inputs: Sequence[InputRef]) -> list[str]:
     """The recorded `irr.fetch/1` outputs that a timeline with these `inputs` does not cover
     (ADR-0023 section 3.1, B-099), sorted by path; empty when it covers the run.
 
@@ -438,7 +438,7 @@ def uncovered_fetch_outputs(run: "RunDir", inputs: Sequence[InputRef]) -> list[s
         try:
             doc = parse_any_envelope(data, ref.path)
             match_inputs = [InputRef.model_validate(item) for item in doc["inputs"]]
-        except (BadInputError, ValidationError):
+        except BadInputError, ValidationError:
             continue
         if doc["schema"] != MATCH_SCHEMA or doc["run_id"] != run.run_id:
             continue

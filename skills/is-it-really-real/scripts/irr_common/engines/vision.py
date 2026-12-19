@@ -88,7 +88,7 @@ def answer_has_no_error(content: bytes) -> bool:
     answer (a quota, a timeout, a refused key) is not cached, so a later run asks again."""
     try:
         data = json.loads(content)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     responses = data.get("responses") if isinstance(data, dict) else None
     if not isinstance(responses, list):

@@ -12,7 +12,7 @@ A script does one thing (`match.py` ranks candidates; it does not fetch them). O
 
 ```python
 # /// script
-# requires-python = ">=3.11"
+# requires-python = "==3.14.*"
 # dependencies = ["pydantic>=2.7", "pillow>=10.3"]
 # ///
 ```

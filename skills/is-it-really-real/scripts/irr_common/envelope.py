@@ -31,8 +31,8 @@ SCHEMA_RE = r"^irr\.[a-z0-9_-]+/\d+$"
 # ASCII digits only: `\d` would also match other scripts' digits (in `re` and in pydantic).
 RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
 # M5-08 (N-7): JSON nested deeper than this is refused before parsing, on every interpreter.
-# CPython's own limit varies (about 995 levels on 3.11, about 3,000 on 3.12 and 3.13 on Windows,
-# M5-07), so without it one file was an envelope on one interpreter and not on another; the
+# CPython's own limit varies with the version and the platform (from about 1,000 to about 3,000
+# levels, M5-07), so without it one file was an envelope on one interpreter and not on another; the
 # board also walks a record with two frames per level. The deepest real JSON the repository
 # held in M5-08 was 10 levels (an exiftool structure); pydantic refuses `params` at 300.
 MAX_JSON_DEPTH = 128

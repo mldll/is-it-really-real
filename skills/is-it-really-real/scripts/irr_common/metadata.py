@@ -418,7 +418,7 @@ def _number(value: object) -> float | int | None:
         return value
     try:
         number = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError, ZeroDivisionError):
+    except TypeError, ValueError, ZeroDivisionError:
         return None
     return number if math.isfinite(number) else None
 
@@ -469,7 +469,7 @@ def _parse_xmp(packet: bytes, tags: dict[str, RawValue]) -> tuple[int, MetadataN
         return 0, NOTE_XMP_DTD
     try:
         root = ET.fromstring(text.strip("\ufeff\x00 \t\r\n"))  # noqa: S314 - checked above
-    except (ET.ParseError, ValueError, LookupError):
+    except ET.ParseError, ValueError, LookupError:
         return 0, NOTE_XMP_MALFORMED
     dropped = 0
     for rdf in root.iter(f"{_RDF}RDF"):

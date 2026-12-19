@@ -13,6 +13,7 @@ import ast
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -342,3 +343,80 @@ def test_workflows_pin_images_and_node24_actions_and_require_tools(
     assert "0010-ci-system-tools-restored.md" in text
     for tool in ("exiftool -ver", "ffmpeg -version", "ffprobe -version"):
         assert tool in text, f"{workflow} must print the version: {tool}"
+
+
+# --- One Python version (ADR-0037, task M9-03) -------------------------------------------------
+
+
+def test_the_suite_runs_on_the_pinned_python() -> None:
+    """M9-03 AC2: `uv run` selects 3.14 from the pin, whatever newer Python the machine has, so
+    the suite itself runs on 3.14 (verify.sh and ci.yml pass no version flag)."""
+    assert sys.version_info[:2] == (3, 14)
+    for script in (REPO_ROOT / "scripts" / "dev" / "verify.sh", WORKFLOWS / "ci.yml"):
+        text = script.read_text(encoding="utf-8")
+        assert "--python" not in text, script.name
+        assert "python-version" not in text, script.name
+
+
+def test_windows_workflow_is_one_job_on_3_14_with_xdist() -> None:
+    """M9-03 AC4: one Windows job on 3.14, no matrix, with the test command of ADR-0037."""
+    text = (WORKFLOWS / "windows.yml").read_text(encoding="utf-8")
+    assert "matrix" not in text
+    assert re.findall(r"^\s*python-version:\s*(\S+)\s*$", text, re.MULTILINE) == ['"3.14"']
+    commands = re.findall(r"^\s*run:\s*(uv run .*pytest.*)$", text, re.MULTILINE)
+    assert commands == ["uv run --frozen pytest -q -n auto"]
+    assert re.findall(r"^  (\S+):\s*$", text.split("\njobs:\n", 1)[1], re.MULTILINE) == [
+        "test-windows"
+    ]
+
+
+@pytest.mark.parametrize(
+    "adr", ["0006-windows-runtime-support.md", "0024-ci-modes-and-local-gate.md"]
+)
+def test_amended_adrs_name_adr_0037(adr: str) -> None:
+    """M9-03 AC6: the ADRs whose Windows and release checks ADR-0037 changes say so."""
+    head = (REPO_ROOT / "docs" / "decisions" / adr).read_text(encoding="utf-8").split("\n## ")[0]
+    amended = [line for line in head.splitlines() if line.startswith("- Amended:")]
+    assert any("0037-one-python-version.md" in line for line in amended), adr
+    index = (REPO_ROOT / "docs" / "decisions" / "README.md").read_text(encoding="utf-8")
+    assert "(0037-one-python-version.md)" in index
+    status = (REPO_ROOT / "docs" / "decisions" / "0037-one-python-version.md").read_text(
+        encoding="utf-8"
+    )
+    assert "- Status: accepted" in status
+
+
+def _current_text_files() -> list[Path]:
+    """Tracked text files that state how the skill works now: docs (not ADRs, whose history
+    stays as decided, and not task specs), CLAUDE.md, .claude/ and the skill folder."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "docs", "CLAUDE.md", ".claude", "skills"],  # noqa: S607
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    skip = ("docs/decisions/", "docs/dev/tasks/")
+    return [
+        REPO_ROOT / name
+        for name in tracked
+        if not name.startswith(skip) and Path(name).suffix in {".md", ".py", ".sh", ".json"}
+    ]
+
+
+def test_no_current_document_names_python_3_11() -> None:
+    """M9-03 AC5: only past results (VALIDATION.md's "Results by milestone") and the ADRs'
+    history name 3.11; everything else says 3.14 (ADR-0037)."""
+    found: list[str] = []
+    for path in _current_text_files():
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.name == "VALIDATION.md":
+            text = text.split("\n## Results by milestone\n", 1)[0]
+        found += [
+            f"{path.relative_to(REPO_ROOT).as_posix()}:{number}"
+            for number, line in enumerate(text.splitlines(), 1)
+            if re.search(r"(?<![\d.])3\.11(?![\d])", line)
+        ]
+    assert found == []
