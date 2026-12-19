@@ -6,6 +6,7 @@ which refuses anything that would end up outside the run, including via symlinks
 """
 
 import contextlib
+import hashlib
 import os
 import re
 import shutil
@@ -127,10 +128,17 @@ class RunDir:
         """
         if not subject.is_file():
             raise BadInputError(f"subject is not a readable file: {subject}")
+        return cls.create_named(root, sha256_file(subject) if run_id is None else "", run_id)
+
+    @classmethod
+    def create_named(cls, root: Path, sha256: str, run_id: str | None = None) -> RunDir:
+        """Create a new run directory `<root>/<run-id>` named after `sha256`: the run ID is
+        `YYYYMMDDTHHMMSSZ-<first 8 hex of sha256>` from `utc_now()` unless given (a claims run
+        is named after its input text or URL, ADR-0036). Raises BadInputError as `create`."""
         if run_id is None:
             # Called through the module so tests patch one clock for envelopes and run IDs.
             stamp = envelope.utc_now().strftime("%Y%m%dT%H%M%SZ")
-            run_id = f"{stamp}-{sha256_file(subject)[:8]}"
+            run_id = f"{stamp}-{sha256[:8]}"
         if not re.fullmatch(RUN_ID_RE, run_id):
             raise BadInputError(f"invalid run ID {run_id!r}", hint="expected YYYYMMDDTHHMMSSZ-hex8")
         root.mkdir(parents=True, exist_ok=True)
@@ -448,6 +456,42 @@ class RunDir:
     def relative(self, p: Path) -> str:
         """Return `p` as a POSIX-style path relative to the run directory (guarded)."""
         return self.resolve_inside(p).relative_to(self.path).as_posix()
+
+    def write_input(self, name: str, data: bytes) -> InputRef:
+        """Write `data` as `input/<name>`, read-only, and return its reference (the claims-mode
+        input text, ADR-0036). Writing the same bytes again returns the existing file; other
+        bytes under that name are refused (BadInputError, exit 2): an input is never replaced.
+        A failed write leaves no partial file. PathOutsideRunError if `input/` or the target is
+        a symlink."""
+        if not _SEGMENT_RE.fullmatch(name):
+            raise BadInputError(f"invalid input file name {name!r}")
+        input_dir = self.subdir("input")
+        if input_dir != self.path / "input":
+            raise PathOutsideRunError(
+                "input/ is a symlink", hint="input/ must be a plain directory in the run"
+            )
+        target = input_dir / name
+        if target.is_symlink():
+            raise PathOutsideRunError(
+                f"refusing to write onto a symlink in input/: {target}",
+                hint="remove the symlink; input/ holds plain copies only",
+            )
+        digest = hashlib.sha256(data).hexdigest()
+        if target.exists():
+            if target.is_file() and sha256_file(target) == digest:
+                return InputRef(path=self.relative(target), sha256=digest)
+            raise BadInputError(
+                f"input/{name} already holds another text", hint="a run checks one input"
+            )
+        try:
+            with target.open("xb") as fout:
+                fout.write(data)
+        except BaseException:
+            with contextlib.suppress(FileNotFoundError):
+                target.unlink()
+            raise
+        target.chmod(_READ_ONLY)
+        return InputRef(path=self.relative(target), sha256=sha256_file(target))
 
     def copy_input(self, src: Path) -> InputRef:
         """Copy `src` into `input/` as a read-only file and return its reference.

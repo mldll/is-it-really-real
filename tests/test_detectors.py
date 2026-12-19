@@ -197,7 +197,7 @@ def test_out_names_the_aigen_record_only(tmp_path: Path, run: RunDir, capsys: An
 
 
 def test_out_may_not_name_the_detectors_record(run: RunDir, capsys: Any) -> None:
-    sha8 = load_board(run).subject.files[0].sha256[:SHA8]
+    sha8 = load_board(run).subject_files[0].sha256[:SHA8]
     code, _, _ = run_aigen(run, capsys, "--out", f"aigen/detectors-{sha8}.json")
     assert code == 4
 

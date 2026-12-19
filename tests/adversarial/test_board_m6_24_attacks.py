@@ -88,7 +88,7 @@ def clean_run(tmp_path: Path, media: MediaFixtures) -> tuple[RunDir, InputRef]:
     """A run of `media.camera` with the day claim C1 whose one intake reading
     (`intake/intake.json`) is a clean `Trusted` capture signed the day after the claim."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     clean = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(clean), schema=INTAKE_SCHEMA)
     return run, subject
@@ -487,6 +487,7 @@ def test_a_hand_edited_subject_does_not_let_a_non_subject_record_carry_the_captu
     write_test_output(run, SECOND, result(plain, signed_other), inputs=[subject, other],
                       schema=INTAKE_SCHEMA)  # fmt: skip
     board = load_board(run)
+    assert board.subject is not None
     files = Subject(files=[subject, other], claimed_context=board.subject.claimed_context)
     save_board(run, board.model_copy(update={"subject": files}), expected_revision=board.revision)
     fields = {**ADD_INTAKE, "file": SECOND, "pointer": "/result/files/1"}
@@ -511,7 +512,7 @@ def _tagged(run: RunDir, tag: str, name: str) -> str:
 def _note(run: RunDir) -> tuple[str, str, str]:
     found = run_verdict(run)
     notes = [n for n in found.notes if n.startswith("conflict: ")]
-    return found.verdict, found.integrity, notes[0] if notes else ""
+    return found.media_verdict(), found.media_integrity(), notes[0] if notes else ""
 
 
 def _spared(run: RunDir) -> str:

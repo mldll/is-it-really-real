@@ -193,7 +193,7 @@ def build(
 def write_subject_refs(run: RunDir) -> list[InputRef]:
     from irr_common.board_store import load_board
 
-    return list(load_board(run).subject.files)
+    return list(load_board(run).subject_files)
 
 
 def offline_client(run: RunDir, fixtures: Path = wf.RECORDINGS) -> HttpClient:

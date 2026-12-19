@@ -52,7 +52,7 @@ def signed_run(
     value = place or PlaceValue(lat=25.033, lon=121.5654, radius_m=500.0)
     board, _ = add_claim(board, "place", "At the Harbour Memorial.", value)
     save_board(run, board, expected_revision=board.revision)
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store(state, active), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
     return run
@@ -339,7 +339,7 @@ def test_a_hand_edit_that_undoes_the_new_clamp_is_a_violation(
 def test_a_reading_without_exiftool_signs_no_value(tmp_path: Path, media: MediaFixtures) -> None:
     """R-11b (a): the Pillow fallback can miss an AI declaration that would conflict."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     rec = record(store("Trusted", captured()), path=subject.path, sha256=subject.sha256)
     rec["metadata"]["extractor"] = "pillow"
     rec["metadata"]["exiftool_version"] = None

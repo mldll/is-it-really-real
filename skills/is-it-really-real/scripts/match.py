@@ -179,11 +179,12 @@ def _load_align() -> Any:
 
 def choose_subject(run: RunDir, file: str | None) -> InputRef:
     """The subject file named by `--file`, or the board's only subject file (exit 2 if several)."""
+    from irr_common.board_model import media_subject
     from irr_common.board_store import load_board, subject_file
 
     if file is not None:
         return subject_file(run, file)
-    files = load_board(run).subject.files
+    files = media_subject(load_board(run), "match.py").files
     if len(files) != 1:
         raise BadInputError(
             f"the board has {len(files)} subject files; name one with --file",

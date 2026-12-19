@@ -58,6 +58,7 @@ from irr_common.board_gates import (
 from irr_common.board_model import (
     GATE_FLOOR,
     KIND_CAPS,
+    MEDIA_CLAIM_KINDS,
     Board,
     Claim,
     ClaimKind,
@@ -98,7 +99,9 @@ QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
 HYPOTHESES = ("H:authentic", "H:manipulated", "H:ai_generated")
 KINDS: tuple[EvidenceKind, ...] = get_args(EvidenceKind)
-CLAIM_KINDS: tuple[ClaimKind, ...] = get_args(ClaimKind)
+# The kinds of a media board (these invariants are about media boards; M9-04 adds quote and
+# number for claims mode, tests/test_board_claims.py).
+CLAIM_KINDS: tuple[ClaimKind, ...] = tuple(k for k in get_args(ClaimKind) if k in MEDIA_CLAIM_KINDS)
 WEAK_KINDS: tuple[EvidenceKind, ...] = ("observed", "inferred", "detector")
 GATE_KINDS = frozenset({"computed", "read"})
 CONTEXT_KINDS = frozenset({"time", "place", "event"})

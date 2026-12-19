@@ -386,7 +386,7 @@ def test_the_inputs_list_the_board_every_subject_file_and_the_crop(
 ) -> None:
     assert sun_cli(run, capsys)[0] == 0
     doc = load(run)
-    subject = load_board(run).subject.files
+    subject = load_board(run).subject_files
     paths = [ref.path for ref in doc.inputs]
     assert paths == ["board.json", *[ref.path for ref in subject], CROP]
     assert all(ref in doc.inputs for ref in subject)

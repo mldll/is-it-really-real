@@ -282,7 +282,7 @@ def test_a_forged_ledger_line_turns_a_hand_written_search_into_one_that_ran(
     ran, the report must show ADR-0019's skip notice. A record written by hand (no script) and
     a ledger line appended by hand remove the notice: the report says a search ran."""
     run = board_for("UNVERIFIED/missing", tmp_path / "run", capsys, mode="strict")
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     record = {
         "schema": "irr.revsearch/1", "tool": "revsearch", "tool_version": "0.0.0",
         "created_at": "2026-03-04T05:06:07Z", "run_id": run.run_id,

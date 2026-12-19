@@ -385,7 +385,7 @@ def test_a_predicate_error_on_a_watermark_item_holds_the_verdict(run: RunDir) ->
 
 
 def test_files_about_the_subject_carry_the_subject_origin(run: RunDir) -> None:
-    subject = load_board(run).subject.files[0].path
+    subject = load_board(run).subject_files[0].path
     maps = side_file(run, "forensics/maps/ela.png")
     plugin = side_file(run, "aigen/plugin-input/subject.png")
     for rel, target in ((subject, M), (maps, M), (plugin, "H:ai_generated")):  # M5-05: not C1
@@ -412,7 +412,7 @@ def test_a_map_counts_in_its_records_group_and_a_subject_file_in_intakes(run: Ru
     assert [(g.origin, g.family_or_kind, g.evidence_ids) for g in groups] == [
         ("subject", "schema:irr.forensics/1", ["E1", "E2"])
     ]
-    subject = load_board(run).subject.files[0].path
+    subject = load_board(run).subject_files[0].path
     add(run, file=subject, family="ela", target="H:manipulated", origin=None)
     labels = sorted(
         (g.origin, g.family_or_kind) for g in score_targets(load_board(run))["H:manipulated"].groups
@@ -503,7 +503,7 @@ def test_an_older_board_with_a_refused_combination_gets_its_code(
 def test_an_older_board_with_a_typed_origin_on_a_subject_file_is_origin_mismatch(
     run: RunDir,
 ) -> None:
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     stored_item(run, file=subject.path, file_sha256=subject.sha256, origin="domain:example.com")
     assert "ORIGIN_MISMATCH" in codes(run)
 

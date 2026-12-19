@@ -88,7 +88,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
                 "tool_version": "0.0.0",
                 "created_at": "2026-03-04T05:06:07Z",
                 "run_id": run.run_id,
-                "inputs": [ref.model_dump() for ref in load_board(run).subject.files],
+                "inputs": [ref.model_dump() for ref in load_board(run).subject_files],
                 "params": {"note": QUOTE},
                 "result": {
                     "candidates": [

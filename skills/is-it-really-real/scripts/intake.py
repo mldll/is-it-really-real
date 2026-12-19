@@ -36,7 +36,7 @@ from typing import get_args
 import irr_common
 import keyframes
 from irr_common import c2pa_read, c2pa_trust, envelope, metadata
-from irr_common.board_model import BOARD_FILE
+from irr_common.board_model import BOARD_FILE, media_subject
 from irr_common.board_store import load_board, subject_file
 from irr_common.cli import (
     BadInputError,
@@ -111,7 +111,11 @@ def select_files(run: RunDir, paths: Iterable[str] | None) -> list[InputRef]:
     """
     board = load_board(run)
     wanted = None if paths is None else {subject_file(run, path).path for path in paths}
-    refs = [ref for ref in board.subject.files if wanted is None or ref.path in wanted]
+    refs = [
+        ref
+        for ref in media_subject(board, "intake.py").files
+        if wanted is None or ref.path in wanted
+    ]
     return [subject_file(run, ref.path) for ref in refs]
 
 

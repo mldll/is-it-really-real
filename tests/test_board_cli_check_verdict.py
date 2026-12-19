@@ -727,7 +727,7 @@ def test_untraced_envelope_note_is_not_a_predicate_error(
         "tool_version": "0.0.0",
         "created_at": "2026-03-04T05:06:07Z",
         "run_id": run.run_id,
-        "inputs": [ref.model_dump() for ref in load_board(run).subject.files],
+        "inputs": [ref.model_dump() for ref in load_board(run).subject_files],
         "params": {},
         "result": {"tags": ["META_AI"], "note": QUOTE},
     }

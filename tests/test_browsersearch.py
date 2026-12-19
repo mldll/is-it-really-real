@@ -837,7 +837,7 @@ def test_the_envelope_feeds_fetch_and_traces_to_the_subject(
     rel = harness.run.relative(path)
     requests, ref = fetch.candidate_requests(harness.run, rel, 10)
     assert {r.url for r in requests} >= {"https://news-a.org/flood", "https://img.news-a.org/f.jpg"}
-    subject = load_board(harness.run).subject.files
+    subject = load_board(harness.run).subject_files
     assert traces_to_subject(harness.run, ref.path, ref.sha256, subject)
     doc = output(harness, engine)
     assert doc["result"]["mode"] == "browser"

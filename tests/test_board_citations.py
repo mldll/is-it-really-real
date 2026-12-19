@@ -148,7 +148,7 @@ def test_an_observed_item_citing_anything_but_a_picture_is_refused(
 
 
 def test_an_observed_item_citing_any_picture_in_the_run_is_accepted(run: RunDir) -> None:
-    subject = load_board(run).subject.files[0].path
+    subject = load_board(run).subject_files[0].path
     pictures = [
         subject,
         put(run, "intake/keyframes/1a2b3c4d/kf-0001.png", PNG + b" frame"),

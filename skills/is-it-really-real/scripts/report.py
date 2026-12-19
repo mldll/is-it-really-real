@@ -103,7 +103,7 @@ from irr_common.envelope import Envelope, parse_json_bytes
 from irr_common.hashing import sha256_bytes
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.report_build import AGENT_TEXT_CHARS, Built, agent, build_report, clean
-from irr_common.report_inputs import current_verdict
+from irr_common.report_inputs import current_verdict, refuse_claims_mode
 from irr_common.report_model import REPORT_FILE, SCHEMA, AgentText, AgentVerdict, ReportResult
 from irr_common.report_render import clean_draft, quotes_of, render, render_answer
 from irr_common.report_text import (
@@ -481,6 +481,7 @@ def run_report(
     record_path, md_path = out_paths(run, out)
     answer_path = answer_path_of(md_path)
     board = load_board(run)
+    refuse_claims_mode(board)
     recorded = board.settings["report"].value
     modes: dict[str, ReportMode] = {m: m for m in MODES}
     if recorded not in modes:  # pragma: no cover - the board model allows only these
@@ -519,6 +520,7 @@ def run_report(
     check_board_records(run, current.board)
     terms = load_verdict_terms()
     report = current.verdict.result
+    rules = report.media_verdict()  # a media run: claims mode was refused above
     stored: AgentText | None = None
     draft: str | None = None
     agent_verdict: AgentVerdict | None = None
@@ -535,7 +537,7 @@ def run_report(
                 confidence=opened.confidence,
                 sentence=opened.sentence,
                 cited=cited,
-                differs=opened.new_label or opened.nearest != report.verdict,
+                differs=opened.new_label or opened.nearest != rules,
             )
         # A withdrawn item's quote is not checked (ADR-0031 section 1): never page text here.
         quotes = {
@@ -548,7 +550,7 @@ def run_report(
                 raw,
                 lambda text: clean_draft(text, lambda _: ""),
                 terms,
-                report.verdict,
+                rules,
                 dict(report.claims),
                 "--text",
             )
@@ -567,9 +569,7 @@ def run_report(
                     else []
                 ),
             ):
-                check_open_wording(
-                    words, prepare, terms, opened, report.verdict, dict(report.claims), flag
-                )
+                check_open_wording(words, prepare, terms, opened, rules, dict(report.claims), flag)
         try:
             draft = clean_draft(raw, quotes_of(quotes))
         except KeyError as err:
@@ -587,7 +587,7 @@ def run_report(
             raw,
             lambda text: agent(text, NOTE_CHARS).text,
             terms,
-            report.verdict,
+            rules,
             dict(report.claims),
             "--note",
         )

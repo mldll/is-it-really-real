@@ -126,7 +126,7 @@ def record(directory: Path, work: Path) -> None:
                     "--context", case["claimed_context"]])  # fmt: skip
     run = RunDir.open(target)
     ok(intake.main, ["--run", str(run.path)])
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     _, rev = revsearch.import_results(run, subject, engine="manual",
                                       results=RECORDED / "results.txt", out=None)  # fmt: skip
     requests, rev_ref = fetch.candidate_requests(run, run.relative(rev), fetch.DEFAULT_TOP)

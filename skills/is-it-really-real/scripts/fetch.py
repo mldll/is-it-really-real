@@ -66,7 +66,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import irr_common
 from irr_common import envelope, metadata
@@ -128,6 +128,7 @@ from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
+from irr_common.urlforms import ascii_url
 from irr_common.visible_text import PageFacts, claim_review_scan, parse_page
 from PIL import Image
 
@@ -533,28 +534,13 @@ def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], 
 
 # Characters a URL keeps as they are; everything else (non-ASCII, spaces, controls, invisible
 # characters) is percent-encoded, so a URL in the envelope shows every byte it carries.
-_URL_SAFE = ":/?#[]@!$&'()*+,;=%~-._"
-
-
 def safe_url(url: str | None) -> str | None:
-    """`url` percent-encoded down to visible ASCII, or None when longer than MAX_URL_CHARS.
-
-    Encoding instead of removing keeps the URL pointing at the same resource while hidden or
-    look-alike characters become visible (`%E2%80%AE`).
-    """
+    """`url` percent-encoded down to visible ASCII (`urlforms.ascii_url`), or None when it cannot
+    be encoded or is longer than MAX_URL_CHARS."""
     if url is None:
         return None
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-        ascii_host = host.encode("idna").decode("ascii") if host and not host.isascii() else host
-    except ValueError, UnicodeError:
-        return None
-    if ascii_host != host:  # an IDN host in its `xn--` form names the same host
-        netloc = ascii_host + (f":{parts.port}" if parts.port else "")
-        url = parts._replace(netloc=netloc).geturl()
-    encoded = quote(url, safe=_URL_SAFE)
-    return encoded if len(encoded) <= MAX_URL_CHARS else None
+    encoded = ascii_url(url)
+    return encoded if encoded is not None and len(encoded) <= MAX_URL_CHARS else None
 
 
 def safe_header(value: str | None) -> str | None:

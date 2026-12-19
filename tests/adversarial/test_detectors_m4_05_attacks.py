@@ -98,7 +98,7 @@ def manifest_copies(run: RunDir) -> list[str]:
 
 
 def subject_file(run: RunDir) -> str:
-    return load_board(run).subject.files[0].path
+    return load_board(run).subject_files[0].path
 
 
 def copy_to(run: RunDir, source: str, rel: str, *, prefix: bytes = b"") -> str:

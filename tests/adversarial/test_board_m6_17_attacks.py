@@ -108,7 +108,7 @@ def test_a_timeline_of_the_other_subject_file_supersedes_its_ai_statement(
     input of the replaced timeline, a's match record included.
     """
     run = make_run(tmp_path, ("a.jpg", "b.jpg"))
-    a, b = load_board(run).subject.files
+    a, b = load_board(run).subject_files
     f1, f2 = _fetch(run, "pages/fetch-1.json"), _fetch(run, "pages/fetch-2.json")
     ma = _match(run, "match/match-aaaa.json", [a, f1, f2])
     mb = _match(run, "other/match-aaaa.json", [b, f1, f2])
@@ -147,7 +147,7 @@ def test_a_narrower_timeline_supersedes_one_whose_file_was_damaged(
     is exactly why it must not be superseded; the guard now fails closed.
     """
     run = make_run(tmp_path)
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     f1, f2 = _fetch(run, "pages/fetch-1.json"), _fetch(run, "pages/fetch-2.json")
     broad = _match(run, "match/match-aaaa.json", [subject, f1, f2])
     path = "timeline/firstseen-aaaa.json"
@@ -346,7 +346,7 @@ def test_a_damaged_watermark_record_is_superseded_by_a_run_on_the_other_file(
     from tests.test_gates_intake import capture_store, record, result
 
     run, _ = subject_run(tmp_path, capsys, ("a.png", "b.png"))
-    a, b = _load(run).subject.files
+    a, b = _load(run).subject_files
     both = result(record(capture_store(), path=a.path, sha256=a.sha256),
                   record(path=b.path, sha256=b.sha256))  # fmt: skip
     write_test_output(run, "intake/intake.json", both, schema=INTAKE)

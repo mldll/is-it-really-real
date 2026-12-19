@@ -1191,7 +1191,7 @@ class Gate:
     other_target: str
 
     def status(self, report: VerdictReport) -> str:
-        return report.claims["C1"] if self.target == "C1" else report.integrity
+        return report.claims["C1"] if self.target == "C1" else report.media_integrity()
 
 
 GATES = {

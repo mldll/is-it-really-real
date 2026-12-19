@@ -10,7 +10,8 @@ an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` 
   one or more files (a screenshot and the full-size original, say); every subject file is
   measured by intake, and every rule covers all of them (ADR-0028 Q3 (b)).
 - **Claims** `C1..Cn`: atomic statements about the subject's context, created by the agent from
-  the claimed context. Kinds: `time`, `place`, `event`, `source`, `other`.
+  the claimed context. Kinds: `time`, `place`, `event`, `source`, `other` (claims mode:
+  section 11.2).
 - **Integrity hypotheses:** `H:authentic` (genuine capture), `H:manipulated` (content altered),
   `H:ai_generated` (synthetic).
 - **Target:** a claim ID or an integrity hypothesis.
@@ -18,6 +19,11 @@ an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` 
 - **Origin:** where an item's information comes from. Items sharing an origin are not independent.
 - **Gate tag:** a label computed by the board (never set by the agent) from the cited file,
   proving that a specific kind of evidence exists. Verdicts require gate tags.
+- **Mode:** a board checks a picture or video (`media`) or the claims of a text (`claims`,
+  section 11). The subject, the integrity hypotheses, the integrity status (8.1), the claim kind
+  `source` and the gates and verdicts of 8.2 and 8.3 are media-mode only; claims mode has an
+  input text instead of a subject, the claim kinds `quote` and `number`, a span on every claim,
+  a not-checked list, and its own gates and verdict (11.5, 11.6).
 
 ## 2. Claims
 
@@ -592,6 +598,8 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`) or any other picture the page shows (a page picture with basis `listed` or `engine`), the latter only when the page carries exactly one review or all its reviews fall in one rating class (ADR-0030 section 2) and R's own `url` names the page: it is the page's final URL, both compared after `tie_url` with the fragment dropped and repeated and trailing slashes in the path merged (ADR-0030 section 11), or the two name one article by its slug (ADR-0031 section 2): both hosts fall under the same table entry of `data/factcheckers.json`, the queries are equal as written, and the last non-empty path segment of both, after `tie_url` with the fragment dropped, is the same string as written and an article slug: percent-decoded (UTF-8; a segment that does not decode, or decodes to a slash, a backslash, whitespace, or a control, format, separator, surrogate, private-use or unassigned character, is none), at least 12 characters long, and, lower-cased, also with a `;` path parameter cut off and listed page extensions such as `.html` removed one after another, neither a generic segment of `data/factcheck-generic-slugs.json` (`index.html`, `amp`, ...) nor a listed numbered prefix followed by ASCII digits only or by nothing (`comment-page-2`); a URL whose authority is not a plain lower-case host name (a port, userinfo, a trailing dot) never names one by its slug, and the slug path applies only to a record whose `tools.factcheck_slugs_sha256` is the installed slug table's hash (a record without it, or with another one, keeps the exact comparison); two articles of one fact-checker with one slug under different paths count as one page (stated cost); a review of another article of the same fact-checker lends its rating to no picture but the ones it names or the page's lead pictures; R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). A picture that only the page's ClaimReview markup names (a review page that does not show it, B-198: `fetch.py` fetches it as a page picture with basis `listed`, `named_by: claim_review` and `claim_review_index` the naming review; ADR-0028 Q13, ADR-0026 section 6 as amended) meets every condition above, and R is that review only: a picture one review names never takes another review's rating on the same page. It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
 | `FACTCHECK_AI` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `ai_generated` and the excluding classes are `false_context`, `altered`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:ai_generated` only; a rating that would be `ai_generated` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the AI origin; ADR-0030 section 11) | M6 |
 | `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only; a rating that would be `altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the edit; ADR-0030 section 11) | M6 |
+| `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it (ADR-0036 section 5). Defined in M9-04; no predicate produces it before M9-07 | M9-07 |
+| `FACTCHECK_RATED` | `irr.fetch/1` (a page's ClaimReview) | claims mode only (section 11): a ClaimReview object of a fetched page of a listed fact-checker (`data/factcheckers.json`) whose rating classes as false or as true (`data/factcheck-ratings.json`), cited by a `read` item that quotes its `claimReviewed`; it counts against a claim for a false rating and for it for a true one (ADR-0036 section 5). Defined in M9-04; no predicate produces it before M9-07 | M9-07 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -1119,6 +1127,9 @@ the item was added (stored tags empty too) reaches 8.3 step 0.
 evidence or merges deleted from `board.json` by hand are not detected. That needs no defence,
 since every such board is reachable through the CLI by not adding the item or merge.
 
+In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TARGET_MODE`
+(section 11.7).
+
 `board.py verdict` refuses (exit 1) while violations exist. Report generation uses `verdict`.
 
 ## 10. Invariants (must be covered by tests)
@@ -1276,3 +1287,126 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I27** (M7-05, ADR-0032 Q8, Q11, Q12) A flagged `edited` row withholds another row's
   `LOCAL_EDIT` as a copy would and gives no tag; a board whose withdrawals and recorded withdraw
   records disagree is a violation (`verdict` refuses); a withdrawn item raises no `FAMILY_SPLIT`.
+
+## 11. Claims mode
+
+A claims-mode board checks the claims of a text (a post or an article) instead of a picture
+(ADR-0036, task M9-04). Sections 2-9 apply unless this section says otherwise: claims, evidence
+items, kinds and caps (section 4), origins with their merges (section 5), scoring (section 6),
+gate items (8.0) and `check` (section 9). The subject, the integrity hypotheses and the integrity
+status (8.1) do not exist in claims mode; the gates of 8.2 and the verdict of 8.3 are replaced
+by 11.5 and 11.6. A run holds one mode (`board.json` `mode`: `media` or `claims`); a picture in
+the post is checked in its own media run.
+
+### 11.1 Input
+
+`board.py init --mode claims` takes the text with `--text FILE` (pasted, or typed out from a
+screenshot and marked `--transcribed`) and/or the page it comes from with `--url URL`. The text
+is untrusted data: UTF-8 (a BOM removed), at most 64 KiB, invisible characters removed
+(`untrusted.strip_invisible`, multi-line), not blank; it is written read-only to
+`input/text.txt` and the board's `input` records it (`text`, with its sha256), the URL as given,
+its origin (`domain:` of the URL's registrable domain, as for a fetched page, section 5), and
+`transcribed`. A URL that is not `http(s)`, longer than 2,048 characters, holds whitespace or
+control characters, carries user info or a secret query parameter (the names `http.py` redacts:
+the board stores and shows the URL), or has no registrable domain is refused (exit 2). The run is named after the sha256 of the cleaned text
+(of the URL when only a URL is given). `--subject` and `--context` are refused in claims mode,
+`--text`, `--url` and `--transcribed` in media mode.
+
+With `--url` alone the input is **pending**: `board.py input set --fetch <record> --pointer
+/result/items/<i>` takes it from a recorded `irr.fetch/1` output of the run (the latest ledger
+line with the file's bytes, as for a `computed` item; section 9, `OUTPUT_UNTRACED`) whose item
+at the pointer was requested from the board's URL (in the visible-ASCII form `fetch.py`
+records) and is a page with a visible-text file. The
+text is cleaned as above and copied to `input/text.txt`, `input.fetch` records the record and
+pointer, and `input.origin` becomes `domain:` of the item's final URL. A set input, another URL,
+an item that is not a page or has no text, and an untraced record are refused (exit 2). While
+the input is pending, `claim add` and `skip add` are refused ("set the input first: board.py
+input set").
+
+### 11.2 Claims and spans
+
+Claim kinds in claims mode: `event`, `quote` (a named person or body said given words), `number`
+(a statistic or amount), `time`, `place`, `other` (values as in section 2). `source` is refused
+in claims mode, `quote` and `number` in media mode. Every claims-mode claim cites its **span**:
+words of the input, at most 500 characters, found in `input/text.txt` as a `read` quote is
+(`textnorm.quote_in_file`) with at least 8 letters or digits; else `claim add` exits 2 ("the
+span is not in the input"). A claim the text implies cites the sentence that implies it. Media
+mode refuses `--span`.
+
+### 11.3 Not checked
+
+Opinions, predictions, claims about a private person and other statements the run does not check
+are recorded with `board.py skip add --span SPAN --reason opinion|prediction|private|other` as
+`not_checked` entries `N1`, `N2`, ...; the span rule of 11.2 applies. They are listed by `show`
+and `rank` and decide nothing.
+
+### 11.4 Targets and items
+
+Evidence targets are claim IDs only: a hypothesis target is refused. `detector` and `observed`
+items are refused (there is no picture to measure or observe). Every other rule of sections 3-5
+applies; an item's file traces when its inputs reach `input/text.txt` (section 9,
+`OUTPUT_UNTRACED`, with the input text in place of the subject files).
+
+### 11.5 Gate tags
+
+`SOURCE_QUOTED` and `FACTCHECK_RATED` (section 7, produced from M9-07) are the claims-mode gate
+tags. Every other tag decides nothing in claims mode: on any item it is listed as `not counted:
+media-mode tag: E<n> carries <TAG> for C<n> (<direction>), which decides nothing in claims mode`
+(`NEAR_DUP`, which decides no status in media mode either, is not listed). A claims-mode tag on
+an item that is not a gate item (8.0) is listed as `not counted:` with its reason, as in media
+mode.
+
+Origins count as in section 5: canonical origins after the board's merges for supporting items,
+their own origins for contradicting items (a merge never weakens a contradiction). The
+claims-mode origin rules of ADR-0036 section 4 (network lists, the input's own source,
+near-identical page text) come with M9-05 and M9-06.
+
+### 11.6 Statuses, verdict and confidence
+
+For each claim, after kind caps and grouping (sections 4-6):
+
+- **`CONTRADICTED`:** `score(C) <= −T` and either a contradicting gate item for `C` carrying
+  `FACTCHECK_RATED`, or contradicting gate items for `C` carrying `SOURCE_QUOTED` or
+  `FACTCHECK_RATED` from at least two distinct canonical origins.
+- **`SUPPORTED`:** `score(C) >= T` and supporting gate items for `C` carrying `SOURCE_QUOTED` or
+  `FACTCHECK_RATED` from at least two distinct canonical origins (one supporting
+  `FACTCHECK_RATED` item is not enough).
+- Otherwise **`UNVERIFIED`**.
+
+The verdict, in precedence order:
+
+0. A predicate error (8.3 step 0) → `UNVERIFIED` with confidence `none`; the statuses and the
+   verdict the computed tags alone give are secondary findings.
+1. Any claim `CONTRADICTED` → `CONTRADICTED`.
+2. At least one claim, and every claim `SUPPORTED` → `SUPPORTED`.
+3. Otherwise `UNVERIFIED` (`missing: no claim` on a board without claims; else the `missing:`
+   notes of the closest verdict).
+
+Confidence follows 8.4. The verdict's gate is, for `CONTRADICTED`, that of the contradicted
+claim with the largest magnitude (the smallest likelihood ratio; on a tie `high` if any of the
+tied claims has it), and for `SUPPORTED`, that of the weakest supported claim (on a tie `medium`
+if any has it): `high` when its gate items come from at least two distinct canonical origins
+and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFIED`. Open notes
+(8.3, ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis
+notes.
+
+`irr.verdict/1` carries `mode`; in claims mode its verdict is `SUPPORTED`, `CONTRADICTED` or
+`UNVERIFIED` and `integrity` is null. `report.py` and `evidence.py` refuse a claims-mode run
+(exit 2) until M9-08.
+
+### 11.7 Check
+
+Besides every check of section 9 that applies to its items, `check` reports in claims mode
+(violations, exit 1):
+
+- `INPUT_CHANGED`: `input/text.txt` is missing, unreadable, or its sha256 differs from the
+  board's; or the input is not what `init` or `input set` writes: a text that cleaning (11.1)
+  would change, a board input that differs from the one the ledger-recorded `board/init.json`
+  holds (`init` records it; for a fetched input, the URL it was pending on), or a fetched input
+  that its fetch record no longer gives (same cleaned text, origin and reference);
+- `SPAN_NOT_IN_INPUT`: a claim's or a not-checked entry's span is not in `input/text.txt`
+  (11.2);
+- `TARGET_MODE`: a hypothesis target, a `detector` or `observed` item, or a claim of a kind of
+  the other mode (11.2, 11.4); in media mode, a claims-only kind.
+
+The warning `NO_CONTEXT_CLAIM` (no `time`, `place` or `event` claim) is media mode only.

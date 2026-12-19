@@ -237,7 +237,7 @@ def _match(run: RunDir, rel: str = MATCH) -> InputRef:
 
 
 def _timeline_over(run: RunDir, match: InputRef, record: dict[str, Any], rel: str) -> str:
-    inputs = [*load_board(run).subject.files, match]
+    inputs = [*load_board(run).subject_files, match]
     write_test_output(run, rel, record, schema=FIRSTSEEN, inputs=inputs)
     return rel
 

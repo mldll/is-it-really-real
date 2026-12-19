@@ -506,7 +506,7 @@ def board_subject(cited: Cited) -> tuple[Picture | None, str, list[InputRef]]:
     video without one or a file the skill cannot decode (the label line says so). Also the
     records read to find it. BadInputError (exit 2) when the file changed since `init`."""
     run = cited.run
-    ref = cited.current.board.subject.files[0]
+    ref = cited.current.board.subject_files[0]
     path = verified(run, ref, "board.json")
     with path.open("rb") as handle:
         kind = sniff_media_type(handle.read(SNIFF_BYTES))

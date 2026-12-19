@@ -65,7 +65,7 @@ def _match(run: RunDir, *rows: tuple[str, str], rel: str = MATCH) -> InputRef:
 def _timeline(run: RunDir, match: InputRef, record: dict[str, Any], rel: str) -> str:
     """A recorded timeline whose inputs name the subject files and `match` (as `firstseen.py`
     writes them: one match record)."""
-    inputs = [*load_board(run).subject.files, match]
+    inputs = [*load_board(run).subject_files, match]
     write_test_output(run, rel, record, schema=FIRSTSEEN, inputs=inputs)
     return rel
 
@@ -281,7 +281,7 @@ def test_holds_a_narrower_intake_cannot_clear_the_exiftool_record_first(tmp_path
     guard (SCRIPT-CONTRACT section 9: a re-run never drops a subject file its record listed);
     the fallback at another path beside the exiftool record is a predicate error."""
     run = make_run(tmp_path, ("subject.jpg", "other.jpg"), measured=False)
-    files = load_board(run).subject.files
+    files = load_board(run).subject_files
     exif = [intake_record(path=f.path, sha256=f.sha256) for f in files]
     stale = {"ai_rules_sha256": STALE}
     write_test_output(run, "intake/intake.json", intake_result(*exif, tools=stale), schema=INTAKE)

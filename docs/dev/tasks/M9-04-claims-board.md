@@ -1,6 +1,6 @@
 # M9-04: The board in claims mode: input, claims with spans, statuses and the verdict
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-99
 - Read first: `docs/decisions/0036-claims-mode.md` (sections 1-3 and 5), ADR-0002, ADR-0035 sections 1-2,
@@ -143,6 +143,83 @@ refuses a claims-mode run with exit 2 and a clear message, and `init --mode clai
 
 ## Decisions
 
+- **Origins count as in media mode** (`board_rules.counted_origin`, EVIDENCE-RULES section 5 as the spec names
+  it): merges apply to supporting items only, so a merge never weakens a contradiction. In claims mode this lets
+  two contradicting `SOURCE_QUOTED` items from domains a recorded redirect links count as two origins for
+  `CONTRADICTED`; whether merges should also join contradicting origins in claims mode is a question for the
+  maintainer (Follow-ups).
+- **The `--url` origin uses `origin.domain_origin`** (the function a fetched page's origin comes from), not plain
+  `normalize_origin`: a capture of a listed web archive names the archived site, as for a fetched page, so the
+  input's origin and its fetched copies agree for M9-05's "the input's own source" rule.
+- **`--transcribed` without `--text` is refused** (exit 2): it marks a typed-out text, and a URL-only input is
+  taken from a fetched page.
+- **"An untraced record" for `input set`** is a fetch file that is not the latest ledger line with its bytes
+  (`outputs.recorded_output`, schema `irr.fetch/1`): a fetch has no inputs, so tracing to the subject does not
+  apply; a hand-copied or edited record is refused. The record's `run_id` must be the run's, its item must have
+  the board's URL as `requested_url`, be a page with a text file whose sha256 is unchanged.
+- **`ClaimsInput.untrusted: true`** is stored on the board (CLAUDE.md rule 6: external text is marked untrusted);
+  `show` and `rank` print the URL and spans with "(untrusted)", one line each, shortened.
+- **Confidence ties:** for `CONTRADICTED`, the contradicted claims with the smallest likelihood ratio are the
+  verdict's gate and the confidence is `high` if any of them gives `high`; for `SUPPORTED`, the supported claims
+  with the smallest ratio (the weakest) are its gate and give `medium` if any of them does. Deciding gates list every contradicted
+  claim's uses.
+- **Scripts that measure a picture refuse a claims run** through one helper, `board_model.media_subject` (exit 2:
+  "this is a claims-mode run: <script> checks a picture or video", where shared helpers say "this script"):
+  `intake.py`, `match.py`, `forensics.py`, the reverse searches, `factcheck.py` (its context query), `context.py
+  sun`, the picture helpers. `report.py` and `evidence.py` refuse it through `report_inputs.refuse_claims_mode`
+  until M9-08.
+- **The run is named after the sha256 of the cleaned text** (what `input/text.txt` holds), so the same post pasted
+  with and without invisible characters names the same run hash.
+- **A claims run skips the timeline facts** (`run_timeline_facts`): they read `irr.firstseen/1` outputs about a
+  subject, which a claims run has none of.
+- **`irr.verdict/1` carries `mode` in media runs too** (`"media"`, the default), so one model reads both; a board
+  file has `subject` or `input`, never both, and the serializer leaves out the other mode's fields, so a media
+  board's bytes are unchanged.
+- **`VerdictReport.media_verdict()` and `media_integrity()`** give media code a narrowed type (they raise for a
+  claims report), so `report.py` and the report builder keep their media-only types.
+- **The tag rows of `SOURCE_QUOTED` and `FACTCHECK_RATED` are in EVIDENCE-RULES section 7**, but they have no
+  sentence in `report_text` and no `_GATE_PLACES` entry (`test_b10` requires the two to be equal): the claims-mode
+  report is M9-08's.
+- **`--url` is refused when it carries user info or a secret query parameter** (`urlforms.carries_secret`, the
+  names `http.py` redacts): the board stores the URL as given and `show` prints it, and `fetch.py` would record a
+  redacted form that `input set` could never match. `input set` compares the item's `requested_url` with the
+  board's URL in the visible-ASCII form `fetch.py` records (`urlforms.ascii_url`, moved with `SECRET_PARAMS` from
+  `fetch.py` and `http.py` into a stdlib-only module, since `board.py` does not load the HTTP client), so an IDN
+  host or a non-ASCII path matches.
+- **Settings:** `init --mode claims` resolves the settings from the `[media]` table, as the spec says ("as for
+  media"), until M9-08 adds `[claims]`.
+- **`NEAR_DUP` is not listed as a `not counted: media-mode tag`**: it decides no status in media mode either
+  (8.0), and every page fetched twice would carry a note that says nothing.
+- **`board/init.json` records the claims input** (`InitRecord.input`, left out in media mode so a media record's
+  bytes are unchanged), and `check` reports `INPUT_CHANGED` when the input is not what `init` or `input set` writes
+  (`board_input.input_problem`: not clean, not the recorded input, or not re-derived from its fetch record). Found
+  by the evidence-auditor: a text swapped by hand with the board's sha256 edited to match gave `SUPPORTED`; the
+  same check covers hand edits of `input.origin`, `input.url`, `input.transcribed` and `input.fetch`, which M9-05's
+  "the input's own source" rule will read.
+- **`TARGET_MODE` is checked in media mode too** for a claims-only kind written into a media board by hand.
+
 ## Outcome
 
+- Claims mode on the board: `board_model` (`ClaimsInput`, `NotChecked`, spans, claims kinds, the two new gate tags),
+  `board_input.py` (input cleaning, URL checks, `input set`, `input_problem`), `board_rules_claims.py` (statuses,
+  verdict, confidence), `board_check` (`INPUT_CHANGED`, `SPAN_NOT_IN_INPUT`, `TARGET_MODE`), `board.py` (`init
+  --mode claims`, `input set`, `claim add --span`, `skip add`, claims-mode `show`/`rank`/`verdict`).
+- Picture scripts, `report.py` and `evidence.py` refuse a claims run; media boards and their bytes are unchanged.
+- Deviations from the spec: `--url` origin by `domain_origin` and refusal of URLs with secrets; `INPUT_CHANGED`
+  also covers an input that `init` or `input set` would not write (the audit's finding); `board/init.json`
+  records the claims input; URL forms moved to the stdlib-only `irr_common/urlforms.py`.
+- Tests: `tests/test_board_claims.py` (AC1-AC7), `tests/adversarial/test_board_m9_04_attacks.py` (AC8; one strict
+  xfail for the maintainer's merge question).
+
 ## Follow-ups
+
+- **For the maintainer, by M9-06 (the claims-mode origin rules):** should origin merges join contradicting origins
+  in claims mode? Section 5 applies merges to supporting items only ("a merge never weakens a contradiction",
+  ADR-0015 section 5), which suits media mode, where no contradiction needs two origins. In claims mode
+  `CONTRADICTED` without `FACTCHECK_RATED` needs two canonical origins, so two copies of one page on domains a
+  recorded redirect links count as two. Tested as it stands: `test_a_merge_does_not_weaken_a_contradiction`.
+  The audit's strict xfail `test_a_merge_joins_contradicting_origins_in_claims_mode` asserts the other answer.
+- **M9-07:** gate tags come only from outputs that trace to the input; `irr.fetch/1` records list no inputs, so the
+  predicates of `SOURCE_QUOTED` and `FACTCHECK_RATED` on fetched pages need a tracing rule for claims mode, and
+  `FACTCHECK_RATED` must carry the rating's direction (against for false, for it for true): the board in M9-04
+  counts the tag in the direction the item gives (evidence-auditor note).

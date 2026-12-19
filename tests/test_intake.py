@@ -107,8 +107,8 @@ def test_camera_jpeg_gives_a_full_record_in_the_ledger(
     assert len(result.files) == 1
     item = result.files[0]
     assert (item.path, item.sha256) == (
-        load_board(run).subject.files[0].path,
-        load_board(run).subject.files[0].sha256,
+        load_board(run).subject_files[0].path,
+        load_board(run).subject_files[0].sha256,
     )
     assert item.media_type == "image/jpeg"
     assert item.bytes == media.camera.stat().st_size
@@ -165,7 +165,7 @@ def test_two_subjects_in_board_order_and_the_png_declares_ai(
     code, _, err = run_intake(run, capsys)
     assert code == 0, err
     files = intake_result(run).files
-    assert [f.path for f in files] == [r.path for r in load_board(run).subject.files]
+    assert [f.path for f in files] == [r.path for r in load_board(run).subject_files]
     assert [f.media_type for f in files] == ["image/jpeg", "image/png"]
     png = files[1]
     assert png.jpeg is None

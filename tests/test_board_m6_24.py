@@ -44,7 +44,7 @@ def _two_readings(tmp_path: Path, media: MediaFixtures, second: dict[str, Any] |
     beside a second latest reading `intake/second.json` of the same file (`second`, a record
     of the subject file, or none)."""
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     clean = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     write_test_output(run, "intake/intake.json", result(clean), schema="irr.intake/1")
     if second is not None:
@@ -121,7 +121,7 @@ def test_a_later_ai_reading_makes_check_report_the_kept_item(
 
     run = _two_readings(tmp_path, media, None)
     assert kept(add(run, target="C1", direction="contradicts", **ADD_INTAKE)) is True
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     second = {**_second("META_AI"), "path": subject.path, "sha256": subject.sha256}
     write_test_output(run, "intake/second.json", result(second), schema="irr.intake/1")
     found, _ = check_board(load_board(run), run)
@@ -242,7 +242,7 @@ def test_b247_the_subject_files_own_record_still_counts_and_check_agrees(
     from irr_common.envelope import InputRef
 
     run = make_run(tmp_path, media.camera, [("time", DAY)])
-    [subject] = load_board(run).subject.files
+    [subject] = load_board(run).subject_files
     other = run.copy_input(media.recompressed)
     mine = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
     theirs = record(store("Trusted", captured(AFTER)), path=other.path, sha256=other.sha256)

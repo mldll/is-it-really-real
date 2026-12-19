@@ -48,7 +48,7 @@ def declared_ai(ref: InputRef) -> dict[str, Any]:
 
 
 def subject_files(run: RunDir) -> list[InputRef]:
-    return list(load_board(run).subject.files)
+    return list(load_board(run).subject_files)
 
 
 def traced_control(tmp_path: Path) -> str:

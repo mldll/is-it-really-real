@@ -163,7 +163,7 @@ def test_a_computed_sun_item_contradicting_the_time_or_place_claim_is_accepted(
     assert item.gate_tags == ["CONTEXT_CONTRA"]  # M5-04
     assert codes(run) == {}
     rel = sun_record_path(run)
-    subject = load_board(run).subject.files
+    subject = load_board(run).subject_files
     assert outputs.traces_to_subject(run, rel, sha256_file(run.path / rel), subject)
     inputs = json.loads((run.path / rel).read_text(encoding="utf-8"))["inputs"]
     assert [ref.model_dump() for ref in subject] == inputs[1:-1]

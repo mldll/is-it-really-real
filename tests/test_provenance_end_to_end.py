@@ -116,7 +116,7 @@ def pipeline(
         ),
         "utf-8",
     )
-    subject = load_board(run).subject.files[0]
+    subject = load_board(run).subject_files[0]
     _, rev_path = revsearch.import_results(run, subject, engine="manual", results=results, out=None)
     requests, rev_ref = fetch.candidate_requests(run, run.relative(rev_path), 10)
     routes: dict[str, Any] = {}

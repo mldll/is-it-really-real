@@ -917,7 +917,7 @@ def test_the_crop_cannot_be_the_subject_a_ledger_file_or_a_file_outside(
     from PIL import Image
 
     before = records(run)
-    subject = load_board(run).subject.files[0].path
+    subject = load_board(run).subject_files[0].path
     assert subject.startswith("input/")
     outside = tmp_path / "outside.png"
     Image.new("RGB", (8, 8)).save(outside)

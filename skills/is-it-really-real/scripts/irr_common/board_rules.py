@@ -24,9 +24,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from fractions import Fraction
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.board_gates import origin_group, subject_side_group
 from irr_common.board_model import (
@@ -38,6 +38,7 @@ from irr_common.board_model import (
     Evidence,
     EvidenceKind,
     GateTag,
+    Mode,
     TimeValue,
     active_evidence,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "TIMELINE_TAGS",
     "UNCITED_CONFLICT_TAGS",
     "ClaimStatus",
+    "ClaimsVerdict",
     "Confidence",
     "GateUse",
     "GroupContribution",
@@ -227,15 +229,17 @@ def _id_number(evidence_id: str) -> int:
 
 
 def _targets(board: Board) -> list[str]:
-    """Claims (by number), the integrity hypotheses, then any other evidence target, sorted.
+    """Claims (by number), the integrity hypotheses (media mode only: a claims board has no
+    integrity, ADR-0036 section 2), then any other evidence target, sorted.
 
     A target that is not on the board is a `check` violation; it is still scored so that no
     evidence disappears from the output.
     """
     claims = sorted((c.id for c in board.claims), key=_id_number)
-    known = {*claims, *HYPOTHESIS_IDS}
+    hypotheses = HYPOTHESIS_IDS if board.mode == "media" else ()
+    known = {*claims, *hypotheses}
     extra = sorted({e.target for e in board.evidence} - known)
-    return [*claims, *HYPOTHESIS_IDS, *extra]
+    return [*claims, *hypotheses, *extra]
 
 
 class _Parts:
@@ -409,6 +413,8 @@ def rank_targets(board: Board) -> RankResult:
 IntegrityStatus = Literal["CONFLICT", "AI_GENERATED", "MANIPULATED", "AUTHENTIC_CAPTURE", "UNKNOWN"]
 ClaimStatus = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
 Verdict = Literal["AUTHENTIC", "OUT_OF_CONTEXT", "MANIPULATED", "AI_GENERATED", "UNVERIFIED"]
+# The verdicts of claims mode (ADR-0036 section 3, EVIDENCE-RULES 11.6).
+ClaimsVerdict = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
 Confidence = Literal["high", "medium", "none"]
 
 # Section 8.0: only items of these kinds can satisfy a gate (the conflict check reads every kind).
@@ -704,18 +710,46 @@ class VerdictReport(BaseModel):
     decide, not that the media is fake, and any other verdict (also with `high` confidence)
     means the cited evidence meets the rules, not that it proves the media or its context
     genuine or false.
+
+    `mode` is the board's (M9-04): a verdict written before it loads as `media`. In claims mode
+    (EVIDENCE-RULES section 11) `integrity` is None, the verdict is `SUPPORTED`, `CONTRADICTED`
+    or `UNVERIFIED` (`board_rules_claims`), and `SUPPORTED` means every claim meets the rules,
+    not that the text is true as a whole or that its author is honest.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    verdict: Verdict
+    mode: Mode = "media"
+    verdict: Verdict | ClaimsVerdict
     confidence: Confidence
-    integrity: IntegrityStatus
+    integrity: IntegrityStatus | None
     claims: dict[str, ClaimStatus]
     scores: dict[str, float]
     deciding_gates: list[GateUse]
     secondary_findings: list[str]
     notes: list[str]
+
+    @model_validator(mode="after")
+    def _fits_mode(self) -> VerdictReport:
+        allowed = get_args(Verdict) if self.mode == "media" else get_args(ClaimsVerdict)
+        if self.verdict not in allowed:
+            raise ValueError(f"{self.verdict} is not a verdict of {self.mode} mode")
+        if (self.integrity is None) != (self.mode == "claims"):
+            raise ValueError("integrity is given in media mode only")
+        return self
+
+    def media_verdict(self) -> Verdict:
+        """The verdict of a media-mode report; ValueError for a claims-mode one (a reader of
+        media verdicts, such as the report before M9-08, refuses those first)."""
+        if self.mode != "media" or self.verdict in ("SUPPORTED", "CONTRADICTED"):
+            raise ValueError("a claims-mode verdict is not a media verdict")
+        return self.verdict  # type: ignore[return-value]
+
+    def media_integrity(self) -> IntegrityStatus:
+        """The integrity status of a media-mode report; ValueError for a claims-mode one."""
+        if self.integrity is None:
+            raise ValueError("a claims-mode verdict has no integrity status")
+        return self.integrity
 
 
 @dataclass(frozen=True)
@@ -1507,6 +1541,41 @@ def _finding(target: str, status: str, uses: Iterable[GateUse]) -> str:
     return f"{target} {status} by {_uses_text(uses)}"
 
 
+def board_view(
+    board: Board,
+    tags: Mapping[str, frozenset[GateTag]],
+    facts: RunFacts = RunFacts(),  # noqa: B008
+) -> _View:
+    """The board as section 8 (and section 11) reads it (`_View`): items by ID number, the
+    recomputed tags less the outage holds a later timeline answered, canonical origins, scores
+    and exact ratios, and the run facts. Pure."""
+    target_scores = score_targets(board)
+    claims = sorted(board.claims, key=lambda c: _id_number(c.id))
+    # ADR-0032 Q7 (b'): an outage hold a later timeline answered is not read on a citing item.
+    lifted = {(u.file, u.pointer, u.tag) for u in facts.lifted_holds}
+    return _View(
+        evidence=tuple(sorted(active_evidence(board), key=lambda e: _id_number(e.id))),
+        tags={
+            e.id: frozenset(
+                t for t in tags.get(e.id, frozenset()) if (e.file, e.pointer or "", t) not in lifted
+            )
+            for e in board.evidence
+        },
+        canon=canonical_origins(board),
+        scores={t: s.score for t, s in target_scores.items()},
+        ratios=likelihood_ratios(board),
+        claims={c.id: c for c in claims},
+        partial=facts.partial_timelines,
+        support=supporting_ratios(board),
+        no_exiftool=facts.no_exiftool,
+        everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
+        signed_contradictions=facts.signed_contradictions,
+        withdrawn_origins=dict(facts.withdrawn_origins),
+        hold_origins=facts.hold_origins,
+        ai_origins=dict(facts.ai_origins),
+    )
+
+
 def derive_verdict(
     board: Board,
     tags: Mapping[str, frozenset[GateTag]],
@@ -1546,31 +1615,14 @@ def derive_verdict(
     pointer, and nowhere else; a timeline in `facts.timeline_errors` is a predicate error
     (step 0). All of them only remove or lower a verdict.
     """
-    target_scores = score_targets(board)
+    if board.mode == "claims":
+        # EVIDENCE-RULES section 11 (ADR-0036 section 3); imported here, as it builds on this
+        # module.
+        from irr_common.board_rules_claims import derive_claims_verdict
+
+        return derive_claims_verdict(board, tags, predicate_errors, facts)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
-    # ADR-0032 Q7 (b'): an outage hold a later timeline answered is not read on a citing item.
-    lifted = {(u.file, u.pointer, u.tag) for u in facts.lifted_holds}
-    view = _View(
-        evidence=tuple(sorted(active_evidence(board), key=lambda e: _id_number(e.id))),
-        tags={
-            e.id: frozenset(
-                t for t in tags.get(e.id, frozenset()) if (e.file, e.pointer or "", t) not in lifted
-            )
-            for e in board.evidence
-        },
-        canon=canonical_origins(board),
-        scores={t: s.score for t, s in target_scores.items()},
-        ratios=likelihood_ratios(board),
-        claims={c.id: c for c in claims},
-        partial=facts.partial_timelines,
-        support=supporting_ratios(board),
-        no_exiftool=facts.no_exiftool,
-        everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
-        signed_contradictions=facts.signed_contradictions,
-        withdrawn_origins=dict(facts.withdrawn_origins),
-        hold_origins=facts.hold_origins,
-        ai_origins=dict(facts.ai_origins),
-    )
+    view = board_view(board, tags, facts)
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
     contradicted = {c.id: _contradicted(view, c) for c in claims}
