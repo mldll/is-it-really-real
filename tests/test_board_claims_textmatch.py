@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from irr_common import board_check, board_evidence
 from irr_common.board_check import check_board
-from irr_common.board_gates import GateEvaluation, GateTag
+from irr_common.board_gates import GateEvaluation, GateTag, evaluate_gate_bytes
 from irr_common.board_model import Board, Evidence
 from irr_common.board_rules import VerdictReport
 from irr_common.board_store import load_board
@@ -55,8 +55,7 @@ INPUT_ORIGIN = "domain:example-posts.com"
 def source_quoted(monkeypatch: pytest.MonkeyPatch) -> None:
     """M9-07's `SOURCE_QUOTED` (a claims-mode `read` item quoting a fetched `.txt`), standing
     in until that task merges."""
-    real: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation]
-    real = board_check.evaluate_gate_bytes
+    real: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation] = evaluate_gate_bytes
 
     def stand_in(data: bytes, item: Evidence, board: Board, run: RunDir) -> GateEvaluation:
         found = real(data, item, board, run)
@@ -210,7 +209,7 @@ def test_an_edited_comparison_withholds_supported(
     path.write_text(path.read_text(encoding="utf-8").replace('"T1"', '"T1" '), encoding="utf-8")
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
-    assert notes_with(report, f"{rel} cannot be read as recorded; start a new run")
+    assert notes_with(report, f"{rel} cannot be read as recorded; run textmatch.py again onto it")
 
 
 def test_a_contradiction_is_not_withheld(
@@ -249,7 +248,8 @@ def test_a_page_holding_the_input_text_is_the_inputs_origin(
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
     own = notes_with(report, "from the input's own origin")
-    assert len(own) == 1 and own[0].startswith("not counted: E1 comes from")
+    assert len(own) == 1
+    assert own[0].startswith("not counted: E1 comes from")
     if init:
         assert "domain:checkdesk.org" in own[0]  # the smallest key of {checkdesk, the input}
     # only the independent report counts: one origin, ln 10 (read cap)
@@ -284,3 +284,39 @@ def test_media_mode_ignores_textmatch_outputs(
     assert result.run_facts.texts.errors == []
     code, _, err = cli(["verdict", "--run", str(run.path)], capsys)
     assert code == 0, err
+
+
+def test_pages_compared_in_separate_records_withhold_supported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision D3: two copies each compared in its own record were never compared with each
+    other; SUPPORTED waits until one record holds both, which then merges them."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.read("herald")
+    board.compare("daily")
+    board.compare("herald")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    pages = ", ".join(sorted([board.texts["daily"], board.texts["herald"]]))
+    assert notes_with(report, f"in one record: no textmatch output holds all of {pages}")
+    board.compare()
+    report = board.verdict()
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+    assert not notes_with(report, "text comparison")
+
+
+def test_rerunning_onto_an_edited_record_lifts_the_hold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily")
+    board.read("independent")
+    rel = board.compare()
+    path = board.run.path / rel
+    path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+    assert board.compare() == rel
+    assert board.verdict().claims["C1"] == "SUPPORTED"

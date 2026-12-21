@@ -1451,7 +1451,7 @@ withholds by page text; the board applies them, the agent cannot change them.
   latest `irr.textmatch/1` output cannot be read as recorded (missing, changed, malformed, of
   another run, or listing a text it does not name among its inputs), what it merged is unknown
   and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
-  recorded: <file> cannot be read as recorded; start a new run`. `CONTRADICTED` is not withheld:
+  recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new run`. `CONTRADICTED` is not withheld:
   merges apply to supporting items only. Media mode ignores `irr.textmatch/1` (no merge, no
   withholding), and `textmatch.py` refuses a media run.
 

@@ -85,14 +85,15 @@ def test_the_syndicated_story_is_one_cluster_and_independent_reports_are_not(
     fetched = fetch_pages(run)
     doc, _ = compare(run, capsys, list(fetched.values()))
     ids = ids_by_name(doc, fetched)
-    assert doc.result.clusters == [
-        [ids[name] for name in SYNDICATION],
-        [ids["quoting"], "INPUT"],
-    ]
+    found = sorted(sorted(cluster) for cluster in doc.result.clusters)
+    assert found == sorted(
+        [sorted(ids[name] for name in SYNDICATION), sorted([ids["quoting"], "INPUT"])]
+    )
     paired = {t for pair in doc.result.pairs for t in (pair.a, pair.b)}
     for name in ("rewritten", "independent", "unrelated"):
         assert ids[name] not in paired, name
     by_pair = {(p.a, p.b): p for p in doc.result.pairs}
+    by_pair |= {(p.b, p.a): p for p in doc.result.pairs}
     for first, second in (("daily", "herald"), ("daily", "post"), ("herald", "post")):
         pair = by_pair[(ids[first], ids[second])]
         assert 0.75 <= pair.containment <= 0.85, (first, second, pair)
@@ -103,7 +104,8 @@ def test_the_threshold_measurement_is_recorded() -> None:
     """AC1: the measurement is in the script's docstring (and the task's Decisions)."""
     doc = textmatch.__doc__ or ""
     assert "Threshold (measured in M9-06" in doc
-    assert "0.80-0.81" in doc and "0.00-0.01" in doc
+    assert "0.80-0.81" in doc
+    assert "0.00-0.01" in doc
 
 
 @pytest.mark.parametrize("name", ["rewritten", "independent", "unrelated"])
@@ -126,7 +128,8 @@ def test_a_short_text_is_recorded_and_in_no_pair(
     _, b = record_fetch(run, "https://short-b.org/x", short)
     doc, _ = compare(run, capsys, [a, b])
     assert [t.too_short for t in doc.result.texts] == [True, True, False]
-    assert doc.result.pairs == [] and doc.result.clusters == []
+    assert doc.result.pairs == []
+    assert doc.result.clusters == []
 
 
 # AC5: the script contract
@@ -142,18 +145,23 @@ def test_the_envelope_summary_and_default_path(
     lines = out.strip().splitlines()
     assert len(lines) <= 25
     rel = run.relative(Path(lines[-1].removeprefix("-> ")))
-    assert rel.startswith("textmatch/textmatch-") and rel.endswith(".json")
-    assert any(line.startswith("cluster 1: T1 (domain:dailycourier-news.com)") for line in lines)
+    assert rel.startswith("textmatch/textmatch-")
+    assert rel.endswith(".json")
+    assert any(line.startswith("cluster 1: T") and "(domain:dailycourier-news.com)" in line
+               and "(domain:valleyherald.org)" in line for line in lines)  # fmt: skip
     data = json.loads((run.path / rel).read_text(encoding="utf-8"))
-    assert data["schema"] == SCHEMA and data["tool"] == "textmatch"
+    assert data["schema"] == SCHEMA
+    assert data["tool"] == "textmatch"
     assert data["params"] == {"fetch": sorted(fetched.values())}
     assert data["inputs"][0]["path"] == "input/text.txt"
     assert {i["path"] for i in data["inputs"]} >= set(fetched.values())
     assert latest_records(run)[rel].schema_ == SCHEMA
     texts = data["result"]["texts"]
     assert [t["id"] for t in texts] == ["T1", "T2", "T3", "INPUT"]
-    assert texts[0]["origin"] == "domain:dailycourier-news.com"
-    assert texts[0]["pointer"] == "/result/items/0" and texts[0]["fetch"] == fetched["daily"]
+    assert [t["fetch"] for t in texts[:-1]] == sorted(fetched.values())  # by path
+    daily = next(t for t in texts if t["fetch"] == fetched["daily"])
+    assert daily["origin"] == "domain:dailycourier-news.com"
+    assert daily["pointer"] == "/result/items/0"
     assert texts[-1] == {
         "file": "input/text.txt", "fetch": None, "id": "INPUT", "origin": None, "pointer": None,
         "too_short": False, "url": None, "words": texts[-1]["words"],
@@ -171,9 +179,22 @@ def test_the_same_inputs_give_the_same_result(
     first, path = compare(run, capsys, fetched)
     second, again = compare(run, capsys, fetched)  # a re-run onto its own output
     third, other = compare(run, capsys, fetched, "--out", "textmatch/again.json")
-    assert path == again and other == "textmatch/again.json"
+    assert path == again
+    assert other == "textmatch/again.json"
     assert first.result == second.result == third.result
     assert first.result.model_dump_json() == third.result.model_dump_json()
+
+
+def test_the_order_of_the_fetch_outputs_does_not_change_the_result(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = post_run(tmp_path, capsys)
+    fetched = list(fetch_pages(run).values())
+    first, path = compare(run, capsys, fetched)
+    second, again = compare(run, capsys, list(reversed(fetched)))
+    assert path == again
+    assert first.result == second.result
+    assert [t.fetch for t in first.result.texts[:-1]] == sorted(fetched)
 
 
 def test_a_fetch_output_given_twice_is_read_once(
@@ -212,7 +233,8 @@ def test_a_media_run_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[st
     run = media_run(tmp_path, capsys)
     _, rel = record_fetch(run, *PAGES["daily"])
     code, _, err = textmatch_cli(run, capsys, [rel])
-    assert code == 2 and "claims run" in err
+    assert code == 2
+    assert "claims run" in err
     assert not (run.path / "textmatch").exists()
 
 
@@ -220,7 +242,8 @@ def test_a_pending_input_is_refused(tmp_path: Path, capsys: pytest.CaptureFixtur
     run = pending_run(tmp_path, capsys)
     _, rel = record_fetch(run, *PAGES["daily"])
     code, _, err = textmatch_cli(run, capsys, [rel])
-    assert code == 2 and "board.py input set" in err
+    assert code == 2
+    assert "board.py input set" in err
 
 
 @pytest.mark.parametrize("case", ["unrecorded", "missing", "changed_text", "changed_input"])
@@ -289,12 +312,12 @@ def test_the_result_model_refuses_inconsistent_records() -> None:
     TextmatchResult.model_validate(
         {"texts": texts, "pairs": [], "clusters": [], "threshold": threshold}
     )
-    bad = [
-        {"pairs": [{"a": "INPUT", "b": "T1", "containment": 1, "jaccard": 1}], "clusters": []},
-        {"pairs": [], "clusters": [["T1", "INPUT"]]},
-        {"texts": texts[:1], "pairs": [], "clusters": []},
+    bad: list[tuple[dict[str, Any], str]] = [
+        ({"pairs": [{"a": "INPUT", "b": "T1", "containment": 1, "jaccard": 1}]}, "unordered"),
+        ({"clusters": [["T1", "INPUT"]]}, "exactly the texts of the pairs"),
+        ({"texts": texts[:1]}, "the input text is missing"),
     ]
-    for change in bad:
+    for change, message in bad:
         data = {"texts": texts, "pairs": [], "clusters": [], "threshold": threshold, **change}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=message):
             TextmatchResult.model_validate(data)

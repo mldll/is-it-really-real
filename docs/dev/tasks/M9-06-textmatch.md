@@ -112,8 +112,11 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 - **D8 Exit codes** 0, 2 and 4: `textmatch.py` uses no tool or service, so exit 3 does not occur.
 - **D9 The default path** `textmatch/textmatch-<sha8>.json`, `<sha8>` of the compared fetch outputs (path and sha256,
   sorted): a re-run on the same outputs replaces its own record; other outputs get another record.
-- **D10** A fetch output given twice, or a text file listed by two items, is read once; at most 500 page texts per
-  call (exit 2 beyond).
+- **D10** The fetch outputs are read in path order whatever order `--fetch` gives them (the same outputs give the
+  same `result`, review finding); a fetch output given twice, or a text file listed by two items, is read once; at
+  most 500 page texts per call (exit 2 beyond).
+- **D14 Shingles are kept as 8-byte BLAKE2b keys** (deterministic across processes), not word tuples, so 500 long
+  texts fit in memory; a collision of two distinct shingles is negligible and could only add a pair.
 - **D11 `SKILL.md`** is not changed (the claims procedure is M9-09): `textmatch` is in the docs test's
   `NOT_IN_CHECKLIST` until then.
 - **D12 Tests stand in for `SOURCE_QUOTED`** (M9-07) with a fixture that adds it to claims-mode `read` items on a
@@ -124,3 +127,16 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 ## Outcome
 
 ## Follow-ups
+
+- M9-07: test a supporting item citing an `irr.fetch/1` pointer (a ClaimReview) waits for its page's comparison
+  (`board_textmatch._fetch_item_page`, unreachable before M9-07, since `read` refuses an `irr.fetch/1` pointer
+  today); decide whether an item counting a page through another file (its `.html` body) should wait too.
+- `check` and `verdict` derive each compared page's origin with `required_origin`, which re-reads every fetch output:
+  cost pages x fetch outputs; cache the run's fetch results per `check` if runs grow (with B-083, B-095).
+- A flood of about 500 near-identical copies writes a record of about 14 MiB, close to the 16 MiB a recorded output
+  is read up to; beyond it the board reads the record as unreadable and withholds `SUPPORTED` from every claim (fails
+  closed). Consider a smaller record (pairs within a cluster are not all needed) if real runs approach it.
+- An aggregator page that reproduces several stories can chain independent reports into one cluster (a false
+  `UNVERIFIED`, never a false `SUPPORTED`); state it if a real run shows it.
+- The unreadable-ledger branch of `board_textmatch.text_facts` is not reachable through the CLI (`verdict` exits 2
+  on a bad ledger first) and is untested.

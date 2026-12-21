@@ -137,7 +137,7 @@ def comparison_gap(view: _View, texts: TextFacts, claim: str) -> str | None:
         files = ", ".join(e.file for e in texts.errors)
         return (
             f"text comparisons that can be read as recorded: {files} cannot be read as "
-            "recorded; start a new run"
+            "recorded; run textmatch.py again onto it, or start a new run"
         )
     by_item = {p.evidence: p.page for p in texts.item_pages}
     pages = sorted(

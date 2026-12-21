@@ -249,7 +249,8 @@ def test_textmatch_refuses_the_board_and_another_schemas_output(
     for victim in ("board.json", "other/record.json", fetch_rel):
         before, lines = _snapshot(run, victim), _ledger_lines(run)
         code, _, err = textmatch_cli(run, capsys, [fetch_rel], "--out", victim)
-        assert code == 4 and victim in err
+        assert code == 4
+        assert victim in err
         assert _snapshot(run, victim) == before
         assert _ledger_lines(run) == lines
     assert textmatch_cli(run, capsys, [fetch_rel], "--out", "guard/t.json")[0] == 0

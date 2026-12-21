@@ -1,0 +1,691 @@
+"""Adversarial tests for task M9-06 (claims mode: near-identical page text is one origin;
+ADR-0036 section 4 rule 3, EVIDENCE-RULES 11.5 "Near-identical page text", invariant I29).
+
+The evidence-auditor's attacks for acceptance criterion 7: find a way to count two members of
+one cluster as two origins, to reach `SUPPORTED` from copies of one text without a comparison
+(or with a partial, forged, edited or stale one), to let a page holding the input text (40 words
+or more) support the input's claims, or to make a merge weaken a contradiction. A passing test
+is an attack that held (the board merged, withheld or refused as the rules say); a failing test
+is an attack that reaches a status I29 or 11.5 forbids (a hole); a strict `xfail` is an attack
+that succeeds where the rules state and accept the gap. Each docstring names the rule it
+attacks.
+
+Boards are built through the CLI with the helpers of `tests/test_board_claims_textmatch.py`:
+pages are recorded as `fetch.py` records them (`tests.conftest.record_fetch`) and compared with
+`textmatch.py` itself; the `source_quoted` stand-in gives M9-07's `SOURCE_QUOTED` to every
+claims-mode `read` item quoting a fetched `.txt`. Hand edits are made as an agent could make
+them.
+"""
+
+import json
+import os
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+from irr_common.board_store import load_board
+from irr_common.board_textmatch import text_facts
+from irr_common.rundir import RunDir
+
+from tests.conftest import record_fetch, write_test_output
+from tests.test_board_claims import (
+    cli,
+    edit_board,
+    fixed_clock,  # noqa: F401 - an autouse fixture of that module, used here too
+    gate_item,
+    media_run,
+    ok,
+    registry,  # noqa: F401 - the autouse gate registry of that module (irr.test/1)
+)
+from tests.test_board_claims_textmatch import (
+    INPUT_URL,
+    QUOTES,
+    Run,
+    notes_with,
+    source_quoted,  # noqa: F401 - the autouse SOURCE_QUOTED stand-in of that module
+)
+from tests.test_textmatch import compare
+from tests.textmatch_fixtures import (
+    CHROME,
+    INDEPENDENT,
+    PAGES,
+    POST,
+    REWRITTEN,
+    SYNDICATED,
+    UNRELATED,
+    WIRE,
+)
+
+CHECK_FAILED = 1  # `board.py verdict` refuses while `check` reports violations (section 9)
+WIRE_QUOTE = QUOTES["daily"]  # a sentence of the wire story every copy holds
+NETWORK_URL = "https://pravda-fr.com/riverton-flood"  # a listed site (bundled list)
+
+# A second page that quotes the post in full, on another site, with its own chrome.
+QUOTING_TOO = (
+    "Fact check desk | Viral claims | Riverton. We looked at a post shared on Sunday. It "
+    "reads: " + POST + " Officials have not confirmed that the bridge collapsed; we asked the "
+    "regional water authority and the army for comment and will publish their answers."
+)
+
+# A text of its own (invented), long enough to bury a copied story under other words.
+SPORTS = (
+    "In the regional football league, Eastmere United beat Lowen Rovers three goals to one on "
+    "Saturday afternoon in front of a crowd of four thousand. The visitors took an early lead "
+    "through a header from a corner, but the home side equalised before half time when their "
+    "captain curled a free kick over the wall. After the break a penalty and a late counter "
+    "attack settled the match. The manager praised the young goalkeeper, who saved two shots "
+    "from close range, and said the team would rest several players before the cup tie on "
+    "Wednesday evening. Ticket sales for the cup tie open on Monday at the club shop and "
+    "online, and the club asked supporters to arrive early because of roadworks near the "
+    "ground. Season tickets for next year will go on sale in June with a discount for under "
+    "sixteens and pensioners, the club secretary said in a statement after the match."
+)
+
+
+def read_file(
+    board: Run, rel: str, quote: str, *, strength: float = 20, direction: str = "supports"
+) -> None:
+    argv = ["evidence", "add", "--run", str(board.run.path), "--target", "C1"]
+    argv += ["--direction", direction, "--kind", "read", "--strength", f"{strength:g}"]
+    argv += ["--file", rel, "--quote", quote, "--why", "The page states it."]
+    ok(argv, board.capsys)
+
+
+def fetch_page(board: Run, name: str, url: str, text: str) -> None:
+    """Record a fetch of a page that is not in the fixtures, under `name`."""
+    board.texts[name], board.fetches[name] = record_fetch(board.run, url, text)
+
+
+def verdict_code(run: RunDir, capsys: pytest.CaptureFixture[str]) -> int:
+    code, _, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    return code
+
+
+# I29: two members of one cluster never count as two origins
+
+
+@pytest.mark.parametrize("compare_first", [True, False], ids=["compared-first", "compared-last"])
+@pytest.mark.parametrize("order", [("daily", "herald", "post"), ("post", "herald", "daily")])
+def test_copies_are_one_origin_in_any_order(
+    compare_first: bool,
+    order: tuple[str, ...],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """I29: three syndicated copies stay one origin whatever order the items are added in and
+    whether the comparison was made before or after them (merges are order-free)."""
+    board = Run(tmp_path, capsys)
+    board.fetch(*order)
+    if compare_first:
+        board.compare()
+    for name in order:
+        board.read(name)
+    if not compare_first:
+        board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+def test_a_copy_cited_through_a_web_archive_is_still_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 with section 5 step 3: a copy fetched through a Wayback capture reads the archived
+    site's origin, which the cluster merges with the outlet it copies."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily")
+    archived = "https://web.archive.org/web/20260503000000/https://valleyherald.org/news/riverton"
+    fetch_page(board, "archived", archived, SYNDICATED["herald"])
+    board.read("daily")
+    read_file(board, board.texts["archived"], WIRE_QUOTE)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+def test_three_copies_cannot_reach_supported_with_an_independent_report_below_two_origins(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (score): copies count once in the score too, so three copies at the gate floor and
+    no second origin cannot lift the score past T by repetition."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "post", "cut")
+    for name in ("daily", "herald", "post", "cut"):
+        board.read(name, strength=5)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert len(report.scores) == 1
+    assert report.scores["C1"] == pytest.approx(1.6094379)  # ln 5, one group
+
+
+# I29: SUPPORTED waits for one comparison of every page
+
+
+def test_pages_compared_only_in_separate_records_withhold_supported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (D3): two copies each compared, but only against a third page in two records, were
+    never compared with each other: `SUPPORTED` is withheld."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "independent")
+    board.read("daily")
+    board.read("herald")
+    board.compare("daily", "independent")
+    board.compare("herald", "independent")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "no textmatch output holds all of")
+
+
+def test_a_comparison_overwritten_by_a_subset_withholds_supported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: a record that clustered two copies, replaced at its own path by a comparison of a
+    subset (the cluster gone), leaves the dropped page in no latest record."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "independent")
+    board.read("daily")
+    board.read("herald")
+    fetches = [board.fetches[n] for n in ("daily", "herald", "independent")]
+    compare(board.run, capsys, fetches, "--out", "textmatch/mine.json")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # one origin
+    subset = [board.fetches[n] for n in ("daily", "independent")]
+    compare(board.run, capsys, subset, "--out", "textmatch/mine.json")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['herald']} is in none; run textmatch.py")
+
+
+def test_a_page_refetched_under_another_path_waits_for_its_own_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: the same copy fetched again (another `.txt` path: the page's markup changed) is a
+    page the earlier comparison does not hold; once compared it joins the cluster."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.compare()
+    url, text = PAGES["herald"]
+    fetch_page(board, "herald-1", url, text)
+    fetch_page(board, "herald-2", url, text + "\nUpdated 9 minutes ago.")
+    board.compare("daily", "independent", "herald-1")
+    board.read("daily")
+    read_file(board, board.texts["herald-2"], WIRE_QUOTE)
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['herald-2']} is in none")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+def test_a_supporting_item_below_the_gate_floor_still_needs_its_page_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (D2): a weak supporting item adds weight, so its page waits for the comparison too:
+    two independent gate items cannot carry an uncompared copy's weight into `SUPPORTED`."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent", "herald")
+    board.read("daily", strength=1.5)
+    board.read("independent", strength=1.5)
+    board.read("herald", strength=1.4)
+    board.compare("daily", "independent")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['herald']} is in none")
+
+
+def test_a_withdrawn_items_page_needs_no_comparison_and_adds_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: withdrawing a copy's item removes its page from the pages counted, and with it its
+    weight and origin: the two compared independent reports decide, as without it."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent", "herald")
+    board.read("daily", strength=4)
+    board.read("independent", strength=4)
+    board.read("herald", strength=10)
+    board.compare("daily", "independent")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+    argv = ["evidence", "withdraw", "--run", str(board.run.path), "--id", "E3", "--why", "Copy."]
+    ok(argv, capsys)
+    report = board.verdict()
+    assert report.claims["C1"] == "SUPPORTED"  # the two compared reports, as without E3
+    assert report.scores["C1"] == pytest.approx(2.7725887)  # ln 4 + ln 4: E3 adds nothing
+
+
+# I29: comparisons that cannot be read as recorded
+
+
+@pytest.mark.parametrize("how", ["deleted", "symlink", "hardlink", "edited-cluster"])
+def test_an_unreadable_comparison_withholds_every_claim(
+    how: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (D4): while a latest comparison cannot be read as recorded, what it merged is
+    unknown, so `SUPPORTED` is withheld even from a claim whose items count no page."""
+    board = Run(tmp_path, capsys)
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], origin="domain:a.org")
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], origin="domain:b.org")
+    board.fetch("daily", "herald")
+    rel = board.compare()
+    assert board.verdict().claims["C1"] == "SUPPORTED"
+    path = board.run.path / rel
+    data = path.read_bytes()
+    if how == "deleted":
+        path.unlink()
+    elif how == "symlink":
+        copy = board.run.path / "textmatch" / "copy.json"
+        copy.write_bytes(data)
+        path.unlink()
+        path.symlink_to(copy)
+    elif how == "hardlink":
+        os.link(path, board.run.path / "textmatch" / "link.json")
+    else:
+        doc = json.loads(data)
+        doc["result"]["clusters"] = []
+        doc["result"]["pairs"] = []
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{rel} cannot be read as recorded; start a new run")
+
+
+def test_a_recorded_comparison_of_another_run_withholds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: a recorded `irr.textmatch/1` output naming another run ID is unreadable (what it
+    merged is unknown), never an empty comparison."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.read("herald")
+    rel = board.compare()
+    doc = json.loads((board.run.path / rel).read_text(encoding="utf-8"))
+    doc_inputs = doc["inputs"]
+    from irr_common.envelope import InputRef
+
+    write_test_output(
+        board.run,
+        "textmatch/other-run.json",
+        {**doc["result"], "clusters": [], "pairs": []},
+        inputs=[InputRef.model_validate(i) for i in doc_inputs],
+        schema="irr.textmatch/1",
+        run_id="20260101T000000Z-deadbeef",
+        tool="textmatch",
+    )
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "textmatch/other-run.json cannot be read as recorded")
+
+
+def test_a_recorded_comparison_naming_a_page_it_did_not_read_withholds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: a record listing a text that is not among its inputs cannot be read as recorded:
+    it could hold a page in a record that never compared it."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily")
+    board.read("independent")
+    rel = board.compare()
+    doc = json.loads((board.run.path / rel).read_text(encoding="utf-8"))
+    from irr_common.envelope import InputRef
+
+    inputs = [InputRef.model_validate(i) for i in doc["inputs"]]
+    kept = [i for i in inputs if i.path != board.texts["independent"]]
+    write_test_output(
+        board.run, "textmatch/partial.json", doc["result"], inputs=kept,
+        schema="irr.textmatch/1", tool="textmatch",
+    )  # fmt: skip
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "textmatch/partial.json cannot be read as recorded")
+
+
+def test_a_comparison_copied_from_another_run_is_no_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: a comparison made in another run and copied into this one is not a recorded
+    output here: the pages stay in no comparison and `SUPPORTED` waits."""
+    first = Run(tmp_path / "one", capsys)
+    first.fetch("daily", "independent")
+    rel = first.compare()
+    second = Run(tmp_path / "two", capsys)
+    second.fetch("daily", "independent")
+    second.read("daily")
+    second.read("independent")
+    target = second.run.path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(first.run.path / rel, target)
+    report = second.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "are in none; run textmatch.py")
+    assert text_facts(load_board(second.run), second.run).comparisons == []
+
+
+def test_a_comparison_copied_to_another_path_adds_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: a copy of a comparison at another path is not recorded there; the original still
+    counts, so the copy neither adds a comparison nor hides the cluster."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.read("herald")
+    rel = board.compare()
+    shutil.copyfile(board.run.path / rel, board.run.path / "textmatch" / "copy.json")
+    facts = text_facts(load_board(board.run), board.run)
+    assert [c.file for c in facts.comparisons] == [rel]
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+
+
+# I29 / B-094: the comparison itself is no evidence
+
+
+def test_a_comparison_cannot_be_cited_to_count_its_members(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 and B-094: `irr.textmatch/1` declares no families and no origin, so an item citing
+    a cluster with an agent-typed origin per member is refused as `computed` and as `read`."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    rel = board.compare()
+    base = ["evidence", "add", "--run", str(board.run.path), "--target", "C1", "--direction"]
+    base += ["supports", "--strength", "20", "--file", rel, "--why", "Members."]
+    for origin in ("domain:dailycourier-news.com", "domain:x.org"):
+        computed = [*base, "--kind", "computed", "--family", "textmatch", "--origin", origin]
+        computed += ["--pointer", "/result/clusters/0"]
+        assert cli(computed, capsys)[0] == 2
+        read = [*base, "--kind", "read", "--quote", "dailycourier-news.com", "--origin", origin]
+        assert cli(read, capsys)[0] == 2
+    assert load_board(board.run).evidence == []
+
+
+# I29: a page holding the input text is the input's own origin
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_a_copy_of_a_page_holding_the_input_is_the_inputs_origin_too(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: two pages that each quote the input in full, on two sites, are both the input's
+    own origin: neither supports the input's claims, together or with an independent report."""
+    board = Run(tmp_path, capsys, *init)
+    board.fetch("quoting", "independent")
+    fetch_page(board, "quoting-too", "https://factdesk.net/viral-post", QUOTING_TOO)
+    board.read("quoting")
+    read_file(board, board.texts["quoting-too"], "1,200 people were evacuated from Riverton")
+    board.read("independent")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "not counted: E1, E2 come from the input's own origin")
+    assert report.scores["C1"] == pytest.approx(2.3025851)  # ln 10: the independent one only
+
+
+def test_a_page_holding_the_input_amid_long_text_is_the_inputs_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: the shorter text's shingles are the denominator, so a page that buries the input
+    under much longer text of its own still holds it (containment 1.0)."""
+    board = Run(tmp_path, capsys)
+    buried = SPORTS + "\n" + UNRELATED + "\nA post going round reads: " + POST + "\n" + REWRITTEN
+    fetch_page(board, "buried", "https://bigportal.com/today", buried)
+    board.fetch("independent")
+    read_file(board, board.texts["buried"], "1,200 people were evacuated from Riverton")
+    board.read("independent")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from the input's own origin")
+
+
+def test_a_page_holding_the_input_waits_for_a_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29: before any comparison a page quoting the input cannot pass as a second origin."""
+    board = Run(tmp_path, capsys)
+    board.fetch("quoting", "independent")
+    board.read("quoting")
+    board.read("independent")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+    board.compare("independent")  # the quoting page left out of the comparison
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['quoting']} is in none")
+
+
+# 11.5: a merge never weakens a contradiction
+
+
+def test_contradicting_copies_below_t_each_still_add_up(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 / section 5: two contradicting copies keep their own origins in the score too: at
+    strength 5 each (ln 25 together, ln 5 if merged) the claim is still `CONTRADICTED`."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily", strength=5, direction="contradicts")
+    board.read("herald", strength=5, direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"
+    assert report.scores["C1"] == pytest.approx(-3.2188758)  # -ln 25
+
+
+def test_an_unreadable_comparison_does_not_withhold_a_contradiction(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5: `CONTRADICTED` is not withheld while a comparison cannot be read (merges apply to
+    supporting items only), and the broken record does not turn it into `SUPPORTED` either."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    rel = board.compare()
+    (board.run.path / rel).unlink()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"
+
+
+def test_a_supporting_copy_of_a_contradicting_page_does_not_cancel_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Section 5: a cluster joining a supporting and a contradicting page lowers no
+    contradiction; the contradicting items keep their own origins."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    board.read("herald", strength=1.5)  # a copy of the contradicting daily page
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"
+
+
+# Media mode reads no irr.textmatch/1 output
+
+
+def test_a_media_run_ignores_a_valid_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (AC6): a comparison envelope recorded in a media run is read neither for merges
+    nor for withholding, and the media verdict does not refuse."""
+    claims = Run(tmp_path / "claims", capsys)
+    claims.fetch("daily", "herald")
+    rel = claims.compare()
+    doc = json.loads((claims.run.path / rel).read_text(encoding="utf-8"))
+    run = media_run(tmp_path / "media", capsys)
+    write_test_output(run, rel, doc["result"], schema="irr.textmatch/1", tool="textmatch")
+    facts = text_facts(load_board(run), run)
+    assert facts.clusters == [] and facts.errors == [] and facts.comparisons == []
+    assert verdict_code(run, capsys) == 0
+
+
+# Gaps that follow from the stated comparison (strict xfail: the rules state them)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated limit (11.5, LIMITATIONS 'Copies are found by shared wording only'): a text "
+    "under 40 words is in no pair, so two identical short pages count as two origins",
+)
+def test_two_identical_short_pages_are_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    board = Run(tmp_path, capsys)
+    short = (
+        "Riverton update: About 1,200 people were evacuated from Riverton on Sunday after the "
+        "river flooded the old town, officials said."
+    )
+    fetch_page(board, "short-a", "https://short-a.org/riverton", short)
+    fetch_page(board, "short-b", "https://short-b.org/riverton", short)
+    read_file(board, board.texts["short-a"], WIRE_QUOTE)
+    read_file(board, board.texts["short-b"], WIRE_QUOTE)
+    board.compare()
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="follows from the stated threshold (11.5: at least 0.6 of the SHORTER text's "
+    "shingles): two pages that each carry the whole wire story under more than about two "
+    "thirds of its length of other text are not near-identical to each other, so the same "
+    "story counts as two origins unless the plain story is fetched too; rule question for "
+    "the maintainer",
+)
+def test_one_story_buried_in_two_longer_pages_is_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    board = Run(tmp_path, capsys)
+    head, tail = CHROME["daily"]
+    first = head + WIRE + "\nMore news: " + UNRELATED + " " + REWRITTEN + tail
+    second = INDEPENDENT + "\nFrom the wire: " + WIRE + "\nSport: " + SPORTS
+    fetch_page(board, "first", "https://first-portal.com/riverton", first)
+    fetch_page(board, "second", "https://second-portal.org/riverton", second)
+    read_file(board, board.texts["first"], WIRE_QUOTE)
+    read_file(board, board.texts["second"], WIRE_QUOTE)
+    board.compare()
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+
+
+# Rule question (passes as the rules are written): a listed network's copy of an outlet's story
+
+
+def test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 network rule ("a supporting item with a listed site among the origins merged with
+    its own") applied to a text cluster, which says nothing about who copied whom: when a
+    listed site republishes an outlet's story, the outlet's supporting item adds no weight and
+    counts for no gate, and its support no longer offsets a contradiction. Pinned as written;
+    a rule question for the maintainer (a redirect merge knows the direction, a cluster does
+    not)."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent", "rewritten")
+    head, tail = CHROME["post"]
+    fetch_page(board, "network", NETWORK_URL, head + WIRE + tail)
+    board.read("daily", strength=10)  # supports: ln 10
+    board.read("independent", strength=10, direction="contradicts")  # -ln 10
+    board.read("rewritten", strength=3, direction="contradicts")  # -ln 3
+    board.compare("daily", "independent", "rewritten")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # score -ln 3
+    board.compare()  # the network's copy now clusters with the outlet's page
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"  # score -ln 30: the outlet's support is gone
+
+
+# 11.5 network rule through a text merge: the notes and network_sources
+
+
+def test_an_outlet_merged_with_a_listed_site_by_text_is_attributed_to_the_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 network rule: a supporting item with a listed site among the origins merged with
+    its own is listed as `not counted: <list name> lists <domain> as part of <network name>:
+    E<n> ...` and in the verdict's `network_sources`, as it is for a redirect merge (M9-05,
+    `test_a_merge_whose_root_is_the_listed_site_makes_the_copy_a_network_item`). The form
+    `E<n> carries origin network:<id>` is for an item *stored* as `network:<id>` only.
+
+    Through a text cluster the board merges the page's derived key `network:portal-kombat`
+    (`board_textmatch._page_origin`, claims mode), so `_network_of` finds a bare network id:
+    the verdict says E1 "carries origin network:portal-kombat" (E1 is stored as
+    `domain:dailycourier-news.com`) and `network_sources` is empty."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    head, tail = CHROME["post"]
+    fetch_page(board, "network", NETWORK_URL, head + WIRE + tail)
+    board.read("daily")
+    board.read("independent")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert load_board(board.run).evidence[0].origin == "domain:dailycourier-news.com"
+    assert not notes_with(report, "E1 carries origin network:")
+    assert [s.evidence for s in report.network_sources] == ["E1"]
+    assert [s.domain for s in report.network_sources] == ["pravda-fr.com"]
+
+
+# Hand edits and replaced records
+
+
+def test_a_claims_board_edited_to_media_mode_gets_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (media mode reads no comparison): an agent cannot switch a claims board to media
+    mode to escape the merges and the withholding: `check` refuses the edited board."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.read("herald")
+    board.compare()
+
+    def edit(doc: dict[str, Any]) -> None:
+        doc["mode"] = "media"
+
+    edit_board(board.run, edit)
+    assert verdict_code(board.run, capsys) != 0
+
+
+def test_a_copys_fetch_record_replaced_after_the_comparison_gives_no_support(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (stale comparison): the copy's fetch output, recorded again at its own path with
+    another text file after the comparison, leaves the old page unlisted (the item citing it is
+    a violation) and the new page in no comparison."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.read("herald")
+    board.compare()
+    url, text = PAGES["herald"]
+    new_txt, _ = record_fetch(
+        board.run, url, text + "\nUpdated.", fetch_rel=board.fetches["herald"]
+    )
+    assert verdict_code(board.run, capsys) == CHECK_FAILED
+    argv = ["evidence", "withdraw", "--run", str(board.run.path), "--id", "E2", "--why", "Gone."]
+    ok(argv, capsys)
+    read_file(board, new_txt, WIRE_QUOTE)
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{new_txt} is in none")
+
+
+def test_fetch_pointer_items_cannot_count_a_page_outside_the_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (pages counted through an `irr.fetch/1` pointer): before M9-07 no item may cite a
+    fetch item as `computed` (the schema declares no families) or `read` (refused schema), so a
+    page's origin cannot be counted around its `.txt`; an `inferred` item is the agent's."""
+    board = Run(tmp_path, capsys)
+    board.fetch("herald")
+    base = ["evidence", "add", "--run", str(board.run.path), "--target", "C1", "--direction"]
+    base += ["supports", "--strength", "10", "--file", board.fetches["herald"]]
+    base += ["--pointer", "/result/items/0", "--why", "The page."]
+    assert cli([*base, "--kind", "computed", "--family", "page"], capsys)[0] == 2
+    assert cli([*base, "--kind", "read", "--quote", "valleyherald.org"], capsys)[0] == 2
+    ok([*base, "--kind", "inferred", "--strength", "2"], capsys)
+    assert load_board(board.run).evidence[0].origin == "agent"

@@ -45,7 +45,7 @@ class TextEntry(BaseModel):
     file: RunRelativePath
     fetch: RunRelativePath | None = None
     pointer: Annotated[str, Field(pattern=r"^/result/items/(0|[1-9][0-9]*)$")] | None = None
-    url: Annotated[str, Field(min_length=1, max_length=8192)] | None = None
+    url: Annotated[str, Field(min_length=1)] | None = None  # as fetch.py recorded it
     origin: Annotated[str, Field(min_length=1, max_length=300)] | None
     words: Annotated[int, Field(ge=0)]
     too_short: bool
@@ -89,8 +89,8 @@ class Threshold(BaseModel):
 
 
 class TextmatchResult(BaseModel):
-    """`texts` in the record's order (pages `T1`... in the order of the given fetch outputs and
-    their items, then `INPUT`), `pairs` the near-identical ones only, `clusters` the connected
+    """`texts` in the record's order (pages `T1`... in the path order of the given fetch outputs
+    and then their items, then `INPUT`), `pairs` the near-identical ones only, `clusters` the connected
     components of those pairs (each in text order, sorted by its first member). A text in no
     cluster matched no other text; that says nothing about where it got its information."""
 

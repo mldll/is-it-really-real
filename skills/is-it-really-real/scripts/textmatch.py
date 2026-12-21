@@ -94,15 +94,24 @@ class Text:
     """One text to compare: its record entry and its shingle set."""
 
     entry: TextEntry
-    shingles: frozenset[tuple[str, ...]]
+    shingles: frozenset[int]
 
 
-def shingles(words: Sequence[str], size: int = SHINGLE_WORDS) -> frozenset[tuple[str, ...]]:
-    """The set of `size` consecutive words of `words` (empty for fewer words)."""
-    return frozenset(tuple(words[i : i + size]) for i in range(len(words) - size + 1))
+def shingles(words: Sequence[str], size: int = SHINGLE_WORDS) -> frozenset[int]:
+    """The set of `size` consecutive words of `words` (empty for fewer words), each kept as
+    the first 8 bytes of its BLAKE2b digest (deterministic across processes, unlike `hash`), so
+    500 long texts fit in memory; two distinct shingles share a key with negligible chance."""
+    return frozenset(
+        int.from_bytes(
+            hashlib.blake2b(
+                "\x1f".join(words[i : i + size]).encode("utf-8"), digest_size=8
+            ).digest()
+        )
+        for i in range(len(words) - size + 1)
+    )
 
 
-def near_identical(a: frozenset[tuple[str, ...]], b: frozenset[tuple[str, ...]]) -> bool:
+def near_identical(a: frozenset[int], b: frozenset[int]) -> bool:
     """Whether two shingle sets reach the containment threshold, compared exactly."""
     smaller = min(len(a), len(b))
     return smaller > 0 and Fraction(len(a & b), smaller) >= CONTAINMENT
@@ -221,16 +230,18 @@ def page_texts(
     run: RunDir, fetches: Sequence[str]
 ) -> tuple[list[Text], list[InputRef], list[InputRef]]:
     """Every fetched page item with a visible-text file of the `fetches` outputs (in the order
-    given, then item order; an output or a file listed twice is read once) as `T1`, `T2`...,
+    sorted by path, then item order, whatever order they are given in; an output or a file
+    listed twice is read once) as `T1`, `T2`...,
     the references of the fetch outputs and those of the text files read."""
     texts: list[Text] = []
     fetch_refs: list[InputRef] = []
     text_refs: list[InputRef] = []
     seen: set[str] = set()
-    for given in fetches:
+    loaded: dict[str, tuple[InputRef, FetchResult]] = {}
+    for given in fetches:  # every output checked first, then read in path order (determinism)
         ref, result = recorded_fetch(run, given)
-        if ref in fetch_refs:
-            continue
+        loaded.setdefault(ref.path, (ref, result))
+    for _, (ref, result) in sorted(loaded.items()):
         fetch_refs.append(ref)
         for index, item in enumerate(result.items):
             listed = item.text
