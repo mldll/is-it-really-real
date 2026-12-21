@@ -1,0 +1,119 @@
+# M9-07: Claims-mode gates (`SOURCE_QUOTED`, `FACTCHECK_RATED`) and `search.py`
+
+- Status: ready
+- Tags: none
+- Depends on: M9-04, M9-06
+- Read first: `docs/decisions/0036-claims-mode.md` (sections 5-6), ADR-0026 (fact-check gates), ADR-0015 section 2
+  (what a `read` item cites), `docs/EVIDENCE-RULES.md` sections 4, 7 and 11 ("Claims mode"), the "Follow-ups" of
+  the M9-04 and M9-06 specs, `irr_common/board_gates.py` (`untraced_reason`, `evaluate_gate_bytes`),
+  `irr_common/board_textmatch.py` (`_item_pages`, `_fetch_item_page`), `scripts/factcheck.py`
+  (`import`, the pattern of `search.py import`), `scripts/fetch.py` (`--candidates`, `claim_reviews`),
+  `irr_common/factcheck_rules.py`, `data/factcheckers.json`, `data/factcheck-ratings.json`,
+  `data/factcheck-sites.json`, `data/search-engines.json`
+
+## Goal
+
+Claims can now reach `SUPPORTED` and `CONTRADICTED` from real files: a quote from a fetched page gives
+`SOURCE_QUOTED`, and a listed fact-checker's ClaimReview rating gives `FACTCHECK_RATED`. Sources are found keylessly:
+the agent's own web search results are recorded with `search.py import` and fetched by `fetch.py --candidates`.
+
+## Deliverables
+
+- The board: `SOURCE_QUOTED` derived for claims-mode `read` items; the `FACTCHECK_RATED` predicate of
+  `irr.fetch/1`; a claims-mode `read` item may quote a ClaimReview's `claimReviewed`.
+- `scripts/search.py` (`links`, `import`), `irr_common/search_model.py` (`irr.search/1`); `fetch.py --candidates`
+  accepts an `irr.search/1` record.
+- `data/search-engines.json`: text-search templates (Google, Bing, DuckDuckGo) and EUvsDisinfo's database search;
+  `data/factcheck-sites.json`: StopFake and VoxCheck if `factcheckers.json` lists them.
+- `docs/EVIDENCE-RULES.md` (section 7 rows and "Claims mode"), `docs/DATA-SOURCES.md`, `docs/ARCHITECTURE.md`.
+- Tests with recorded pages (a fact-check page with ClaimReview markup rated false, one rated true, a mixed rating,
+  a page of an unlisted site with the same markup, a news page), and the evidence-auditor's attacks.
+
+## Interface
+
+**`SOURCE_QUOTED`** (derived by the board, claims mode only; no predicate): an item of kind `read` whose cited file
+is a fetched page's `.txt` (the existing `read` rules: a recorded `irr.fetch/1` output lists it, the quote is in it,
+the quote is not the requester's own words) carries `SOURCE_QUOTED`. Its origin is the page's (section 5 step 3,
+then M9-05). In media mode no item carries it.
+
+**`FACTCHECK_RATED`** (a predicate registered for `irr.fetch/1`, claims mode only): at a pointer
+`/result/items/<i>/claim_reviews/<j>` of a page item whose final URL's domain (or exact host) is a publisher of
+`data/factcheckers.json`, when the review's rating classes (`factcheck-ratings.json`) as `false_context`, `altered`
+or `ai_generated` (read as **false** for a text claim) or as `true`. The class is recorded in the tag's note. It
+counts for `CONTRADICTED` only on a contradicting item of a false class, and for `SUPPORTED` only on a supporting
+item of class `true`; any other combination is listed as `not counted: the rating <class> does not <direction> the
+claim`. `satire`, `mixed` and `ambiguous` give no tag.
+
+- A claims-mode `read` item may cite that pointer of a recorded `irr.fetch/1` output and must quote a part of that
+  object's `claimReviewed` (at least 8 letters or digits); in media mode, and at any other pointer of `irr.fetch/1`,
+  `read` stays refused (`READ_NOT_FETCHED`). Its origin is the page's.
+- In media mode the predicate gives nothing: `FACTCHECK_MATCH` and its kin are unchanged.
+
+**Tracing** (M9-04 follow-up): gate tags come only from outputs that trace to the input, and an `irr.fetch/1` record
+lists no inputs, so without a rule of its own no claims-mode gate could be reached. For these two tags, in claims
+mode only, it is enough that the `irr.fetch/1` output is a recorded output of this run with the ledger's bytes and
+this run's ID, the condition a `read` item quoting a fetched `.txt` already meets. It gives no other tag, and a
+`computed` item citing an `irr.fetch/1` output stays refused (`OUTPUT_UNTRACED`).
+
+**The page of a ClaimReview and the text comparison** (M9-06 follow-ups, EVIDENCE-RULES 11.5 "Withholding"): an item
+citing a ClaimReview pointer counts its page, so its claim's status waits until `textmatch.py` has compared that
+page's `.txt`; `board_textmatch._fetch_item_page` is reachable from this task on.
+
+**Rule question, asked before the merge.** An item citing a ClaimReview of a fetch item without a `text` counts a
+page that no comparison can hold. As the code stands nothing would wait for it, so a copy could count as a second
+independent source. Should the status wait (withheld, with a `missing:` note naming the page), or count the page?
+Recommended: wait, in both directions, as for a page not yet compared. The maintainer decides; the answer goes under
+"Decisions" and in EVIDENCE-RULES 11.5. (A page's `.html` body, named in the M9-06 follow-up, needs no rule: a `read`
+item cannot quote one, section 4.)
+
+**`search.py`**
+
+```text
+search.py links  --run DIR --query TEXT [--language CODE]
+search.py import --run DIR --results FILE --query TEXT [--engine NAME]
+```
+
+- `links` opens no connection: it records one search URL per text engine of `search-engines.json` for the query, the
+  EUvsDisinfo database search, and one `site:` search per listed fact-check site (by `--language`), as
+  `factcheck.py links` does.
+- `import` reads one URL per line (`#` comments and blank lines skipped; at most 50 URLs, `http(s)` only, each at most
+  2,048 characters, duplicates removed, order kept) and records them as candidates.
+- `irr.search/1`: `{"query", "language", "engine", "links": [{"engine", "url"}], "candidates": [{"id": "S1", "url"}]}`.
+  Discovery only, as `irr.factcheck/1`: no gate, cannot be quoted, origin `agent` for the whole record.
+- The query is the agent's neutral claim text, not the input's wording (SKILL procedure, M9-09); it is stored as
+  given.
+
+## Acceptance criteria
+
+1. A claims-mode `read` item quoting a fetched news page carries `SOURCE_QUOTED`; the same item in media mode does
+   not; a `read` item quoting a `.txt` the agent wrote is refused as today.
+2. The recorded false-rated review of a listed fact-checker gives `FACTCHECK_RATED` on a `read` item quoting its
+   `claimReviewed`, and one such contradicting item with score at or below -T makes the claim `CONTRADICTED`.
+3. The true-rated review supports; a false-rated one cited as supporting, a true-rated one cited as contradicting,
+   and the mixed rating are not counted; the unlisted site's identical markup gives no tag.
+4. A quote of `claimReviewed` that is not in it, and a claims-mode `read` item at another pointer of `irr.fetch/1`,
+   are refused (exit 2) and reported by `check`.
+5. Two `SOURCE_QUOTED` items from two domains, their pages compared in one `textmatch.py` output, give `SUPPORTED`;
+   before the comparison the claim is `UNVERIFIED` with the `missing:` note of 11.5.
+6. `search.py import` and `links` follow the script contract; `fetch.py --candidates <irr.search/1 record>` fetches
+   the imported URLs; `import` refuses more than 50 URLs, non-http(s) URLs and an empty file (exit 2).
+7. Media mode is unchanged (the case suite passes).
+8. The evidence-auditor finds no way to a claims-mode gate from an unlisted fact-checker, an agent-written file or a
+   discovery record.
+9. Tracing: an `irr.fetch/1` output that is not in the ledger, was changed after it was recorded, or belongs to
+   another run gives neither tag; a `computed` item citing an `irr.fetch/1` output is refused as today.
+10. A supporting item citing a ClaimReview pointer leaves its claim `UNVERIFIED` until its page's `.txt` is compared;
+    a contradicting one likewise.
+11. An item citing a ClaimReview of a fetch item without a `text` behaves as the maintainer decides under "Rule
+    question", tested in both directions; a `read` item quoting a page's `.html` body is refused as today.
+
+## Out of scope
+
+A keyed web search API (I-032); the report (M9-08); deciding whether a review rates *this* claim (the agent's
+reading, stated in `references/claims-method.md`, M9-09).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups
