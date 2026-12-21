@@ -89,10 +89,11 @@ class Threshold(BaseModel):
 
 
 class TextmatchResult(BaseModel):
-    """`texts` in the record's order (pages `T1`... in the path order of the given fetch outputs
-    and then their items, then `INPUT`), `pairs` the near-identical ones only, `clusters` the connected
-    components of those pairs (each in text order, sorted by its first member). A text in no
-    cluster matched no other text; that says nothing about where it got its information."""
+    """`texts` in the record's order (pages `T1`... in the path order of the given fetch
+    outputs and then their items, then `INPUT`), `pairs` the near-identical ones only,
+    `clusters` the connected components of those pairs (each in text order, sorted by its first
+    member). A text in no cluster matched no other text; that says nothing about where it got
+    its information."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
