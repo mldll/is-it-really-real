@@ -491,7 +491,8 @@ value.
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and
   reported by `check` (`MERGE_UNSUPPORTED`). Merges are transitive (union-find) and apply to
   **supporting items only**: contradicting items keep their own origins, so a merge can reduce
-  support that rests on copies but never weakens a contradiction.
+  support that rests on copies but never weakens a contradiction. Claims mode differs (11.5):
+  there merges apply to contradicting items too.
 - **Declared origins:** an output schema that measures only the subject declares the origin its
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
   `irr.keyframes/1`, registered in `irr_common/gates/`; `irr.keyframes/1` counts in the
@@ -1313,8 +1314,8 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
   contradicting one still counts. Media mode derives no `network:` origin.
 - **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
-  `irr.textmatch/1` output of the run clusters never count as two origins for `SUPPORTED`,
-  whether or not an item cites the comparison, and a page clustered with the input text is the
+  `irr.textmatch/1` output of the run clusters never count as two origins, for `SUPPORTED` or
+  `CONTRADICTED`, whether or not an item cites the comparison, and a page clustered with the input text is the
   input's own origin. `SUPPORTED` is never given while a page a claim's supporting items count
   is missing from every single latest comparison that holds the others, or while a latest
   comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
@@ -1387,8 +1388,10 @@ media-mode tag: E<n> carries <TAG> for C<n> (<direction>), which decides nothing
 an item that is not a gate item (8.0) is listed as `not counted:` with its reason, as in media
 mode.
 
-Origins count as in section 5: canonical origins after the board's merges for supporting items,
-their own origins for contradicting items (a merge never weakens a contradiction). Two origin
+Origins count as in section 5, except that merges apply to contradicting items too: canonical
+origins after the board's merges for every item, so copies of one denial (one site under two
+names, near-identical page text) are one origin against a claim, as copies of one report are one
+origin for it (decided by the maintainer on 2026-12-21, M9-06). Two origin
 rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
 withholds by page text; the board applies them, the agent cannot change them.
 
@@ -1436,11 +1439,11 @@ withholds by page text; the board applies them, the agent cannot change them.
   smallest), deriving each page's origin as for a `read` item quoting its `.txt` (section 5 step
   3 and the network rule above), never from the record; a listed site's page merges both its
   `domain:` key and its network's key, so an item joined to it is attributed to the list that
-  names the site. A cluster holding the input text also
-  merges into the input's origin, and its pages' origins are the input's own (the rule above),
-  also for a pasted text without a URL. Like every merge these count for supporting items only,
-  so they can only lower a count of origins; nothing is stored on the board, and `show` and
-  `rank` do not apply them.
+  names the site. A cluster holding the input text also merges into the input's origin, and its
+  pages' origins are the input's own (the rule above), also for a pasted text without a URL.
+  Like every merge in claims mode these count for supporting and contradicting items, so they
+  can only lower a count of origins; nothing is stored on the board, and `show` and `rank` do
+  not apply them.
 
   **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
   `computed` and `read` items count (the fetched `.txt` a `read` item quotes; the visible text
@@ -1453,8 +1456,8 @@ withholds by page text; the board applies them, the agent cannot change them.
   latest `irr.textmatch/1` output cannot be read as recorded (missing, changed, malformed, of
   another run, or listing a text it does not name among its inputs), what it merged is unknown
   and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
-  recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new run`. `CONTRADICTED` is not withheld:
-  merges apply to supporting items only. Media mode ignores `irr.textmatch/1` (no merge, no
+  recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new
+  run`. `CONTRADICTED` is not withheld. Media mode ignores `irr.textmatch/1` (no merge, no
   withholding), and `textmatch.py` refuses a media run.
 
   A near-identical pair says two pages share most of their wording, not who copied whom, nor

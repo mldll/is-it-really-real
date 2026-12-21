@@ -1,7 +1,8 @@
 """Rules that derive results from the board: origins, independence, scoring, statuses, verdict.
 
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved to
-canonical origins (union-find) for supporting items only, items are grouped by `(target, direction,
+canonical origins (union-find) for supporting items only (in claims mode for contradicting items
+too, section 11.5), items are grouped by `(target, direction,
 counted origin, group_label)` (the cited schema for schemas that measure the subject or resolve an
 origin, else family-or-kind, `group_keys`), each group counts once with its maximum strength, and
 detector output shares the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`).
@@ -208,12 +209,18 @@ def group_label(item: Evidence) -> str:
     return item.kind
 
 
-def counted_origin(item: Evidence, canon: Mapping[str, str]) -> str:
+def counted_origin(item: Evidence, canon: Mapping[str, str], mode: Mode = "media") -> str:
     """The origin an item counts under: its canonical origin (`canonical_origins`) when it
-    supports its target, its own origin when it contradicts it. Merges apply to supporting
-    items only (ADR-0015 section 5): a copy of the same picture does not show that two sites
-    copied each other's statement, so a merge never weakens a contradiction."""
-    return canon.get(item.origin, item.origin) if item.direction == "supports" else item.origin
+    supports its target, its own origin when it contradicts it in media mode. In media mode
+    merges apply to supporting items only (ADR-0015 section 5): a copy of the same picture does
+    not show that two sites copied each other's statement, so a merge never weakens a
+    contradiction there. In claims mode a merge joins pages that carry one statement (a
+    redirect, a near-identical text), so contradicting items count under their canonical origin
+    too (EVIDENCE-RULES 11.5, decided by the maintainer on 2026-12-21): copies of one denial are
+    one origin against a claim, as copies of one report are one origin for it."""
+    if item.direction == "supports" or mode == "claims":
+        return canon.get(item.origin, item.origin)
+    return item.origin
 
 
 def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
@@ -221,7 +228,12 @@ def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
     group_label)` (section 5, `counted_origin`); items with the same key are one group."""
     canon = canonical_origins(board)
     return {
-        item.id: (item.target, item.direction, counted_origin(item, canon), group_label(item))
+        item.id: (
+            item.target,
+            item.direction,
+            counted_origin(item, canon, board.mode),
+            group_label(item),
+        )
         for item in board.evidence
     }
 
@@ -349,7 +361,8 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
     Items are grouped by `(target, direction, counted origin, group_label)` (merges apply to
-    supporting items only, `counted_origin`); a group counts
+    supporting items only, in claims mode to contradicting items too, `counted_origin`); a
+    group counts
     once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
     `supports` and `-ln(strength)` for `contradicts`. The detector parts of the groups
     (`_split`) share the aggregate cap per target and direction. Sums and the cap are computed
@@ -816,6 +829,7 @@ class _View:
     withdrawn_origins: Mapping[str, str | None] = field(default_factory=dict)
     hold_origins: frozenset[str] = frozenset()
     ai_origins: Mapping[str, str] = field(default_factory=dict)
+    mode: Mode = "media"
 
     def ai_origin(self, item: Evidence) -> str:
         """The origin `item` counts under in the AI corroboration (8.1 step 2): the canonical
@@ -875,7 +889,7 @@ class _View:
         return [e for e in items if tag in self.tags_of(e)]
 
     def origin_of(self, item: Evidence) -> str:
-        return counted_origin(item, self.canon)
+        return counted_origin(item, self.canon, self.mode)
 
     def origins(self, items: Iterable[Evidence]) -> list[str]:
         return sorted({self.origin_of(e) for e in items})
@@ -1589,6 +1603,7 @@ def board_view(
         withdrawn_origins=dict(facts.withdrawn_origins),
         hold_origins=facts.hold_origins,
         ai_origins=dict(facts.ai_origins),
+        mode=board.mode,
     )
 
 

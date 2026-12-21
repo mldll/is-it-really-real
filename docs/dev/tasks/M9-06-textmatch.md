@@ -95,11 +95,11 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   counts a page (the fetched `.txt` it quotes, or the text of the `irr.fetch/1` item its pointer is inside), whatever
   its strength or tags, not only gate items: an item below the gate floor still adds weight, and an excluded item's
   page can still join others to a listed or the input's origin. Stricter than the spec's "supporting gate item";
-  for the maintainer.
+  approved by the maintainer on 2026-12-21.
 - **D3 One comparison holds every page of a claim.** A page compared in one record and another page in a second
   record were never compared with each other, so they could be two copies counted as two origins; `SUPPORTED` waits
   until one latest record holds all of a claim's pages (by path and sha256). Stricter than the spec's "is not a text
-  of a latest output"; for the maintainer.
+  of a latest output"; approved by the maintainer on 2026-12-21.
 - **D4 An unreadable latest comparison** withholds `SUPPORTED` from every claim, not only from claims with pages:
   what it merged is unknown. A ledger that cannot be read counts as one.
 - **D5 Origins are derived again by the board** for every compared page, as for a `read` item quoting its `.txt`
@@ -124,6 +124,17 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   `.txt` at add and check time (`tests/test_board_claims_textmatch.py`).
 - **D13 The M9-05 attack** `test_a_page_holding_the_input_text_does_not_support_it` stays a strict xfail, now as the
   stated limit of short texts: its input has 27 words, so `textmatch.py` does not compare it.
+- **D15 Merges join contradicting origins in claims mode** (the M9-04 open question, decided by the maintainer
+  on 2026-12-21): `board_rules.counted_origin` counts a contradicting item under its canonical origin in claims mode,
+  in the score and the gates, so copies of one denial (a redirect, a near-identical text) are one origin against a
+  claim. Media mode is unchanged. EVIDENCE-RULES section 5, 11.5 and I29 say so; the M9-04 strict xfail
+  `test_a_merge_joins_contradicting_origins_in_claims_mode` now passes.
+- **D16 Texts under 40 words stay uncompared** (a stated limit, decided by the maintainer on 2026-12-21); exact
+  containment for short texts is a follow-up.
+- **D17 Kept as written** (decided by the maintainer on 2026-12-21): the network rule applies through a text cluster
+  although a cluster does not say who copied whom
+  (`test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item`); the `docs/LIMITATIONS.md` bullet
+  "Copies are found by shared wording only" is approved as worded, without homoglyph or buried copies.
 
 ## Outcome
 
@@ -133,7 +144,8 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   time, makes pages clustered with the input the input's origin, and withholds `SUPPORTED` while a counted page is in
   no comparison, the pages are split across records, or a comparison cannot be read (D2-D4).
 - `docs/EVIDENCE-RULES.md` 11.5 and invariant I29, `docs/ARCHITECTURE.md` and `docs/LIMITATIONS.md` describe it.
-- Deviation: D2 and D3 are stricter than the spec and wait for the maintainer.
+- Deviations: D2 and D3 are stricter than the spec (approved); D15 changes how contradicting items count in
+  claims mode (decided).
 
 ## Follow-ups
 
@@ -151,13 +163,8 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   on a bad ledger first) and is untested.
 - By M9-07: an item citing a fetch item without a `text` counts that page's origin, but no comparison can hold it, so
   nothing waits for it; decide whether `SUPPORTED` should wait (evidence-auditor rule question).
-- By M9 close: a text cluster does not say who copied whom, so a listed site that republishes an outlet's story makes
-  the outlet's supporting item a network item (no weight), which can turn `UNVERIFIED` into `CONTRADICTED`
-  (`test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item`); a redirect merge knows the
-  direction. Rule question for the maintainer.
-- By M9 close: `docs/LIMITATIONS.md` names translated, summarised and rewritten copies; copies with look-alike
-  letters (homoglyphs) and a story buried in two much longer pages (strict xfail
-  `test_one_story_buried_in_two_longer_pages_is_one_origin`) are not found either; the wording needs the maintainer.
+- Backlog: exact containment (word sequences) for texts under 40 words, so a page reposting a short input is found
+  to be its origin (D16; the M9-05 strict xfail `test_a_page_holding_the_input_text_does_not_support_it`).
 - By M9 close: `irr.textmatch/1` (like `irr.crop/1`) declares no origin or resolver, which section 5 says every
   production schema does; the repository check `schemas_without_origin` (`tests/test_board_detectors.py`) scans only
   `SCHEMA` constants defined in `scripts/*.py`, so it misses a schema imported from `irr_common`.

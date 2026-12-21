@@ -594,8 +594,9 @@ class OriginMerge(BaseModel):
 
     `file` and `pointer` name one object of a recorded output whose registered merge links
     include the pair (ADR-0015 section 5; `board_evidence.add_merge`). Merges are transitive
-    (EVIDENCE-RULES section 5) and apply to supporting items only, so a merge never adds a
-    group and never weakens a contradiction. A board written before `pointer` existed loads
+    (EVIDENCE-RULES section 5) and apply to supporting items only (in claims mode to
+    contradicting items too, 11.5), so a merge never adds a group, and in media mode never
+    weakens a contradiction. A board written before `pointer` existed loads
     with None, and `check` reports the merge as `MERGE_UNSUPPORTED`.
     """
 

@@ -135,14 +135,9 @@ def test_check_refuses_an_input_text_that_init_would_not_write(
     assert verdict_code(run, capsys) == CHECK_FAILED, verdict(run, capsys).verdict
 
 
-# --- A2: copies on merged origins against a claim (open question) ---------------------------
+# --- A2: copies on merged origins against a claim (decided 2026-12-21) ----------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="question for the maintainer, by M9-06 (M9-04 Follow-ups): should origin merges "
-    "join contradicting origins in claims mode?",
-)
 def test_a_merge_joins_contradicting_origins_in_claims_mode(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -152,8 +147,8 @@ def test_a_merge_joins_contradicting_origins_in_claims_mode(
     `CONTRADICTED` without any `FACTCHECK_RATED`, and the verdict is `CONTRADICTED` with `high`
     confidence (ratio 1/400 from "two origins"). In media mode no contradiction needs two
     origins, so section 5 never had to decide this; the M9-04 Follow-ups record it as an open
-    question (`test_a_merge_does_not_weaken_a_contradiction` tests the current rule). This test
-    states the fail-closed answer; it passes if the maintainer decides that way."""
+    question. The maintainer decided the fail-closed answer on 2026-12-21 (M9-06): in claims mode
+    merges join contradicting origins too (11.5)."""
     run = claims_run(tmp_path, capsys)
     claim(run, capsys)
     two_quoted("contradicts")(run, capsys)

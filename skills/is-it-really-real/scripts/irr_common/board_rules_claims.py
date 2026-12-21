@@ -12,8 +12,10 @@ gates differ (ADR-0036 section 5):
   `FACTCHECK_RATED` from at least two canonical origins;
 - otherwise `UNVERIFIED`.
 
-Origins count as in media mode (`board_rules.counted_origin`, EVIDENCE-RULES section 5): merges
-apply to supporting items only, so a merge never weakens a contradiction. Two origin rules of
+Origins count as in section 5 (`board_rules.counted_origin`), except that in claims mode merges
+apply to contradicting items too (11.5, decided by the maintainer on 2026-12-21): copies of one
+denial are one origin against a claim, as copies of one report are one origin for it. Two origin
+rules of
 ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then narrow the gate items:
 
 - an item of a listed influence network (its origin `network:<id>`, a `domain:` of a listed
@@ -91,8 +93,9 @@ _SHOWN_PAGES = 5  # page files a note names before "and <n> more"
 def with_text_merges(board: Board, texts: TextFacts) -> Board:
     """`board` with the merges of the run's text comparisons added (ADR-0036 section 4 rule 3):
     the origins of each cluster's pages are joined, and a cluster holding the input text joins
-    the input's origin. Merges count for supporting items only (section 5), so they can only
-    lower a count of origins. The stored board is not changed; this is what the verdict counts.
+    the input's origin. In claims mode merges count for supporting and contradicting items alike
+    (11.5), so they can only lower a count of origins, either way. The stored board is not
+    changed; this is what the verdict counts.
     """
     if not texts.clusters:
         return board
@@ -300,7 +303,8 @@ def _tag_uses(view: _View, rules: _Origins, target: str, direction: Direction) -
 
 
 def _gate_origins(view: _View, items: Iterable[Evidence]) -> list[str]:
-    """The counted origins of `items` (section 5: merges for supporting items only)."""
+    """The counted origins of `items` (section 5 and 11.5: in claims mode merges apply to both
+    directions)."""
     return view.origins(items)
 
 

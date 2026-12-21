@@ -4,7 +4,7 @@ ADR-0036 section 4 rule 3, EVIDENCE-RULES 11.5 "Near-identical page text", invar
 The evidence-auditor's attacks for acceptance criterion 7: find a way to count two members of
 one cluster as two origins, to reach `SUPPORTED` from copies of one text without a comparison
 (or with a partial, forged, edited or stale one), to let a page holding the input text (40 words
-or more) support the input's claims, or to make a merge weaken a contradiction. A passing test
+or more) support the input's claims, or to count copies of one denial as two origins. A passing test
 is an attack that held (the board merged, withheld or refused as the rules say); a failing test
 is an attack that reaches a status I29 or 11.5 forbids (a hole); a strict `xfail` is an attack
 that succeeds where the rules state and accept the gap. Each docstring names the rule it
@@ -454,29 +454,29 @@ def test_a_page_holding_the_input_waits_for_a_comparison(
     assert notes_with(report, f"{board.texts['quoting']} is in none")
 
 
-# 11.5: a merge never weakens a contradiction
+# 11.5 (decided 2026-12-21): in claims mode a merge joins contradicting copies too
 
 
-def test_contradicting_copies_below_t_each_still_add_up(
+def test_contradicting_copies_count_once_in_the_score(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """11.5 / section 5: two contradicting copies keep their own origins in the score too: at
-    strength 5 each (ln 25 together, ln 5 if merged) the claim is still `CONTRADICTED`."""
+    """11.5: two contradicting copies are one origin in the score too: at strength 5 each they
+    score -ln 5 (not -ln 25) and give no `CONTRADICTED` from two origins."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "herald")
     board.read("daily", strength=5, direction="contradicts")
     board.read("herald", strength=5, direction="contradicts")
     board.compare()
     report = board.verdict()
-    assert report.claims["C1"] == "CONTRADICTED"
-    assert report.scores["C1"] == pytest.approx(-3.2188758)  # -ln 25
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert report.scores["C1"] == pytest.approx(-1.6094379)  # -ln 5
 
 
 def test_an_unreadable_comparison_does_not_withhold_a_contradiction(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """11.5: `CONTRADICTED` is not withheld while a comparison cannot be read (merges apply to
-    supporting items only), and the broken record does not turn it into `SUPPORTED` either."""
+    """11.5 as it stands: `CONTRADICTED` is not withheld while a comparison cannot be read, and
+    the broken record does not turn it into `SUPPORTED` either."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent")
     board.read("daily", direction="contradicts")
@@ -552,8 +552,8 @@ def test_two_identical_short_pages_are_one_origin(
     reason="follows from the stated threshold (11.5: at least 0.6 of the SHORTER text's "
     "shingles): two pages that each carry the whole wire story under more than about two "
     "thirds of its length of other text are not near-identical to each other, so the same "
-    "story counts as two origins unless the plain story is fetched too; rule question for "
-    "the maintainer",
+    "story counts as two origins unless the plain story is fetched too; kept as it is by the "
+    "maintainer on 2026-12-21 (docs/LIMITATIONS.md's wording stays)",
 )
 def test_one_story_buried_in_two_longer_pages_is_one_origin(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -570,7 +570,7 @@ def test_one_story_buried_in_two_longer_pages_is_one_origin(
     assert board.verdict().claims["C1"] == "UNVERIFIED"
 
 
-# Rule question (passes as the rules are written): a listed network's copy of an outlet's story
+# Decided (kept as written, 2026-12-21): a listed network's copy of an outlet's story
 
 
 def test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item(
@@ -579,9 +579,9 @@ def test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item(
     """11.5 network rule ("a supporting item with a listed site among the origins merged with
     its own") applied to a text cluster, which says nothing about who copied whom: when a
     listed site republishes an outlet's story, the outlet's supporting item adds no weight and
-    counts for no gate, and its support no longer offsets a contradiction. Pinned as written;
-    a rule question for the maintainer (a redirect merge knows the direction, a cluster does
-    not)."""
+    counts for no gate, and its support no longer offsets a contradiction. A redirect merge
+    knows the direction, a cluster does not; the maintainer kept the rule as written on
+    2026-12-21."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent", "rewritten")
     head, tail = CHROME["post"]

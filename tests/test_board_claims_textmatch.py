@@ -143,17 +143,20 @@ def test_a_rewrite_is_not_found(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert board.verdict().claims["C1"] == "SUPPORTED"
 
 
-def test_a_merge_does_not_join_contradicting_copies(
+def test_a_merge_joins_contradicting_copies(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Section 5 as it stands: merges apply to supporting items only, so two contradicting
-    copies keep two origins (the question for the maintainer in the M9-04 attacks)."""
+    """11.5 (decided by the maintainer on 2026-12-21): in claims mode merges apply to
+    contradicting items too, so two contradicting copies of one story are one origin: no
+    `CONTRADICTED` from two origins, and one origin's weight in the score."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "herald")
     board.read("daily", direction="contradicts")
     board.read("herald", direction="contradicts")
     board.compare()
-    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
 
 
 # AC3: SUPPORTED waits for a comparison of every page it counts
