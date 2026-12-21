@@ -1419,10 +1419,13 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
   item whose rating is of a false class (`false_context`, `altered`, `ai_generated`), and for
   `SUPPORTED` only on a supporting item of class `true`. Any other combination is listed as `not
   counted: the rating <class> does not support|contradict the claim: E<n> carries
-  FACTCHECK_RATED for C<n> (<direction>), which adds no weight`: the item is no gate item and adds
-  nothing to the score, as an item of a listed network, so a "False" review cited as support
-  cannot lift weak sources over the threshold. An item whose review gives no tag (a mixed rating,
-  an unlisted site's review) keeps its weight, as any `read` item does. The false classes hold
+  FACTCHECK_RATED for C<n> (<direction>)`: the item is no gate item. A **false rating cited as
+  support** (by an item of any kind) also adds nothing to the score, as an item of a listed
+  network, so it cannot lift weak sources over the threshold; its note ends `, which adds no
+  weight`. A true rating cited as contradicting keeps its weight: a true rating of the opposite
+  statement does speak against the claim. An item whose review gives no tag (a mixed rating, an
+  unlisted site's review, an archived copy of a review page) keeps its weight, as does a quote of
+  the review page's own text: the board cannot tell what a quoted sentence means (stated limit). The false classes hold
   ratings such as "missing context", and "mostly true" is a true rating: the verdict shows the
   note with the rating as the page states it.
 

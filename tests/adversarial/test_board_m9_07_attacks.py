@@ -739,3 +739,315 @@ def test_a_page_fetched_again_after_the_verdict_is_seen(board: Board) -> None:
     write_test_output(board.run, record, doc["result"], inputs=[], schema="irr.fetch/1")
     assert "FILE_CHANGED" in issue_codes(board.run, board.capsys)
     assert cli(["verdict", "--run", str(board.run.path)], board.capsys)[0] == CHECK_FAILED
+
+
+# Re-audit of the fixes: ratings read as a whole, other hosts, empty pages
+
+
+def supported_with(board: Board, *reviews: dict[str, Any]) -> str:
+    """The claim's status with the page's first review and one news page supporting it."""
+    record, _ = board.record(TRUE_URL, *reviews, text=BODIES[TRUE_URL])
+    assert board.cite(record, "supports") == 0
+    board.news()
+    board.compare()
+    return board.status()
+
+
+@pytest.mark.parametrize("rating", ["True", "Mostly true", "Correct", "Verdadero", "Vrai"])
+def test_a_plain_true_rating_still_supports(board: Board, rating: str) -> None:
+    """The control of the next three attacks (section 7)."""
+    assert supported_with(board, review(rating)) == "SUPPORTED"
+
+
+@pytest.mark.parametrize(
+    "rating",
+    [
+        "Wrong. The correct figure is 85",
+        "Inaccurate. The correct number is 85",
+        "Exaggerated. The true figure is 85",
+        "The correct number is 85",
+        "Unproven whether it is true",
+        "Anything but true",
+        "Ain't true",
+        "Un-true",
+        "Niemals richtig",
+        "Rien de vrai",
+        "Nada verdadero",
+        "Nada verdadeiro",
+        "Niet correct",
+        "True?",
+        "\u274c True",
+        "True: false",
+        "T\u0336r\u0336u\u0336e\u0336",
+        "(Un)true",
+        "Correct attribution",
+    ],
+)
+def test_another_wording_of_a_denial_never_supports(board: Board, rating: str) -> None:
+    """I30, section 7: a rating supports only when the whole of it says "true"; one that calls the
+    claim wrong, in whatever words, and names the true figure gives no tag."""
+    assert supported_with(board, review(rating)) == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    "rating",
+    [
+        "Somewhat true",
+        "Half correct",
+        "Barely accurate",
+        "Almost correct",
+        "Kaum richtig",
+        "Halb richtig",
+        "Teils richtig",
+        "\u00c0 moiti\u00e9 vrai",
+        "Presque vrai",
+        "Medio verdadero",
+        "Casi verdadero",
+        "Meio verdadeiro",
+        "Quase verdadeiro",
+        "\u0427\u0430\u0441\u0442\u043a\u043e\u0432\u043e \u043f\u0440\u0430\u0432\u0434\u0430",
+        "\u041c\u0430\u0439\u0436\u0435 \u043f\u0440\u0430\u0432\u0434\u0430",
+    ],
+)
+def test_another_wording_of_a_hedge_never_supports(board: Board, rating: str) -> None:
+    """Section 7: a hedge, with any adverb and in any language, is not on the list of true
+    ratings."""
+    assert supported_with(board, review(rating)) == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    "name", ["Not true", "False: the true figure is 85", "Mixture", "Satire", "Fake", "Half true"]
+)
+def test_a_name_that_denies_a_true_alternate_name_gives_no_tag(board: Board, name: str) -> None:
+    """Section 7: a review whose `alternateName` and `name` do not agree gives no tag."""
+    assert supported_with(board, review("True", name=name)) == "UNVERIFIED"
+
+
+@pytest.mark.parametrize("name", ["Not false", "True", "Baseless to call it false", "Mixture"])
+def test_a_name_that_denies_a_false_alternate_name_gives_no_tag(board: Board, name: str) -> None:
+    """Section 7, the other direction."""
+    record, _ = board.record(FALSE_URL, review("False", name=name), text=BODIES[FALSE_URL])
+    assert board.cite(record, "contradicts") == 0
+    assert board.tags() == [[]]
+
+
+@pytest.mark.parametrize("form", ["utf-8", "xn"])
+def test_a_redirect_to_a_look_alike_host_gives_no_rating(board: Board, form: str) -> None:
+    """I30: the final URL names the host that answered, also when a `Location` header names it."""
+    host = "le\u00dfurligneurs.eu"
+    ascii_host = httpx.URL(f"https://{host}/").raw_host.decode("ascii")
+    target = f"https://{host if form == 'utf-8' else ascii_host}/a"
+    asked: list[str] = []
+
+    class Site(Web):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            asked.append(request.url.raw_host.decode("ascii"))
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404, content=b"")
+            if request.url.host == "riverton-news.com":
+                headers = [(b"location", target.encode("utf-8"))]
+                return httpx.Response(302, headers=headers)
+            body = page(markup("False"), body=BODIES[FALSE_URL])
+            return httpx.Response(200, content=body, headers={"content-type": "text/html"})
+
+    with Site({}).client(board.tmp_path) as client:
+        doc, path = fetch.run_fetch(
+            board.run, [fetch.Request(url="https://riverton-news.com/go")], client=client,
+            inputs=[], params={}, out=None, throttle=Throttle(enabled=False),
+        )  # fmt: skip
+    item = doc.result.items[0]
+    assert item.outcome == "fetched"
+    assert asked[-1] == ascii_host
+    assert item.final_url == f"https://{ascii_host}/a"
+    board.fetches.append(board.run.relative(path))
+    board.cite(board.fetches[-1], "contradicts")
+    board.compare()
+    assert all(not tags for tags in board.tags())
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["LE\u1e9eURLIGNEURS.eu", "www.le\u00dfurligneurs.eu", "le\u00dfurligneurs\u3002eu",
+     "ful\u212afact.org"],
+)  # fmt: skip
+def test_no_other_spelling_of_a_host_becomes_a_listed_one(board: Board, host: str) -> None:
+    """I30: upper case, a subdomain, an ideographic dot, a letter that lower-cases to ASCII: never
+    a listed name for another host."""
+    body = page(markup("False"), body=BODIES[FALSE_URL])
+    record, item, hosts = live_fetch(board, f"https://{host}/a", body)
+    if item.outcome == "fetched":
+        assert not {"lessurligneurs.eu", "fullfact.org"} & set(hosts)
+        board.cite(record, "contradicts")
+    assert all(not tags for tags in board.tags())
+
+
+def test_an_input_url_on_a_look_alike_host_is_set_from_its_fetch(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.1: the input's URL and the fetch record are compared in the same form."""
+    board = Board.__new__(Board)
+    board.tmp_path, board.capsys, board.fetches = tmp_path, capsys, []
+    url = "https://le\u00dfurligneurs.eu/post"
+    board.run = run_of(ok(init_argv(tmp_path, "--mode", "claims", "--url", url), capsys))
+    record, item, hosts = live_fetch(board, url, page(body=POST))
+    assert hosts[-1] in item.final_url
+    argv = ["input", "set", "--run", str(board.run.path), "--fetch", record]
+    ok([*argv, "--pointer", "/result/items/0"], capsys)
+    assert issue_codes(board.run, capsys).keys() <= {"NO_CLAIMS", "NO_EVIDENCE"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["&nbsp;", "&#8203;&#8288;", "&shy;", "&#12644;", "<br><br>", "&#10240;", "<div hidden>w</div>",
+     "<noscript></noscript><script>document.write('x')</script>"],
+)  # fmt: skip
+def test_a_page_of_invisible_characters_holds_the_status(board: Board, body: str) -> None:
+    """11.5 "Withholding": characters that show nothing are no visible text."""
+    record, _, _ = live_fetch(board, FALSE_URL, page(markup("False"), body=body))
+    assert board.cite(record, "contradicts") == 0
+    board.compare()
+    assert board.status() == "UNVERIFIED"
+
+
+# 11.5 "Direction of a rating": a false rating cited as support adds no weight
+
+
+def weak_sources(board: Board, direction: str = "supports") -> None:
+    """Two independent quotes of 1.5 each: below T, whatever a misread rating adds."""
+    for url, text, quote in (
+        (NEWS_URL, PAGES["independent"][1], NEWS_QUOTE),
+        ("https://riverton-times.com/a", BODIES[TRUE_URL], "adds up to 1,204 names"),
+    ):
+        _, rel = board.record(url, text=text)
+        ok(board.argv(rel, quote, direction=direction, strength=1.5), board.capsys)
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["misread-first", "misread-last"])
+def test_a_misread_rating_lifts_no_weak_sources(board: Board, first: bool) -> None:
+    """11.5: a "False" review cited as support adds nothing, whatever the order of the items."""
+    if not first:
+        weak_sources(board)
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "supports") == 0
+    if first:
+        weak_sources(board)
+    board.compare()
+    report = board.verdict()
+    assert report.scores["C1"] == pytest.approx(2 * math.log(1.5))
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert has(report, "which adds no weight")
+
+
+def test_a_true_rating_of_the_opposite_statement_still_disputes_the_claim(board: Board) -> None:
+    """11.5: a "True" review cited as contradicting is no gate item but keeps its weight; without
+    it two quotes at 4 (ratio 16) would give SUPPORTED to a claim a fact-checker disputes."""
+    for url, text, quote in (
+        (NEWS_URL, PAGES["independent"][1], NEWS_QUOTE),
+        ("https://riverton-times.com/a", BODIES[TRUE_URL], "adds up to 1,204 names"),
+    ):
+        _, rel = board.record(url, text=text)
+        ok(board.argv(rel, quote, strength=4), board.capsys)
+    record, _ = board.record(FALSE_URL, review("True"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "contradicts") == 0
+    board.compare()
+    report = board.verdict()
+    assert report.scores["C1"] == pytest.approx(math.log(16 / 10))
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert has(report, "not counted: the rating true does not contradict the claim: E3")
+
+
+@pytest.mark.parametrize(("kind", "strength"), [("inferred", 2), ("read", 1.2)])
+def test_a_dropped_weight_is_always_stated(board: Board, kind: str, strength: float) -> None:
+    """11.5: also an `inferred` item and one below the gate floor name the reason."""
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    argv = board.argv(record, CLAIMED, "--pointer", REVIEW, kind=kind, strength=strength)
+    ok(argv, board.capsys)
+    board.compare()
+    report = board.verdict()
+    assert report.scores["C1"] == pytest.approx(0)
+    assert has(report, "not counted: the rating false_context does not support the claim: E1")
+    assert has(report, "which adds no weight")
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["misread-first", "misread-last"])
+def test_a_misread_rating_neither_hides_nor_raises_its_group(board: Board, first: bool) -> None:
+    """Section 5 and 11.5: the group of the page keeps the maximum of its counted items: the
+    page's quote at 4, not the misread review at 10, and not nothing."""
+    record, text = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    quoted = board.argv(text, "gave us its own log", strength=4)
+    if not first:
+        ok(quoted, board.capsys)
+    assert board.cite(record, "supports") == 0
+    if first:
+        ok(quoted, board.capsys)
+    board.compare()
+    assert board.verdict().scores["C1"] == pytest.approx(math.log(4))
+
+
+def test_a_misread_rating_adds_nothing_through_a_merge(board: Board) -> None:
+    """11.5: joined by near-identical text to a counted quote, it does not lend it its strength."""
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "supports") == 0
+    _, copy = board.record("https://riverton-times.com/copy", text=BODIES[FALSE_URL])
+    ok(board.argv(copy, "gave us its own log", strength=2), board.capsys)
+    board.compare()
+    assert board.verdict().scores["C1"] == pytest.approx(math.log(2))
+
+
+def test_withdrawing_a_misread_rating_changes_no_score(board: Board) -> None:
+    """11.5 and ADR-0031 section 1: withdrawn or misread, the item adds nothing; a counted rating
+    of the same review, withdrawn, does not count through the misread one."""
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "contradicts") == 0
+    assert board.cite(record, "supports") == 0
+    board.compare()
+    before = board.verdict()
+    assert before.claims["C1"] == "CONTRADICTED"
+    assert before.scores["C1"] == pytest.approx(-math.log(10))
+    withdraw = ["evidence", "withdraw", "--run", str(board.run.path), "--why", "Misread.", "--id"]
+    ok([*withdraw, "E2"], board.capsys)
+    assert board.verdict().scores == before.scores
+    ok([*withdraw, "E1"], board.capsys)
+    after = board.verdict()
+    assert after.claims["C1"] == "UNVERIFIED"
+    assert after.scores["C1"] == pytest.approx(0)
+
+
+def test_a_rating_is_misread_for_one_claim_only(board: Board) -> None:
+    """11.5: one review cited for two claims counts for the one its class goes with."""
+    argv = ["claim", "add", "--run", str(board.run.path), "--kind", "event"]
+    ok([*argv, "--text", "Riverton was evacuated.", "--span", SPAN_POST], board.capsys)
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "contradicts") == 0
+    argv = board.argv(record, CLAIMED, "--pointer", REVIEW)
+    argv[argv.index("C1")] = "C2"
+    ok(argv, board.capsys)
+    board.compare()
+    report = board.verdict()
+    assert (report.claims["C1"], report.claims["C2"]) == ("CONTRADICTED", "UNVERIFIED")
+    assert report.scores["C2"] == pytest.approx(0)
+
+
+def test_a_misread_rating_does_not_raise_the_confidence(board: Board) -> None:
+    """8.4: one counted rating is `medium`; a true rating cited against the claim beside it adds
+    its weight (11.5) but is no second origin."""
+    record, _ = board.record(FALSE_URL, review("False"), text=BODIES[FALSE_URL])
+    assert board.cite(record, "contradicts") == 0
+    other, _ = board.record(TRUE_URL, review("True"), text=BODIES[TRUE_URL])
+    assert board.cite(other, "contradicts") == 0
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"
+    assert report.confidence == "medium"
+    assert report.scores["C1"] == pytest.approx(-2 * math.log(10))
+
+
+@pytest.mark.parametrize("rating", ["Mixture", "Not true", "Satire"])
+def test_a_rating_without_a_tag_keeps_its_weight(board: Board, rating: str) -> None:
+    """11.5, the control: only a rating of a clear class can be misread."""
+    record, _ = board.record(TRUE_URL, review(rating), text=BODIES[TRUE_URL])
+    assert board.cite(record, "contradicts") == 0
+    board.compare()
+    report = board.verdict()
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
+    assert report.claims["C1"] == "UNVERIFIED"

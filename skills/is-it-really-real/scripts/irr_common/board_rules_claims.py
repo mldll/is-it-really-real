@@ -39,8 +39,9 @@ one of them cites a fetched page without a text, which no comparison can hold (M
 `FACTCHECK_RATED` counts in one direction only (M9-07): against a claim when the review's rating
 class is a false one (`false_context`, `altered`, `ai_generated`), for it when the class is
 `true` (`RunFacts.rating_classes`); an item where the two disagree is listed as `not counted:`
-and is no gate item, and adds no weight, as an item of a listed network. Media-mode
-tags on a claims-mode item decide nothing and are listed as `not counted: media-mode tag`.
+and is no gate item; a false rating cited as support also adds no weight, as an item of a
+listed network. Media-mode tags on a claims-mode item decide nothing and are listed as
+`not counted: media-mode tag`.
 Every function is pure, like `board_rules`.
 """
 
@@ -231,9 +232,11 @@ class _Origins:
         return rating == TRUE_CLASS
 
     def misread(self, item: Evidence) -> bool:
-        """Whether `item` cites a rating against the direction the rating goes: a "false"
-        review as support, a "true" one as a contradiction. It adds no weight (M9-07)."""
-        return item.id in self.ratings and not self.rating_counts(item)
+        """Whether `item` cites a false rating as support: it adds no weight (M9-07), so it
+        cannot lift weak sources over the threshold. A true rating cited as a contradiction
+        keeps its weight: a true rating of the opposite statement does speak against the claim,
+        and dropping it could only help `SUPPORTED`."""
+        return item.direction == "supports" and self.ratings.get(item.id) in FALSE_CLASSES
 
     def gate_tags(self, view: _View, item: Evidence) -> frozenset[GateTag]:
         """The claims-mode gate tags of `item` that count in its direction."""
@@ -335,8 +338,8 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
 
 def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
     """`view` with the scores and ratios of the items 11.5 leaves weight to: an item of a listed
-    network, a supporting item of the input's own origin and an item that cites a rating against
-    its direction (M9-07) add nothing to any score, as a withdrawn item adds nothing. Everything
+    network, a supporting item of the input's own origin and an item that cites a false
+    rating as support (M9-07) add nothing to any score, as a withdrawn item adds nothing. Everything
     else of the view is unchanged."""
     misread = {e.id for e in view.evidence if rules.misread(e)}
     excluded = set(rules.networks) | set(rules.own_input) | misread
@@ -464,6 +467,11 @@ def _not_counted(view: _View, rules: _Origins) -> list[str]:
                     f"media-mode tag: {{ids}} {{verb}} {where}, which decides nothing in "
                     "claims mode"
                 )
+            elif rules.misread(item) and item.target in view.claims:
+                key = (
+                    f"the rating {rules.ratings[item.id]} does not support the claim: {{ids}} "
+                    f"{{verb}} {where}, which adds no weight"
+                )
             elif item.kind not in GATE_KINDS:
                 key = (
                     f"{{ids}} {{verb}} {where} as {item.kind} evidence, which counts for no gate; "
@@ -481,10 +489,7 @@ def _not_counted(view: _View, rules: _Origins) -> list[str]:
             elif tag == GateTag.FACTCHECK_RATED and not rules.rating_counts(item):
                 rating = rules.ratings.get(item.id, "(unknown)")
                 does = "support" if item.direction == "supports" else "contradict"
-                key = (
-                    f"the rating {rating} does not {does} the claim: {{ids}} {{verb}} {where}, "
-                    "which adds no weight"
-                )
+                key = f"the rating {rating} does not {does} the claim: {{ids}} {{verb}} {where}"
             else:
                 continue
             groups.setdefault(key, []).append(item.id)

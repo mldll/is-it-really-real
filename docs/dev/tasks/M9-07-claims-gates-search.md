@@ -124,8 +124,10 @@ reading, stated in `references/claims-method.md`, M9-09).
   `irr.fetch/1` has the label `read`, so the page counts once.
 - **D3 (rule question, to be answered by the maintainer before the merge).** A rating cited in the wrong direction (a
   "False" review as support) makes the item no gate item. The reviewer showed that its weight alone could lift two weak
-  sources (1.5 each) to `SUPPORTED`. Implemented as recommended: such an item adds no weight, as an item of a listed
-  network (ADR-0036, amendment of 2026-12-19). A mixed rating or an unlisted site's review keeps its weight.
+  sources (1.5 each) to `SUPPORTED`. Implemented as recommended: a false rating cited as support adds no weight, as an
+  item of a listed network (ADR-0036, amendment of 2026-12-19). A true rating cited as contradicting keeps its weight
+  (evidence-auditor: dropping it could turn a disputed claim `SUPPORTED`). Stated limit: an archived copy of the review
+  page and a quote of the page's own text keep theirs.
 - **D4.** No `FACTCHECK_RATED` from an archived or proxied copy of a review page (as `FACTCHECK_MATCH`), a rating cut at
   300 characters, or a review without `claimReviewed`.
 - **D5.** The claims-mode predicate is registered in a registry of its own (`register_claims_gate`), so media mode never
