@@ -540,7 +540,8 @@ value.
     a `detector` item citing a fetched picture (`pages/images/`), in the `irr.match/1` group,
     with its candidate's match row (ADR-0023 section 1.3, B-133). Not a `read` item citing
     `irr.fetch/1` (a page's ClaimReview, claims mode, 11.4): its label is `read`, that of an item
-    quoting the page's `.txt`, so one page quoted both ways counts once (M9-07);
+    quoting the page's `.txt`, so one page quoted both ways counts once
+    (decided by the maintainer on 2026-12-21, M9-07);
   - otherwise the family for `computed` and `detector` items and the kind for `read`,
     `observed` and `inferred` items: one origin counts once per method.
 
@@ -626,7 +627,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `FACTCHECK_AI` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `ai_generated` and the excluding classes are `false_context`, `altered`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:ai_generated` only; a rating that would be `ai_generated` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the AI origin; ADR-0030 section 11) | M6 |
 | `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only; a rating that would be `altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the edit; ADR-0030 section 11) | M6 |
 | `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it, no predicate does (ADR-0036 section 5; tracing in 11.5). It says that the page holds the words, not that they are true or that they bear on the claim | M9-07 |
-| `FACTCHECK_RATED` | `irr.fetch/1` (pointer `/result/items/<i>/claim_reviews/<j>`) | claims mode only (section 11): the item is a page whose final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`: registrable domain, or exact host on a shared host), not an archived or proxied copy; the review states what it reviewed (`claimReviewed`); and its rating (`alternateName`, else `name`), not cut at 300 characters (an excluding word could be lost), classes in `data/factcheck-ratings.json` as `false_context`, `altered` or `ai_generated` (read as **false** for a text claim) and holds no word of the table's `denials` ("Claims that this is false are baseless" gives none), or is as a whole one of the closed list of true ratings (`factcheck_rules.TRUE_RATINGS`: "true", "mostly true", "correct", ...), since the words of the table's `true` class also occur in "Not true" and "The correct figure is 85". Any other rating gives none, nor does a review whose `alternateName` and `name` do not agree, nor any review of a page with a rating `fetch.py` could not read. Stated limit: a sentence that denies a false rating without a word of `denials` ("Nothing false here") still reads as false. The tag's note names the publisher, the claim reviewed, the rating, its class and the page. It counts against a claim for a false class and for it for `true` (11.5; ADR-0036 section 5) | M9-07 |
+| `FACTCHECK_RATED` | `irr.fetch/1` (pointer `/result/items/<i>/claim_reviews/<j>`) | claims mode only (section 11): the item is a page whose final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`: registrable domain, or exact host on a shared host), not an archived or proxied copy; the review states what it reviewed (`claimReviewed`); and its rating (`alternateName`, else `name`), not cut at 300 characters (an excluding word could be lost), classes in `data/factcheck-ratings.json` as `false_context`, `altered` or `ai_generated` (read as **false** for a text claim) and holds no word of the table's `denials` ("Claims that this is false are baseless" gives none), or is as a whole one of the closed list of true ratings (`factcheck_rules.TRUE_RATINGS`: "true", "mostly true", "correct", ...), since the words of the table's `true` class also occur in "Not true" and "The correct figure is 85". Any other rating gives none, nor does a review whose `alternateName` and `name` do not agree, nor any review of a page with a rating `fetch.py` could not read. Stated limit: a sentence that denies a false rating without a word of `denials` ("Nothing false here") still reads as false (decided by the maintainer on 2026-12-21). The tag's note names the publisher, the claim reviewed, the rating, its class and the page. It counts against a claim for a false class and for it for `true` (11.5; ADR-0036 section 5) | M9-07 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -1425,7 +1426,7 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
   weight`. A true rating cited as contradicting keeps its weight: a true rating of the opposite
   statement does speak against the claim. An item whose review gives no tag (a mixed rating, an
   unlisted site's review, an archived copy of a review page) keeps its weight, as does a quote of
-  the review page's own text: the board cannot tell what a quoted sentence means (stated limit). The false classes hold
+  the review page's own text: the board cannot tell what a quoted sentence means (stated limit; decided by the maintainer on 2026-12-21). The false classes hold
   ratings such as "missing context", and "mostly true" is a true rating: the verdict shows the
   note with the rating as the page states it.
 
@@ -1533,7 +1534,7 @@ withholds by page text; the board applies them, the agent cannot change them.
   an empty one, as for a page drawn by a script) counts a page
   that no comparison can hold, so its claim's status waits as well, in both directions: `...
   the fetched page of E<n> (<url>) has no visible text to compare; fetch it again and cite the
-  new record, or withdraw the item` (M9-07). `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
+  new record, or withdraw the item` (decided by the maintainer on 2026-12-21, M9-07). `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
   as merges join contradicting origins too: while the pages a claim's active contradicting
   `computed` and `read` items count, other than network items (they add nothing, and their
   pages join no contradicting part), are not all texts of one latest comparison, or while a

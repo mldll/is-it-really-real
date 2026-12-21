@@ -1,6 +1,6 @@
 # M9-07: Claims-mode gates (`SOURCE_QUOTED`, `FACTCHECK_RATED`) and `search.py`
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: none
 - Depends on: M9-04, M9-06
 - Read first: `docs/decisions/0036-claims-mode.md` (sections 5-6), ADR-0026 (fact-check gates), ADR-0015 section 2
@@ -114,21 +114,21 @@ reading, stated in `references/claims-method.md`, M9-09).
 
 ## Decisions
 
-- **D1 (rule question, to be answered by the maintainer before the merge).** An item citing a ClaimReview of a page
-  fetched without a visible text: implemented as recommended, the claim's status waits in both directions
+- **D1 (decided by the maintainer on 2026-12-21).** An item citing a ClaimReview of a page
+  fetched without a visible text: decided as recommended, the claim's status waits in both directions
   (EVIDENCE-RULES 11.5 "Withholding"). A page whose recorded text is empty (0 bytes: `fetch.py` writes that for a
   page drawn by a script) is such a page (evidence-auditor).
-- **D2 (rule question, to be answered by the maintainer before the merge).** One page quoted through its `.txt` and
+- **D2 (decided by the maintainer on 2026-12-21).** One page quoted through its `.txt` and
   through its ClaimReview: by section 5 as it stood these were two groups of one origin (labels `read` and
-  `schema:irr.match/1`), so the page's weight counted twice. Implemented as recommended: a `read` item citing
+  `schema:irr.match/1`), so the page's weight counted twice. Decided as recommended: a `read` item citing
   `irr.fetch/1` has the label `read`, so the page counts once.
-- **D3 (rule question, to be answered by the maintainer before the merge).** A rating cited in the wrong direction (a
+- **D3 (decided by the maintainer on 2026-12-21).** A rating cited in the wrong direction (a
   "False" review as support) makes the item no gate item. The reviewer showed that its weight alone could lift two weak
-  sources (1.5 each) to `SUPPORTED`. Implemented as recommended: a false rating cited as support adds no weight, as an
+  sources (1.5 each) to `SUPPORTED`. Decided as recommended: a false rating cited as support adds no weight, as an
   item of a listed network (ADR-0036, amendment of 2026-12-19). A true rating cited as contradicting keeps its weight
   (evidence-auditor: dropping it could turn a disputed claim `SUPPORTED`). Stated limit: an archived copy of the review
   page and a quote of the page's own text keep theirs.
-- **D4.** No `FACTCHECK_RATED` from an archived or proxied copy of a review page (as `FACTCHECK_MATCH`), a rating cut at
+- **D4 (decided by the maintainer on 2026-12-21).** No `FACTCHECK_RATED` from an archived or proxied copy of a review page (as `FACTCHECK_MATCH`), a rating cut at
   300 characters, or a review without `claimReviewed`.
 - **D5.** The claims-mode predicate is registered in a registry of its own (`register_claims_gate`), so media mode never
   runs it and an `irr.fetch/1` item gets no `UNTRACED_ENVELOPE` change there.
@@ -144,18 +144,18 @@ reading, stated in `references/claims-method.md`, M9-09).
 - **D10.** A withdrawn item whose fetch record no longer has the ledger's bytes lost its `SOURCE_QUOTED`, so `check` keeps
   reporting `GATES_CHANGED` for it (ADR-0031 section 1: a withdrawn item is still checked).
 - **D11.** `data/factcheck-sites.json` already held StopFake and Vox Ukraine (M5-03); it is unchanged.
-- **D12 (evidence-auditor and reviewer, blocking).** The table's `true` class holds words found anywhere in a rating
+- **D12 (evidence-auditor and reviewer, blocking; decided by the maintainer on 2026-12-21).** The table's `true` class holds words found anywhere in a rating
   ("Not true", "Half-true", "The correct figure is 85"), harmless while it only withheld tags. For a text claim a true
   rating supports, so the whole rating must be one of a closed list (`factcheck_rules.TRUE_RATINGS`). "Correct attribution"
   is not in it: it says who said something, not that it is true. `data/factcheck-ratings.json` is unchanged.
 - **D13 (evidence-auditor, blocking).** `urlforms.ascii_url` recorded a host with `ß` as `ss` (IDNA 2003) while the HTTP
   client connected to its `xn--` form (IDNA 2008), so a look-alike of `lessurligneurs.eu` was recorded as the listed
   site. It now records the host connected to.
-- **D14.** No tag when a review's `alternateName` and `name` do not agree, or when the page holds a rating `fetch.py`
+- **D14 (decided by the maintainer on 2026-12-21).** No tag when a review's `alternateName` and `name` do not agree, or when the page holds a rating `fetch.py`
   could not read (as `FACTCHECK_MATCH`).
-- **D15 (rule question, to be answered by the maintainer before the merge).** "Claims that this is false are baseless"
+- **D15 (decided by the maintainer on 2026-12-21).** "Claims that this is false are baseless"
   classes as `false_context`, and one such item is enough for `CONTRADICTED`. For pictures the table's `denials` are not
-  read for that class (decided 2026-11-26). Implemented as recommended for text claims: a rating with a denial word
+  read for that class (decided 2026-11-26). Decided as recommended for text claims: a rating with a denial word
   gives no tag; the cost is that "False and baseless" gives none either.
 
 ## Outcome
