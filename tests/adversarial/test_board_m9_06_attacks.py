@@ -18,12 +18,17 @@ them.
 """
 
 import json
+import math
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from irr_common import board_check, board_evidence
+from irr_common.board_gates import GateEvaluation, GateTag
+from irr_common.board_model import Board, Evidence
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
 from irr_common.envelope import InputRef
@@ -38,6 +43,7 @@ from tests.test_board_claims import (
     media_run,
     ok,
     registry,  # noqa: F401 - the autouse gate registry of that module (irr.test/1)
+    verdict,
 )
 from tests.test_board_claims_textmatch import (
     INPUT_URL,
@@ -691,3 +697,347 @@ def test_fetch_pointer_items_cannot_count_a_page_outside_the_comparison(
     assert cli([*base, "--kind", "read", "--quote", "valleyherald.org"], capsys)[0] == 2
     ok([*base, "--kind", "inferred", "--strength", "2"], capsys)
     assert load_board(board.run).evidence[0].origin == "agent"
+
+
+# Audit of D15 and D18 (decided by the maintainer on 2026-12-21): in claims mode merges join
+# contradicting origins (section 5, 11.5), and CONTRADICTED waits for a text comparison of the
+# pages its contradicting items count, or while a comparison cannot be read (11.5
+# "Withholding", I29). Media mode is unchanged.
+
+AGGREGATOR = "https://wire-roundup.com"  # an unlisted site that republishes other outlets
+LISTED_SECOND = "https://pravda-fr.com/riverton-evacuees"  # a second page of the listed site
+
+
+def rated(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    """Give `FACTCHECK_RATED` (M9-07) to every item citing `path`, on top of the module's
+    `SOURCE_QUOTED` stand-in, at add, check and verdict time."""
+    for module in (board_check, board_evidence):
+        inner: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation]
+        inner = module.evaluate_gate_bytes
+
+        def stand_in(
+            data: bytes,
+            item: Evidence,
+            board: Board,
+            run: RunDir,
+            inner: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation] = inner,
+        ) -> GateEvaluation:
+            found = inner(data, item, board, run)
+            if item.file == path:
+                return GateEvaluation(found.tags | {GateTag.FACTCHECK_RATED}, found.warnings)
+            return found
+
+        monkeypatch.setattr(module, "evaluate_gate_bytes", stand_in)
+
+
+def redirect_merge(board: Run, *, requested: str, final: str, into: str, from_: str) -> None:
+    """Record a fetch of `requested` that ended at `final` and merge the two origins with it
+    (as an agent would after a redirect, section 5)."""
+    _, merge_file = record_fetch(board.run, final, f"A copy of {final}.\n", requested_url=requested)
+    argv = ["origins", "merge", "--run", str(board.run.path), "--into", into, "--from", from_]
+    argv += ["--file", merge_file, "--pointer", "/result/items/0", "--why", "A redirect."]
+    ok(argv, board.capsys)
+
+
+@pytest.mark.parametrize("compare_first", [True, False], ids=["compared-first", "compared-last"])
+@pytest.mark.parametrize("order", [("daily", "herald", "post"), ("post", "herald", "daily")])
+def test_contradicting_copies_are_one_origin_in_any_order(
+    compare_first: bool,
+    order: tuple[str, ...],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """I29 and 11.5 (D15): three contradicting copies of one story are one origin against the
+    claim whatever order the items come in and whether the comparison came first: no
+    `CONTRADICTED` from two origins, one group in the score."""
+    board = Run(tmp_path, capsys)
+    board.fetch(*order)
+    if compare_first:
+        board.compare()
+    for name in order:
+        board.read(name, direction="contradicts")
+    if not compare_first:
+        board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
+
+
+def test_a_contradicting_copy_added_after_the_comparison_withholds_contradicted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 Withholding (D18): two independent denials, compared, give `CONTRADICTED`; a third
+    contradicting page the comparison does not hold withholds it until compared."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    board.fetch("rewritten")
+    board.read("rewritten", direction="contradicts")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "missing: CONTRADICTED needs a text comparison of every page")
+    assert notes_with(report, f"{board.texts['rewritten']} is in none; run textmatch.py")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+
+
+def test_a_comparison_overwritten_by_a_subset_withholds_contradicted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (D18): a record that clustered two contradicting copies, replaced at its own path by
+    a comparison of a subset (the cluster gone), leaves the dropped copy in no latest record:
+    the copies cannot come back as two origins."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("herald", direction="contradicts")
+    fetches = [board.fetches[n] for n in ("daily", "herald", "independent")]
+    compare(board.run, capsys, fetches, "--out", "textmatch/mine.json")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # one origin
+    subset = [board.fetches[n] for n in ("daily", "independent")]
+    compare(board.run, capsys, subset, "--out", "textmatch/mine.json")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['herald']} is in none; run textmatch.py, for claim C1")
+
+
+def test_a_rated_contradicting_page_waits_for_its_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """11.5 Withholding (D18) for the `FACTCHECK_RATED` branch of 11.6: one rated denial needs
+    no second origin, but its page still waits for a comparison (a copy of it could be counted
+    twice in the score)."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily")
+    rated(monkeypatch, board.texts["daily"])
+    board.read("daily", direction="contradicts")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['daily']} is in none; run textmatch.py, for claim C1")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+
+
+def test_an_unreadable_comparison_withholds_a_rated_contradiction_without_a_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 (D4 with D18): while a latest comparison cannot be read, `CONTRADICTED` is withheld
+    from every claim, also from one whose contradicting item counts no page."""
+    board = Run(tmp_path, capsys)
+    gate_item(board.run, capsys, ["FACTCHECK_RATED"], direction="contradicts")
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    board.fetch("daily", "herald")
+    rel = board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    (board.run.path / rel).unlink()
+    report = board.verdict()
+    assert (report.verdict, report.claims["C1"]) == ("UNVERIFIED", "UNVERIFIED")
+    assert notes_with(report, "missing: CONTRADICTED needs text comparisons that can be read")
+
+
+def test_a_withdrawn_contradicting_copys_page_needs_no_comparison(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 Withholding counts active items only: withdrawing the uncompared copy's item lifts
+    the hold, and the copy adds nothing to the score."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent", "herald")
+    board.read("daily", strength=4, direction="contradicts")
+    board.read("independent", strength=4, direction="contradicts")
+    board.read("herald", strength=10, direction="contradicts")
+    board.compare("daily", "independent")
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # herald is in no comparison
+    argv = ["evidence", "withdraw", "--run", str(board.run.path), "--id", "E3", "--why", "Copy."]
+    ok(argv, capsys)
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED"
+    assert report.scores["C1"] == pytest.approx(-2 * math.log(4))
+
+
+def test_contradicting_items_merged_by_a_redirect_score_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Section 5 and 11.5 (D15): two contradicting items of one site under two names (a
+    recorded redirect) are one group in the score, at its maximum strength, and one origin."""
+    board = Run(tmp_path, capsys)
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], direction="contradicts", strength=20)
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], direction="contradicts", strength=5,
+              origin="domain:b.org")  # fmt: skip
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    redirect_merge(board, requested="https://b.org/story", final="https://a.org/story",
+                   into="domain:a.org", from_="domain:b.org")  # fmt: skip
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert report.scores["C1"] == pytest.approx(-math.log(20))
+
+
+def test_merged_contradicting_copies_do_not_raise_the_confidence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """8.4 in claims mode with D15: a rated denial and a quoting copy of it are one origin in
+    the gate use, so `CONTRADICTED` at ratio 1/100 stays `medium`; an independent report in
+    the copy's place makes it `high` (the control)."""
+    reports = []
+    for second in ("herald", "independent"):
+        board = Run(tmp_path / second, capsys)
+        board.fetch("daily", second)
+        rated(monkeypatch, board.texts["daily"])
+        board.read("daily", direction="contradicts")
+        board.read(second, direction="contradicts")
+        gate_item(board.run, capsys, [], direction="contradicts", strength=10,
+                  origin="domain:c.org")  # fmt: skip
+        board.compare()
+        reports.append(board.verdict())
+    copy, independent = reports
+    assert (copy.verdict, copy.confidence) == ("CONTRADICTED", "medium")
+    assert copy.scores["C1"] == pytest.approx(-2 * math.log(10))
+    assert (independent.verdict, independent.confidence) == ("CONTRADICTED", "high")
+
+
+def test_a_media_run_keeps_merged_contradicting_origins_apart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Section 5 (media mode unchanged by D15): a merge never weakens a contradiction there;
+    two contradicting reads of merged sites stay two groups in the score."""
+    run = media_run(tmp_path, capsys)
+    ok(["claim", "add", "--run", str(run.path), "--kind", "event", "--text", "A flood."], capsys)
+    pages = {
+        "https://a.org/story": (INDEPENDENT, QUOTES["independent"]),
+        "https://b.org/other": (UNRELATED, "approved plans for a new cycle network"),
+    }
+    for url, (text, quote) in pages.items():
+        rel, _ = record_fetch(run, url, text)
+        argv = ["evidence", "add", "--run", str(run.path), "--target", "C1", "--direction"]
+        argv += ["contradicts", "--kind", "read", "--strength", "10", "--file", rel]
+        argv += ["--quote", quote, "--why", "The page states it."]
+        ok(argv, capsys)
+    before = verdict(run, capsys).scores["C1"]
+    _, merge_file = record_fetch(
+        run, "https://a.org/x", "A copy.\n", requested_url="https://b.org/x"
+    )
+    argv = ["origins", "merge", "--run", str(run.path), "--into", "domain:a.org"]
+    argv += ["--from", "domain:b.org", "--file", merge_file, "--pointer", "/result/items/0"]
+    ok([*argv, "--why", "b.org redirects to a.org."], capsys)
+    assert before == pytest.approx(-2 * math.log(10))
+    assert verdict(run, capsys).scores["C1"] == pytest.approx(before)
+
+
+# 11.5 network rule with D15 (holes: I28 says listed sites never give, lift or lower
+# CONTRADICTED, whatever their merges)
+
+
+def test_a_listed_sites_mirror_does_not_give_contradicted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I28 ("an item of a listed network is never a gate item ..., whatever its ... merges:
+    listed sites never give ... CONTRADICTED") with D15 ("copies of one denial (one site under
+    two names ...) are one origin against a claim"): a contradicting item on an unlisted
+    mirror that a recorded redirect merges with a listed site now counts under the listed
+    site's key (`domain:pravda-fr.com`, the smallest of the set), yet it is still a gate item
+    and adds weight, because 11.5's merge clause of the network rule names supporting items
+    only. One independent denial plus the network's mirror give `CONTRADICTED`; a supporting
+    mirror would add nothing (`test_a_copy_merged_with_a_listed_site_adds_no_weight`, M9-05)."""
+    board = Run(tmp_path, capsys)
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], direction="contradicts", strength=20)
+    gate_item(board.run, capsys, ["SOURCE_QUOTED"], direction="contradicts", strength=20,
+              origin="domain:zzz-mirror.org")  # fmt: skip
+    redirect_merge(board, requested="https://zzz-mirror.org/story",
+                   final="https://pravda-fr.com/story", into="domain:pravda-fr.com",
+                   from_="domain:zzz-mirror.org")  # fmt: skip
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", [
+        (u.evidence_ids, u.origins) for u in report.deciding_gates
+    ]
+
+
+def test_a_listed_site_republishing_two_denials_does_not_lower_contradicted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I28 ("listed sites never give, lift or lower ... CONTRADICTED") with D15: two
+    independent outlets deny the claim (two origins, `CONTRADICTED`). A listed site that
+    republishes each denial on a page of its own joins both outlets to its origin (the
+    clusters merge by domain, union-find), so with D15 the two denials become one origin and
+    the contradiction is lost: the listed site lowered `CONTRADICTED` without any item on the
+    board."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    board.compare("daily", "independent")
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    head, tail = CHROME["post"]
+    fetch_page(board, "network-1", NETWORK_URL, head + WIRE + tail)
+    head, tail = CHROME["herald"]
+    fetch_page(board, "network-2", LISTED_SECOND, head + INDEPENDENT + tail)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED", report.notes
+
+
+# Rule questions (the board follows the rules as written; reported to the maintainer)
+
+
+def test_a_site_republishing_two_denials_joins_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stated limit (11.5 and LIMITATIONS "Copies are found by shared wording only", approved by
+    the maintainer on 2026-12-21): an unlisted aggregator that republishes two independent
+    denials on two of its pages joins both outlets into one origin (cluster 1 links outlet A
+    with the aggregator, cluster 2 outlet B with it, by domain), so two independent denials no
+    longer give `CONTRADICTED`. Pinned as the rules state it."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    head, tail = CHROME["post"]
+    fetch_page(board, "agg-1", f"{AGGREGATOR}/a", head + WIRE + tail)
+    head, tail = CHROME["herald"]
+    fetch_page(board, "agg-2", f"{AGGREGATOR}/b", head + INDEPENDENT + tail)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+def test_two_debunks_quoting_the_post_in_full_are_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5: two fact-check pages that are mostly the post they quote (a short frame around it)
+    share most of their wording with each other, so they pair directly and are copies: one
+    origin against the claim, no `CONTRADICTED` without `FACTCHECK_RATED`. Long debunks that
+    share only the quote stay two origins
+    (`test_two_long_debunks_quoting_the_post_are_two_origins`)."""
+    board = Run(tmp_path, capsys)
+    board.fetch("quoting")
+    fetch_page(board, "quoting-too", "https://factdesk.net/riverton-post", QUOTING_TOO)
+    board.read("quoting", direction="contradicts")
+    read_file(board, board.texts["quoting-too"], QUOTES["quoting"], direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
+
+
+def test_two_long_debunks_quoting_the_post_are_two_origins(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (decided by the maintainer on 2026-12-21): for contradicting items no text cluster
+    passes through the input text. Two independent debunks that each quote the post in full
+    and add their own reporting pair only with the input, not with each other, so they stay
+    two origins against the claim and give `CONTRADICTED`."""
+    board = Run(tmp_path, capsys)
+    first = "Fact check. A post reads: " + POST + "\nWhat we found: " + INDEPENDENT
+    second = "Fact check desk. The viral text says: " + POST + "\nOur reporting: " + REWRITTEN
+    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
+    fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk-1"], QUOTES["quoting"], direction="contradicts")
+    read_file(board, board.texts["debunk-2"], QUOTES["quoting"], direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED", report.notes
+    assert report.scores["C1"] == pytest.approx(-math.log(100))

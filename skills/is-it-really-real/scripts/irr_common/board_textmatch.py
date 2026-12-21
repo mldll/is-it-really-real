@@ -11,6 +11,10 @@ it takes
   a `read` item quoting that `.txt`: `board_evidence.required_origin`; for a listed site both
   its `domain:` key and the network's `network:<id>`, 11.5), never the origin the record
   states, and whether the cluster holds the input text;
+- for contradicting items, the parts of each cluster that stay connected by its pairs without
+  the input text and without the pages of a listed site (11.5, decided by the maintainer on
+  2026-12-21: two denials that each quote the input, or that a listed site republished, are
+  not joined by that), each of two pages or more;
 - the page texts it compared, by path and sha256.
 
 An output that cannot be read so is an error: what it merged is unknown. Separately, for every
@@ -81,10 +85,33 @@ def _page_origins(run: RunDir, page: PageRef) -> list[str]:
     return [origin] if listed is None else [origin, listed.origin]
 
 
+def _parts(cluster: list[str], pairs: list[tuple[str, str]], left_out: set[str]) -> list[list[str]]:
+    """The connected parts of `cluster` by `pairs` once the texts `left_out` are removed, each
+    of two texts or more, in text order (union-find, the smallest member the root)."""
+    kept = [tid for tid in cluster if tid not in left_out]
+    parent = {tid: tid for tid in kept}
+
+    def find(tid: str) -> str:
+        while parent[tid] != tid:
+            tid = parent[tid]
+        return tid
+
+    for a, b in pairs:
+        if a in parent and b in parent:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[max(ra, rb, key=kept.index)] = min(ra, rb, key=kept.index)
+    parts: dict[str, list[str]] = {}
+    for tid in kept:
+        parts.setdefault(find(tid), []).append(tid)
+    return [part for part in parts.values() if len(part) > 1]
+
+
 def _comparison(
     run: RunDir, record: OutputRecord
-) -> tuple[list[TextCluster], TextComparison] | TextmatchError:
-    """One latest output's clusters and compared pages, or why it cannot be read."""
+) -> tuple[list[TextCluster], list[TextCluster], TextComparison] | TextmatchError:
+    """One latest output's clusters, its clusters for contradicting items and its compared
+    pages, or why it cannot be read."""
     data = recorded_bytes(run, record)
     if data is None:
         return TextmatchError(file=record.path, reason=_UNREADABLE)
@@ -118,10 +145,23 @@ def _comparison(
         )
         for number, cluster in enumerate(result.clusters)
     ]
+    networked = {tid for tid, keys in origins.items() if len(keys) > 1}  # [domain:, network:]
+    pairs = [(pair.a, pair.b) for pair in result.pairs]
+    contradicting = [
+        TextCluster(
+            file=record.path,
+            sha256=record.sha256,
+            pointer=f"/result/clusters/{number}",
+            origins=sorted({o for tid in part for o in origins.get(tid, [])}),
+            input=False,
+        )
+        for number, cluster in enumerate(result.clusters)
+        for part in _parts(cluster, pairs, {INPUT_ID, *networked})
+    ]
     compared = TextComparison(
         file=record.path, pages=sorted(pages.values(), key=lambda p: (p.path, p.sha256))
     )
-    return clusters, compared
+    return clusters, contradicting, compared
 
 
 def _fetch_item_page(run: RunDir, file: str, sha256: str, pointer: str | None) -> PageRef | None:
@@ -174,6 +214,7 @@ def text_facts(board: Board, run: RunDir) -> TextFacts:
             item_pages=_item_pages(board, run),
         )
     clusters: list[TextCluster] = []
+    contradicting: list[TextCluster] = []
     comparisons: list[TextComparison] = []
     errors: list[TextmatchError] = []
     for record in sorted(latest.values(), key=lambda r: r.path):
@@ -184,9 +225,11 @@ def text_facts(board: Board, run: RunDir) -> TextFacts:
             errors.append(found)
             continue
         clusters.extend(found[0])
-        comparisons.append(found[1])
+        contradicting.extend(found[1])
+        comparisons.append(found[2])
     return TextFacts(
         clusters=clusters,
+        contradicting=contradicting,
         comparisons=comparisons,
         item_pages=_item_pages(board, run),
         errors=errors,

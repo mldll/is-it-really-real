@@ -209,7 +209,12 @@ def group_label(item: Evidence) -> str:
     return item.kind
 
 
-def counted_origin(item: Evidence, canon: Mapping[str, str], mode: Mode = "media") -> str:
+def counted_origin(
+    item: Evidence,
+    canon: Mapping[str, str],
+    mode: Mode = "media",
+    contra: Mapping[str, str] | None = None,
+) -> str:
     """The origin an item counts under: its canonical origin (`canonical_origins`) when it
     supports its target, its own origin when it contradicts it in media mode. In media mode
     merges apply to supporting items only (ADR-0015 section 5): a copy of the same picture does
@@ -217,21 +222,29 @@ def counted_origin(item: Evidence, canon: Mapping[str, str], mode: Mode = "media
     contradiction there. In claims mode a merge joins pages that carry one statement (a
     redirect, a near-identical text), so contradicting items count under their canonical origin
     too (EVIDENCE-RULES 11.5, decided by the maintainer on 2026-12-21): copies of one denial are
-    one origin against a claim, as copies of one report are one origin for it."""
-    if item.direction == "supports" or mode == "claims":
+    one origin against a claim, as copies of one report are one origin for it. `contra`, when
+    given, is the canonical map for contradicting items (the claims verdict's narrower text
+    merges, `board_rules_claims`); else `canon` serves both directions."""
+    if item.direction == "supports":
         return canon.get(item.origin, item.origin)
+    if mode == "claims":
+        chosen = canon if contra is None else contra
+        return chosen.get(item.origin, item.origin)
     return item.origin
 
 
-def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
+def group_keys(
+    board: Board, contra: Mapping[str, str] | None = None
+) -> dict[str, tuple[str, Direction, str, str]]:
     """Map every evidence ID to its group key `(target, direction, counted origin,
-    group_label)` (section 5, `counted_origin`); items with the same key are one group."""
+    group_label)` (section 5, `counted_origin`, `contra` as there); items with the same key are
+    one group."""
     canon = canonical_origins(board)
     return {
         item.id: (
             item.target,
             item.direction,
-            counted_origin(item, canon, board.mode),
+            counted_origin(item, canon, board.mode, contra),
             group_label(item),
         )
         for item in board.evidence
@@ -304,10 +317,12 @@ def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
     return [d * cap / total for d in raw]
 
 
-def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
+def _parts_by_target(
+    board: Board, contra: Mapping[str, str] | None = None
+) -> dict[str, list[_Parts]]:
     """The groups of section 5, by target, in no particular order. A withdrawn item adds no
     score (ADR-0030 section 8): only `active_evidence` is grouped."""
-    keys = group_keys(board)
+    keys = group_keys(board, contra)
     buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
     for item in active_evidence(board):
         buckets.setdefault(keys[item.id], []).append(item)
@@ -337,7 +352,7 @@ def supporting_ratios(board: Board) -> dict[str, Fraction]:
     return {t: _direction_ratio(by_target.get(t, []), "supports") for t in _targets(board)}
 
 
-def likelihood_ratios(board: Board) -> dict[str, Fraction]:
+def likelihood_ratios(board: Board, contra: Mapping[str, str] | None = None) -> dict[str, Fraction]:
     """The exact likelihood ratio of every target, `exp(score)` without rounding (sections 4-6).
 
     Per direction, the product of each group's strongest non-detector strength times the
@@ -346,8 +361,9 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     stored floats. Section 8 compares these with 10 (`T`) and 100 (`2T`): a sum of rounded
     logarithms can miss a ratio of exactly 10 (strengths 2 and 5) by one ulp, or reach it with
     a ratio just below 10. Same targets and order as `score_targets`; 1 without evidence.
+    `contra` as in `counted_origin`.
     """
-    by_target = _parts_by_target(board)
+    by_target = _parts_by_target(board, contra)
     ratios: dict[str, Fraction] = {}
     for target in _targets(board):
         parts = by_target.get(target, [])
@@ -357,7 +373,7 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     return ratios
 
 
-def score_targets(board: Board) -> dict[str, TargetScore]:
+def score_targets(board: Board, contra: Mapping[str, str] | None = None) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
     Items are grouped by `(target, direction, counted origin, group_label)` (merges apply to
@@ -372,9 +388,10 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
     evidence scores 0.
 
     The score weighs only what the agent cited and how the rules count it: it is not a
-    probability, and a score at or above `T` is not a verdict on its own (section 8).
+    probability, and a score at or above `T` is not a verdict on its own (section 8). `contra`
+    as in `counted_origin`.
     """
-    by_target = _parts_by_target(board)
+    by_target = _parts_by_target(board, contra)
     scores: dict[str, TargetScore] = {}
     for target in _targets(board):
         parts = sorted(by_target.get(target, []), key=_Parts.sort_key)
@@ -830,6 +847,7 @@ class _View:
     hold_origins: frozenset[str] = frozenset()
     ai_origins: Mapping[str, str] = field(default_factory=dict)
     mode: Mode = "media"
+    contra_canon: Mapping[str, str] | None = None
 
     def ai_origin(self, item: Evidence) -> str:
         """The origin `item` counts under in the AI corroboration (8.1 step 2): the canonical
@@ -889,7 +907,7 @@ class _View:
         return [e for e in items if tag in self.tags_of(e)]
 
     def origin_of(self, item: Evidence) -> str:
-        return counted_origin(item, self.canon, self.mode)
+        return counted_origin(item, self.canon, self.mode, self.contra_canon)
 
     def origins(self, items: Iterable[Evidence]) -> list[str]:
         return sorted({self.origin_of(e) for e in items})
@@ -1575,11 +1593,13 @@ def board_view(
     board: Board,
     tags: Mapping[str, frozenset[GateTag]],
     facts: RunFacts = RunFacts(),  # noqa: B008
+    contra: Mapping[str, str] | None = None,
 ) -> _View:
     """The board as section 8 (and section 11) reads it (`_View`): items by ID number, the
-    recomputed tags less the outage holds a later timeline answered, canonical origins, scores
-    and exact ratios, and the run facts. Pure."""
-    target_scores = score_targets(board)
+    recomputed tags less the outage holds a later timeline answered, canonical origins (`contra`
+    for contradicting items in claims mode, `counted_origin`), scores and exact ratios, and the
+    run facts. Pure."""
+    target_scores = score_targets(board, contra)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
     # ADR-0032 Q7 (b'): an outage hold a later timeline answered is not read on a citing item.
     lifted = {(u.file, u.pointer, u.tag) for u in facts.lifted_holds}
@@ -1593,7 +1613,7 @@ def board_view(
         },
         canon=canonical_origins(board),
         scores={t: s.score for t, s in target_scores.items()},
-        ratios=likelihood_ratios(board),
+        ratios=likelihood_ratios(board, contra),
         claims={c.id: c for c in claims},
         partial=facts.partial_timelines,
         support=supporting_ratios(board),
@@ -1604,6 +1624,7 @@ def board_view(
         hold_origins=facts.hold_origins,
         ai_origins=dict(facts.ai_origins),
         mode=board.mode,
+        contra_canon=contra,
     )
 
 

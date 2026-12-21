@@ -57,7 +57,9 @@ the real-data validation, and links the document that states it. A limitation us
   `textmatch.py` finds most of their wording shared; a translated, summarised or rewritten copy
   of a story shares few word sequences and counts as an independent source, and a text under 40
   words (often a whole social media post) is not compared, so a page that reposts a short input
-  is not found to be the input's own source
+  is not found to be the input's own source. A page that reproduces several stories, such as an
+  aggregator, can join independent reports into one source, so a claim can stay unverified
+  although two outlets reported or denied it independently
   ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

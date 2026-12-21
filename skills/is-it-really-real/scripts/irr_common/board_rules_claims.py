@@ -14,12 +14,14 @@ gates differ (ADR-0036 section 5):
 
 Origins count as in section 5 (`board_rules.counted_origin`), except that in claims mode merges
 apply to contradicting items too (11.5, decided by the maintainer on 2026-12-21): copies of one
-denial are one origin against a claim, as copies of one report are one origin for it. Two origin
-rules of
-ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then narrow the gate items:
+denial are one origin against a claim, as copies of one report are one origin for it. Their
+text merges are narrower (`TextFacts.contradicting`: no cluster passes through the input text
+or a listed site's page), so a contradicting item is a network item only through a redirect or
+a declared merge. Two origin rules of ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then
+narrow the gate items:
 
 - an item of a listed influence network (its origin `network:<id>`, a `domain:` of a listed
-  site, or, for a supporting item, any origin merged with its own of either form) is never a
+  site, or any origin merged with its counted one of either form) is never a
   gate item and adds no weight to any score;
 - a supporting item whose counted origin is the input's own (the domains of the input's URL
   and of the page its text came from, their canonical origins, their network) is not a gate
@@ -69,6 +71,7 @@ from irr_common.board_rules import (
     _uses_text,
     _View,
     board_view,
+    canonical_origins,
     describe_run_error,
     likelihood_ratios,
     score_targets,
@@ -76,7 +79,7 @@ from irr_common.board_rules import (
 )
 from irr_common.networks_model import NetworkSource
 from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
-from irr_common.textmatch_model import PageRef, TextFacts
+from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
 __all__ = ["derive_claims_verdict"]
 
@@ -90,18 +93,18 @@ _TEXT_MERGE_WHY = (
 _SHOWN_PAGES = 5  # page files a note names before "and <n> more"
 
 
-def with_text_merges(board: Board, texts: TextFacts) -> Board:
-    """`board` with the merges of the run's text comparisons added (ADR-0036 section 4 rule 3):
-    the origins of each cluster's pages are joined, and a cluster holding the input text joins
-    the input's origin. In claims mode merges count for supporting and contradicting items alike
-    (11.5), so they can only lower a count of origins, either way. The stored board is not
-    changed; this is what the verdict counts.
+def with_text_merges(board: Board, clusters: Sequence[TextCluster]) -> Board:
+    """`board` with the merges of text clusters added (ADR-0036 section 4 rule 3): the origins
+    of each cluster's pages are joined, and a cluster holding the input text joins the input's
+    origin. The verdict counts supporting items over `TextFacts.clusters` and contradicting
+    items over the narrower `TextFacts.contradicting` (11.5), so merges can only lower a count
+    of origins, either way. The stored board is not changed.
     """
-    if not texts.clusters:
+    if not clusters:
         return board
     input_origin = board.input.origin if board.input is not None else None
     merges = list(board.merges)
-    for cluster in texts.clusters:
+    for cluster in clusters:
         members = set(cluster.origins)
         if cluster.input and input_origin is not None:
             members.add(input_origin)
@@ -208,14 +211,16 @@ def _network_of(
 ) -> NetworkSource | str | None:
     """The listed network of `item`: what `check` traced (`RunFacts.network_sources`), else its
     own origin (`network:<id>`, or a `domain:` key of a listed site that the agent typed where
-    the board derives none), else for a supporting item any origin merged with its own (a site
-    that serves a listed site's page is the network's copy; merges apply to supporting items
-    only)."""
+    the board derives none), else any origin merged with its counted one (a site that serves a
+    listed site's page is the network's copy). `merged` holds the sets of the item's direction:
+    for a contradicting item no text cluster passes through a listed site's page
+    (`TextFacts.contradicting`), so only a redirect or a declared merge makes it a network item
+    (11.5, decided by the maintainer on 2026-12-21)."""
     found = known.get(item.id)
     if found is not None:
         return found
     own = _listed(item.origin, item.id)
-    if own is not None or item.direction != "supports":
+    if own is not None:
         return own
     for origin in merged.get(view.origin_of(item), ()):
         in_set = _listed(origin, item.id)
@@ -246,13 +251,20 @@ def _input_keys(board: Board, view: _View, texts: TextFacts) -> frozenset[str]:
     return frozenset(keys)
 
 
+def _merged_sets(canon: Mapping[str, str]) -> dict[str, list[str]]:
+    merged: dict[str, list[str]] = {}
+    for origin, root in sorted(canon.items()):  # each set in a stable order
+        merged.setdefault(root, []).append(origin)
+    return merged
+
+
 def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
     known = {source.evidence: source for source in facts.network_sources}
-    merged: dict[str, list[str]] = {}
-    for origin, root in view.canon.items():  # sorted keys: each set in a stable order
-        merged.setdefault(root, []).append(origin)
+    supporting = _merged_sets(view.canon)
+    contradicting = _merged_sets(view.canon if view.contra_canon is None else view.contra_canon)
     networks: dict[str, NetworkSource | str] = {}
     for item in view.evidence:
+        merged = supporting if item.direction == "supports" else contradicting
         found = _network_of(view, item, known, merged)
         if found is not None:
             networks[item.id] = found
@@ -286,8 +298,8 @@ def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
     )
     return replace(
         view,
-        scores={t: s.score for t, s in score_targets(scored).items()},
-        ratios=likelihood_ratios(scored),
+        scores={t: s.score for t, s in score_targets(scored, view.contra_canon).items()},
+        ratios=likelihood_ratios(scored, view.contra_canon),
         support=supporting_ratios(scored),
     )
 
@@ -572,8 +584,10 @@ def derive_claims_verdict(
     evidence meets the rules for every claim (or contradicts one), not that the text as a whole
     is true or false, nor anything about its author.
     """
-    board = with_text_merges(board, facts.texts)  # rule 3 (M9-06): counted, never stored
-    view = board_view(board, tags, facts)
+    # Rule 3 (M9-06): counted, never stored; contradicting items over the narrower clusters.
+    contra = canonical_origins(with_text_merges(board, facts.texts.contradicting))
+    board = with_text_merges(board, facts.texts.clusters)
+    view = board_view(board, tags, facts, contra)
     rules = _origin_rules(board, view, facts)
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))

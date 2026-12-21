@@ -139,6 +139,14 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   pages of a claim's active contradicting `computed` and `read` items must be in one readable latest comparison,
   and an unreadable one withholds `CONTRADICTED` from every claim, as D2-D4 do for `SUPPORTED`. Replaces the spec's
   "`CONTRADICTED` is not withheld", whose reason (merges apply to supporting items only) D15 removed.
+- **D19 D15 narrowed for text merges** (decided by the maintainer on 2026-12-21, after the evidence-auditor found that
+  D15 let a listed site give or lower `CONTRADICTED`, against I28): contradicting items count over
+  `TextFacts.contradicting`, the parts of each cluster that stay connected by its pairs without the input text and
+  without a listed site's pages (`board_textmatch._parts`; `board_rules.counted_origin`'s `contra` map). A
+  contradicting item merged with a listed site by a redirect or a declared merge is a network item, as a supporting
+  one is. Two long debunks that each quote the post stay two origins.
+- **D20 Aggregators** joining independent reports into one origin are a stated limit in `docs/LIMITATIONS.md` and
+  11.5 (sentence approved by the maintainer on 2026-12-21).
 
 ## Outcome
 
@@ -150,7 +158,7 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   same (D18).
 - `docs/EVIDENCE-RULES.md` 11.5 and invariant I29, `docs/ARCHITECTURE.md` and `docs/LIMITATIONS.md` describe it.
 - Deviations: D2 and D3 are stricter than the spec (approved); D15 changes how contradicting items count in
-  claims mode and D18 withholds `CONTRADICTED` too (both decided on 2026-12-21).
+  claims mode (narrowed in D19) and D18 withholds `CONTRADICTED` too (all decided on 2026-12-21).
 
 ## Follow-ups
 
@@ -162,8 +170,9 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 - A flood of about 500 near-identical copies writes a record of about 14 MiB, close to the 16 MiB a recorded output
   is read up to; beyond it the board reads the record as unreadable and withholds `SUPPORTED` from every claim (fails
   closed). Consider a smaller record (pairs within a cluster are not all needed) if real runs approach it.
-- An aggregator page that reproduces several stories can chain independent reports into one cluster (a false
-  `UNVERIFIED`, never a false `SUPPORTED`); state it if a real run shows it.
+- By M9 close: a contradicting page that is near-identical to an unlisted page that a redirect or declared merge joins
+  to a listed site becomes a network item (the narrower clusters leave out only pages whose own origin is listed);
+  decide whether the exclusion should follow declared merges too.
 - The unreadable-ledger branch of `board_textmatch.text_facts` is not reachable through the CLI (`verdict` exits 2
   on a bad ledger first) and is untested.
 - By M9-07: an item citing a fetch item without a `text` counts that page's origin, but no comparison can hold it, so

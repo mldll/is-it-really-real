@@ -310,7 +310,7 @@ def test_media_mode_ignores_textmatch_outputs(
     write_test_output(run, "textmatch/forged.json", {"anything": 1}, schema="irr.textmatch/1")
     board = load_board(run)
     assert text_facts(board, run).model_dump() == {
-        "clusters": [], "comparisons": [], "item_pages": [], "errors": [],
+        "clusters": [], "contradicting": [], "comparisons": [], "item_pages": [], "errors": [],
     }  # fmt: skip
     result, _ = check_board(board, run)
     assert result.run_facts.texts.errors == []

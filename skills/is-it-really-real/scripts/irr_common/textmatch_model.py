@@ -192,13 +192,17 @@ class TextmatchError(BaseModel):
 
 class TextFacts(BaseModel):
     """Everything the claims-mode verdict reads from the run's text comparisons
-    (`board_textmatch.text_facts`, computed by `check`): the clusters to merge, the pages each
+    (`board_textmatch.text_facts`, computed by `check`): the clusters to merge for supporting
+    items, the narrower ones to merge for contradicting items (`contradicting`: the parts of a
+    cluster that remain without the input text and without a listed site's pages, so sharing
+    words with the input or with a listed site joins no two denials, 11.5), the pages each
     comparison holds, the page of each item that counts one, and the comparisons that cannot be
     read. Empty for a media run and for a claims run without comparisons."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     clusters: list[TextCluster] = Field(default_factory=list)
+    contradicting: list[TextCluster] = Field(default_factory=list)
     comparisons: list[TextComparison] = Field(default_factory=list)
     item_pages: list[ItemPage] = Field(default_factory=list)
     errors: list[TextmatchError] = Field(default_factory=list)

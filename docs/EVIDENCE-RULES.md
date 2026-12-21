@@ -1391,7 +1391,10 @@ mode.
 Origins count as in section 5, except that merges apply to contradicting items too: canonical
 origins after the board's merges for every item, so copies of one denial (one site under two
 names, near-identical page text) are one origin against a claim, as copies of one report are one
-origin for it (decided by the maintainer on 2026-12-21, M9-06). Two origin
+origin for it. For contradicting items a text cluster joins only pages that stay connected
+without the input text and without a listed site's pages: two denials that each quote the input,
+or that a listed site republished, are not joined by that (decided by the maintainer on
+2026-12-21, M9-06). Two origin
 rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
 withholds by page text; the board applies them, the agent cannot change them.
 
@@ -1407,8 +1410,11 @@ withholds by page text; the board applies them, the agent cannot change them.
   An agent-given origin must equal it (`ORIGIN_MISMATCH`), and a `network:` origin is never
   derived in media mode. An item of a listed network is **never a gate item** in claims mode
   (for either direction): an item whose own origin is `network:<id>` or a listed site's
-  `domain:` key (one the agent typed where the board derives none), and a supporting item with
-  a listed site among the origins merged with its own (a site serving a listed site's page).
+  `domain:` key (one the agent typed where the board derives none), and an item with a listed
+  site among the origins merged with its counted one (a site serving a listed site's page);
+  for a contradicting item only a redirect or a declared merge does this, since no text
+  cluster joins a contradicting item through a listed site's page (the near-identical page
+  text rule below; decided by the maintainer on 2026-12-21).
   Nor does it count in the score (section 6), in either direction: the verdict's scores,
   ratios and confidence are those of the board without it, as for a withdrawn item (decided by
   the maintainer on 2026-12-19). The verdict lists such items as `not counted: <list name>
@@ -1441,9 +1447,11 @@ withholds by page text; the board applies them, the agent cannot change them.
   `domain:` key and its network's key, so an item joined to it is attributed to the list that
   names the site. A cluster holding the input text also merges into the input's origin, and its
   pages' origins are the input's own (the rule above), also for a pasted text without a URL.
-  Like every merge in claims mode these count for supporting and contradicting items, so they
-  can only lower a count of origins; nothing is stored on the board, and `show` and `rank` do
-  not apply them.
+  Contradicting items count over narrower clusters: the parts of each cluster that stay
+  connected by its near-identical pairs once the input text and every listed site's page are
+  left out, each of two pages or more (sharing words with the input or with a listed site
+  says nothing about who wrote a denial). Merges can only lower a count of origins, either
+  way; nothing is stored on the board, and `show` and `rank` do not apply them.
 
   **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
   `computed` and `read` items count (the fetched `.txt` a `read` item quotes; the visible text
@@ -1468,6 +1476,9 @@ withholds by page text; the board applies them, the agent cannot change them.
   that either is true. A pair not found says nothing: a translated, summarised or rewritten copy
   shares few shingles and stays its own origin, and a text under 40 words (often a whole social
   media post) is not compared, so a page that holds a short input is not found to be its copy.
+  Clusters merge whole domains, so a page that reproduces several stories, such as an
+  aggregator, can join independent reports into one origin: a claim can then stay `UNVERIFIED`
+  although two outlets reported or denied it independently.
 
 A listed site says who placed it in the network on the list's date; it says nothing about one
 page, and a site of a network that no bundled list names is unknown to the skill. A change of the
