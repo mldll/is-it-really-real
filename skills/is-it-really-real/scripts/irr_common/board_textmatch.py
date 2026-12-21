@@ -7,9 +7,10 @@ line of each path), cited or not, as recorded: current bytes equal to the ledger
 ID, a result that validates, every compared page listed among the envelope's inputs. From each
 it takes
 
-- the clusters, with the origin the board derives for each page text (section 5 step 3 and
-  11.5, exactly as for a `read` item quoting that `.txt`: `board_evidence.required_origin`),
-  never the origin the record states, and whether the cluster holds the input text;
+- the clusters, with the origin the board derives for each page text (section 5 step 3, as for
+  a `read` item quoting that `.txt`: `board_evidence.required_origin`; for a listed site both
+  its `domain:` key and the network's `network:<id>`, 11.5), never the origin the record
+  states, and whether the cluster holds the input text;
 - the page texts it compared, by path and sha256.
 
 An output that cannot be read so is an error: what it merged is unknown. Separately, for every
@@ -27,6 +28,7 @@ from irr_common.board_evidence import required_origin
 from irr_common.board_model import Board
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
+from irr_common.origin import network_origin
 from irr_common.outputs import (
     FETCH_SCHEMA,
     OutputRecord,
@@ -54,12 +56,15 @@ _FETCH_ITEM_RE = re.compile(r"^/result/items/(0|[1-9][0-9]*)(?:/.*)?$")
 _UNREADABLE = "it cannot be read as recorded (missing, changed, malformed or of another run)"
 
 
-def _page_origin(run: RunDir, page: PageRef) -> str | None:
-    """The origin a `read` item quoting this page text gets on a claims board, or None when
-    none derives (the text is no longer listed by a recorded fetch output, or its final URL has
-    no registrable domain): then no item can count it either."""
+def _page_origins(run: RunDir, page: PageRef) -> list[str]:
+    """The origins a cluster merges for this page text: the `domain:` key of a `read` item
+    quoting it, and for a listed site also the network's `network:<id>` key that item carries
+    on a claims board (11.5), so the merge says which listed domain it came through (the
+    verdict attributes it to its list). Empty when none derives (the text is no longer listed
+    by a recorded fetch output, or its final URL has no registrable domain): then no item can
+    count it either."""
     try:
-        return required_origin(
+        origin = required_origin(
             run,
             kind="read",
             canonical=page.path,
@@ -67,10 +72,13 @@ def _page_origin(run: RunDir, page: PageRef) -> str | None:
             data=None,
             schema=None,
             pointer=None,
-            claims=True,
         )
     except BadInputError, RefusedError:  # OriginRuleError included
-        return None
+        return []
+    if origin is None:  # pragma: no cover - a fetched .txt always derives one or raises
+        return []
+    listed = network_origin(origin)
+    return [origin] if listed is None else [origin, listed.origin]
 
 
 def _comparison(
@@ -99,13 +107,13 @@ def _comparison(
                 file=record.path, reason=f"its text {text.id} is not among its inputs"
             )
         pages[text.id] = PageRef(path=text.file, sha256=sha256)
-    origins = {tid: _page_origin(run, page) for tid, page in pages.items()}
+    origins = {tid: _page_origins(run, page) for tid, page in pages.items()}
     clusters = [
         TextCluster(
             file=record.path,
             sha256=record.sha256,
             pointer=f"/result/clusters/{number}",
-            origins=sorted({o for tid in cluster if (o := origins.get(tid)) is not None}),
+            origins=sorted({o for tid in cluster for o in origins.get(tid, [])}),
             input=INPUT_ID in cluster,
         )
         for number, cluster in enumerate(result.clusters)

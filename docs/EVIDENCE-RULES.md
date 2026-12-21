@@ -1434,7 +1434,9 @@ withholds by page text; the board applies them, the agent cannot change them.
   For every **latest** `irr.textmatch/1` output of the run, cited or not, the board merges the
   origins of each cluster's pages (union-find with the declared merges, the canonical key the
   smallest), deriving each page's origin as for a `read` item quoting its `.txt` (section 5 step
-  3 and the network rule above), never from the record. A cluster holding the input text also
+  3 and the network rule above), never from the record; a listed site's page merges both its
+  `domain:` key and its network's key, so an item joined to it is attributed to the list that
+  names the site. A cluster holding the input text also
   merges into the input's origin, and its pages' origins are the input's own (the rule above),
   also for a pasted text without a URL. Like every merge these count for supporting items only,
   so they can only lower a count of origins; nothing is stored on the board, and `show` and

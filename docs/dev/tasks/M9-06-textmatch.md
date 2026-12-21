@@ -1,6 +1,6 @@
 # M9-06: `textmatch.py`: near-identical page text is one origin
 
-- Status: in-progress
+- Status: awaiting-maintainer
 - Tags: none
 - Depends on: M9-05
 - Read first: `docs/decisions/0036-claims-mode.md` (section 4 rule 3), `docs/SCRIPT-CONTRACT.md`,
@@ -103,8 +103,9 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 - **D4 An unreadable latest comparison** withholds `SUPPORTED` from every claim, not only from claims with pages:
   what it merged is unknown. A ledger that cannot be read counts as one.
 - **D5 Origins are derived again by the board** for every compared page, as for a `read` item quoting its `.txt`
-  (`required_origin(..., claims=True)`), never taken from the record's `origin` field (which the script writes for
-  people).
+  (`required_origin`), never taken from the record's `origin` field (which the script writes for people). A listed
+  site's page merges both its `domain:` key and the network's `network:<id>`, so a supporting item joined to it is
+  attributed to its list in the note and `network_sources` (11.5), as a redirect merge is (evidence-auditor finding).
 - **D6 A pasted input** (no URL): the pages clustered with `INPUT` are still the input's own origin (ADR-0036
   section 4 rule 2, "or of a page that holds the input text").
 - **D7 Merges are applied when the verdict is derived**, never stored on the board; `show` and `rank` do not apply
@@ -126,6 +127,14 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 
 ## Outcome
 
+- `scripts/textmatch.py` and `irr_common/textmatch_model.py` compare a run's fetched page texts and the input text by
+  5-word shingle containment (>= 0.6, measured in D1) and record clusters as `irr.textmatch/1`.
+- The claims board (`irr_common/board_textmatch.py`, `board_rules_claims.py`) merges each cluster's origins at verdict
+  time, makes pages clustered with the input the input's origin, and withholds `SUPPORTED` while a counted page is in
+  no comparison, the pages are split across records, or a comparison cannot be read (D2-D4).
+- `docs/EVIDENCE-RULES.md` 11.5 and invariant I29, `docs/ARCHITECTURE.md` and `docs/LIMITATIONS.md` describe it.
+- Deviation: D2 and D3 are stricter than the spec and wait for the maintainer.
+
 ## Follow-ups
 
 - M9-07: test a supporting item citing an `irr.fetch/1` pointer (a ClaimReview) waits for its page's comparison
@@ -140,3 +149,15 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   `UNVERIFIED`, never a false `SUPPORTED`); state it if a real run shows it.
 - The unreadable-ledger branch of `board_textmatch.text_facts` is not reachable through the CLI (`verdict` exits 2
   on a bad ledger first) and is untested.
+- By M9-07: an item citing a fetch item without a `text` counts that page's origin, but no comparison can hold it, so
+  nothing waits for it; decide whether `SUPPORTED` should wait (evidence-auditor rule question).
+- By M9 close: a text cluster does not say who copied whom, so a listed site that republishes an outlet's story makes
+  the outlet's supporting item a network item (no weight), which can turn `UNVERIFIED` into `CONTRADICTED`
+  (`test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item`); a redirect merge knows the
+  direction. Rule question for the maintainer.
+- By M9 close: `docs/LIMITATIONS.md` names translated, summarised and rewritten copies; copies with look-alike
+  letters (homoglyphs) and a story buried in two much longer pages (strict xfail
+  `test_one_story_buried_in_two_longer_pages_is_one_origin`) are not found either; the wording needs the maintainer.
+- By M9 close: `irr.textmatch/1` (like `irr.crop/1`) declares no origin or resolver, which section 5 says every
+  production schema does; the repository check `schemas_without_origin` (`tests/test_board_detectors.py`) scans only
+  `SCHEMA` constants defined in `scripts/*.py`, so it misses a schema imported from `irr_common`.

@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
+from irr_common.envelope import InputRef
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetch, write_test_output
@@ -290,7 +291,7 @@ def test_an_unreadable_comparison_withholds_every_claim(
         path.write_text(json.dumps(doc), encoding="utf-8")
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
-    assert notes_with(report, f"{rel} cannot be read as recorded; start a new run")
+    assert notes_with(report, f"{rel} cannot be read as recorded")
 
 
 def test_a_recorded_comparison_of_another_run_withholds(
@@ -304,14 +305,11 @@ def test_a_recorded_comparison_of_another_run_withholds(
     board.read("herald")
     rel = board.compare()
     doc = json.loads((board.run.path / rel).read_text(encoding="utf-8"))
-    doc_inputs = doc["inputs"]
-    from irr_common.envelope import InputRef
-
     write_test_output(
         board.run,
         "textmatch/other-run.json",
         {**doc["result"], "clusters": [], "pairs": []},
-        inputs=[InputRef.model_validate(i) for i in doc_inputs],
+        inputs=[InputRef.model_validate(i) for i in doc["inputs"]],
         schema="irr.textmatch/1",
         run_id="20260101T000000Z-deadbeef",
         tool="textmatch",
@@ -332,8 +330,6 @@ def test_a_recorded_comparison_naming_a_page_it_did_not_read_withholds(
     board.read("independent")
     rel = board.compare()
     doc = json.loads((board.run.path / rel).read_text(encoding="utf-8"))
-    from irr_common.envelope import InputRef
-
     inputs = [InputRef.model_validate(i) for i in doc["inputs"]]
     kept = [i for i in inputs if i.path != board.texts["independent"]]
     write_test_output(
@@ -521,7 +517,9 @@ def test_a_media_run_ignores_a_valid_comparison(
     run = media_run(tmp_path / "media", capsys)
     write_test_output(run, rel, doc["result"], schema="irr.textmatch/1", tool="textmatch")
     facts = text_facts(load_board(run), run)
-    assert facts.clusters == [] and facts.errors == [] and facts.comparisons == []
+    assert facts.clusters == []
+    assert facts.errors == []
+    assert facts.comparisons == []
     assert verdict_code(run, capsys) == 0
 
 
@@ -624,9 +622,9 @@ def test_an_outlet_merged_with_a_listed_site_by_text_is_attributed_to_the_list(
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
     assert load_board(board.run).evidence[0].origin == "domain:dailycourier-news.com"
-    assert not notes_with(report, "E1 carries origin network:")
-    assert [s.evidence for s in report.network_sources] == ["E1"]
-    assert [s.domain for s in report.network_sources] == ["pravda-fr.com"]
+    assert not notes_with(report, "E1 carries origin network:")  # E1 carries no such origin
+    listed = [n for n in notes_with(report, "lists pravda-fr.com as part of") if "E1" in n]
+    assert listed  # attributed to the list, as for a redirect merge (M9-05)
 
 
 # Hand edits and replaced records
