@@ -38,9 +38,11 @@ __all__ = [
     "RATINGS_PATH",
     "RATING_CLASSES",
     "SITES_PATH",
+    "TRUE_RATINGS",
     "Publisher",
     "SlugTable",
     "classify_rating",
+    "denies",
     "factcheckers_sha256",
     "generic_slugs",
     "generic_slugs_sha256",
@@ -48,6 +50,7 @@ __all__ = [
     "load_sites",
     "publisher_for",
     "ratings_sha256",
+    "states_true",
 ]
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
@@ -62,6 +65,20 @@ ALTERED = "altered"  # FACTCHECK_EDIT (ADR-0030 section 3)
 # are all of them but its own.
 RATING_CLASSES = frozenset(
     {FALSE_CONTEXT, ALTERED, AI_GENERATED, "satire", "mixed", "true", "ambiguous"}
+)
+# The whole ratings that support a text claim (M9-07, `states_true`), as `normalize_text` writes
+# them. "Correct attribution" is left out: it says who said something, not that it is true.
+TRUE_RATINGS = frozenset(
+    {
+        *("true", "mostly true", "largely true", "correct", "mostly correct", "largely correct"),
+        *("accurate", "mostly accurate", "largely accurate"),
+        *("this is true", "this is correct", "the claim is true", "the claim is correct"),
+        *("verdadero", "mayormente verdadero"),
+        *("vrai", "plut\u00f4t vrai"),
+        *("richtig", "gr\u00f6sstenteils richtig", "\u00fcberwiegend richtig"),
+        *("verdadeiro", "majoritariamente verdadeiro"),
+        "\u043f\u0440\u0430\u0432\u0434\u0430",
+    }
 )
 LISTED_STATUSES = frozenset({"Verified Signatory", "In Renewal"})
 MAX_RATING_CHARS = 2000  # a longer rating is not classified (None)
@@ -183,6 +200,10 @@ def ratings_sha256() -> str:
     return _ratings()[3]
 
 
+def _normal_rating(text: str) -> str:
+    return normalize_text(strip_invisible(text.replace("\n", " ").replace("\t", " ")))
+
+
 def classify_rating(text: object) -> str | None:
     """The class of a review's rating text by `data/factcheck-ratings.json`, or None.
 
@@ -205,7 +226,7 @@ def classify_rating(text: object) -> str | None:
     """
     if not isinstance(text, str) or len(text) > MAX_RATING_CHARS:
         return None
-    clean = normalize_text(strip_invisible(text.replace("\n", " ").replace("\t", " ")))
+    clean = _normal_rating(text)
     if not clean:
         return None
     excluding, compiled, denials, _ = _ratings()
@@ -215,6 +236,31 @@ def classify_rating(text: object) -> str | None:
                 return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
+
+
+def states_true(text: object) -> bool:
+    """Whether a rating says "true" and nothing else (M9-07): the whole text, normalised as
+    quotes are and without its closing punctuation, is one of `TRUE_RATINGS`.
+    `classify_rating` finds the words of its `true` class anywhere, so it also gives `true` to
+    "Not true", "Half-true" and "The correct figure is 85": for a picture that class only
+    withholds a tag, but for a text claim a true rating supports.
+
+    False says only that the rating is not one of those texts, not that it is false.
+    """
+    if not isinstance(text, str) or len(text) > MAX_RATING_CHARS:
+        return False
+    return _normal_rating(text).rstrip(" .!") in TRUE_RATINGS
+
+
+def denies(text: object) -> bool:
+    """Whether a rating holds a word of the table's `denials` ("baseless", "wrongly", ...).
+    `classify_rating` reads them for an AI origin and an edit only; a rating that counts against
+    a text claim reads them for every false class (M9-07), so "Claims that this is false are
+    baseless" gives no tag. The words are English, and other denials ("Nothing false here") are
+    not found."""
+    if not isinstance(text, str) or len(text) > MAX_RATING_CHARS:
+        return False
+    return _ratings()[2].search(_normal_rating(text)) is not None
 
 
 @dataclass(frozen=True)

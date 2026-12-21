@@ -189,6 +189,9 @@ def group_label(item: Evidence) -> str:
       counts once per method (walkthrough Q4), and a `computed` and a `detector` item of one
       family are one group. One output cannot count once per invented family: `computed` items
       citing the same output must name one family (`board_evidence.check_one_family`).
+    - A `read` item citing an `irr.fetch/1` output (a ClaimReview's `claimReviewed`, claims mode
+      only, M9-07) is labelled `read`, like the quotes of that page's `.txt`: one page quoted
+      both ways counts once.
     - `read`, `observed` and `inferred` items are labelled by their kind, even when intake
       stored a family on them, so a free-form family cannot split one origin into several
       groups.
@@ -197,6 +200,8 @@ def group_label(item: Evidence) -> str:
     `ai-detector:`). A label depends on the item alone, so adding an item never joins or splits
     existing groups. It says which items are not independent, not what they show.
     """
+    if item.kind == "read" and item.cited_schema == "irr.fetch/1":
+        return item.kind
     group = origin_group(item.cited_schema) if item.cited_schema is not None else None
     if group is None and item.cited_schema is None and item.kind == "detector":
         group = subject_side_group(item.file)  # a file about the subject (ADR-0021 section 2)
@@ -670,7 +675,9 @@ class RunFacts:
     recorded timeline dates (`UntimedCopy`, ADR-0032 Q6). `lifted_holds`: outage holds of an
     older timeline that a later timeline on the same match record answered (ADR-0032 Q7 (b')),
     read nowhere. `network_sources`: the claims-mode items whose derived origin is a listed
-    influence network (M9-05), with the listed domain the board found behind it. `texts`: the
+    influence network (M9-05), with the listed domain the board found behind it.
+    `rating_classes`: the class of the rating behind each `FACTCHECK_RATED` (M9-07), which
+    decides the direction the tag counts in. `texts`: the
     claims run's text comparisons (M9-06, `board_textmatch.text_facts`): clusters the verdict
     merges, the pages each comparison holds and the page each item counts. The default is a run
     without any.
@@ -705,6 +712,8 @@ class RunFacts:
     # M9-05 (ADR-0036 section 4 rule 1): claims-mode items whose derived origin is a listed
     # influence network, with the listed domain and lists, for the notes and the report.
     network_sources: tuple[NetworkSource, ...] = field(default=())
+    # M9-07: (evidence ID, rating class) of the claims-mode items carrying FACTCHECK_RATED.
+    rating_classes: tuple[tuple[str, str], ...] = field(default=())
     # M9-06 (ADR-0036 section 4 rule 3): the claims run's latest text comparisons.
     texts: TextFacts = field(default_factory=TextFacts)
 

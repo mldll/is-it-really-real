@@ -180,6 +180,16 @@ class ItemPage(BaseModel):
     page: PageRef
 
 
+class TextlessItem(BaseModel):
+    """An evidence item citing a fetch item that lists no visible text, with the page's final URL
+    (its requested one when none is known): it counts a page no comparison can hold (M9-07)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence: Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
+    url: str
+
+
 class TextmatchError(BaseModel):
     """A latest `irr.textmatch/1` output of the run that cannot be read as recorded, and why:
     what it merged is unknown, so `SUPPORTED` waits for a new run."""
@@ -196,8 +206,9 @@ class TextFacts(BaseModel):
     items, the narrower ones to merge for contradicting items (`contradicting`: the parts of a
     cluster that remain without the input text and without a listed site's pages, so sharing
     words with the input or with a listed site joins no two denials, 11.5), the pages each
-    comparison holds, the page of each item that counts one, and the comparisons that cannot be
-    read. Empty for a media run and for a claims run without comparisons."""
+    comparison holds, the page of each item that counts one, the items counting a page without a
+    text (`textless`, M9-07), and the comparisons that cannot be read. Empty for a media run and
+    for a claims run without comparisons."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -205,4 +216,5 @@ class TextFacts(BaseModel):
     contradicting: list[TextCluster] = Field(default_factory=list)
     comparisons: list[TextComparison] = Field(default_factory=list)
     item_pages: list[ItemPage] = Field(default_factory=list)
+    textless: list[TextlessItem] = Field(default_factory=list)
     errors: list[TextmatchError] = Field(default_factory=list)

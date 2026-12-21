@@ -8,7 +8,7 @@ Boards are built through the CLI, as in `test_board_claims.py`. Items citing fet
 test-only predicates: `irr.test/1` gives the tags listed in the cited object (origins typed by
 the agent), and `irr.test/7` does the same with an origin resolver that derives `domain:` of
 the object's `url` (a recorded source, as `irr.fetch/1` items are), so `SOURCE_QUOTED` and
-`FACTCHECK_RATED`, which no production predicate gives before M9-07, can sit on items whose
+`FACTCHECK_RATED` can sit on items whose
 origin the board derives.
 """
 

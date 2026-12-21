@@ -9,7 +9,7 @@ maintainer. Each docstring names the rule it attacks.
 
 Boards are built through the CLI with the helpers of `tests/test_board_claims.py`: gate tags
 come from a test-only predicate for `irr.test/1` that returns the tags listed in the cited
-object, so `SOURCE_QUOTED` and `FACTCHECK_RATED` (no production predicate before M9-07) can be
+object, so `SOURCE_QUOTED` and `FACTCHECK_RATED` can be
 put on any item. Hand edits are made to `board.json` as an agent could make them. The origin
 rules of ADR-0036 section 4 (M9-05, M9-06) are out of scope.
 """

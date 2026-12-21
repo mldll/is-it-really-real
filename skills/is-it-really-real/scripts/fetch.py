@@ -12,7 +12,8 @@
 """Fetch web pages and images into the run with what they state (M3-02; ADR-0014, ADR-0015).
 
 For each URL (given with `--url`, or the page and image URLs of the top candidates of an
-`irr.revsearch/1` output, or the review pages of an `irr.factcheck/1` output) the script asks
+`irr.revsearch/1` output, the review pages of an `irr.factcheck/1` output, or the result pages
+of an `irr.search/1` output, M9-07) the script asks
 `robots.txt`, fetches the URL through
 `irr_common.http` (cache, offline replay, private addresses refused, size limits, one request per
 second per host), and records the outcome in one `irr.fetch/1` envelope:
@@ -127,6 +128,7 @@ from irr_common.outputs import FETCH_SCHEMA, UNRECORDED_URL, latest_records, rec
 from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
+from irr_common.search_model import SearchResult
 from irr_common.untrusted import bounded_text, strip_invisible
 from irr_common.urlforms import ascii_url
 from irr_common.visible_text import PageFacts, claim_review_scan, parse_page
@@ -136,6 +138,7 @@ SCHEMA = "irr.fetch/1"
 TOOL = "fetch"
 REVSEARCH_SCHEMA = "irr.revsearch/1"
 FACTCHECK_SCHEMA = "irr.factcheck/1"
+SEARCH_SCHEMA = "irr.search/1"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 RULE_FILES = ("ai-statements.json", "attribution-rules.json")
 DEFAULT_OUT = "pages/fetch-{sha8}.json"
@@ -1037,9 +1040,25 @@ def review_requests(path: Path, sha: str, top: int) -> list[Request]:
     ]
 
 
+def search_requests(path: Path, sha: str, top: int) -> list[Request]:
+    """The pages of the first `top` candidates `S<n>` of an `irr.search/1` record (M9-07), in
+    the record's order. They are addresses the agent recorded, never an engine's candidates."""
+    doc = read_envelope(path, SearchResult)
+    return [
+        Request(
+            url=candidate.url,
+            candidate=CandidateRef(revsearch_sha256=sha, id=candidate.id),
+            requested_as="page",
+            engine=False,
+        )
+        for candidate in doc.result.candidates[:top]
+    ]
+
+
 def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], InputRef]:
     """The page and image URLs of the first `top` candidates of a recorded revsearch output,
-    or the review pages of a recorded factcheck output (`review_requests`)."""
+    the review pages of a recorded factcheck output (`review_requests`), or the result pages of
+    a recorded search output (`search_requests`)."""
     path = run.resolve_inside(rel)
     if not path.is_file():
         raise BadInputError(f"candidates file not found: {rel}")
@@ -1047,11 +1066,20 @@ def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], 
     rel = run.relative(path)
     if recorded_output(run, rel, sha, FACTCHECK_SCHEMA) is not None:
         return review_requests(path, sha, top), InputRef(path=rel, sha256=sha)
+    if recorded_output(run, rel, sha, SEARCH_SCHEMA) is not None:
+        found = search_requests(path, sha, top)
+        if not found:
+            raise BadInputError(
+                f"{rel} holds no candidates: it is a record of search links",
+                hint="record result pages with search.py import",
+            )
+        return found, InputRef(path=rel, sha256=sha)
     if recorded_output(run, rel, sha, REVSEARCH_SCHEMA) is None:
         raise BadInputError(
-            f"not a recorded {REVSEARCH_SCHEMA} or {FACTCHECK_SCHEMA} output of this run: {rel}",
-            hint="pass a file written by revsearch.py, browsersearch.py or factcheck.py in "
-            "this run",
+            f"not a recorded {REVSEARCH_SCHEMA}, {FACTCHECK_SCHEMA} or {SEARCH_SCHEMA} output of "
+            f"this run: {rel}",
+            hint="pass a file written by revsearch.py, browsersearch.py, factcheck.py or "
+            "search.py in this run",
         )
     doc = read_envelope(path, RevsearchResult)
     engine = from_engine(doc)
@@ -1290,7 +1318,8 @@ def build_parser() -> argparse.ArgumentParser:
             "claim_review) is one the page may not show: the markup names the file, which says "
             "nothing about whether the review is about the subject. Exit codes: 2 bad "
             "arguments, --page-pictures outside 0-8, or a "
-            "candidates file that is not a recorded irr.revsearch/1 or irr.factcheck/1 output; 3 "
+            "candidates file that is not a recorded irr.revsearch/1, irr.factcheck/1 or "
+            "irr.search/1 output, or is a search record of links only; 3 "
             "offline with no "
             "recorded response for any URL; 4 an --out path outside the rules or naming a "
             "recorded fetch output (a recorded fetch output is never replaced: a repeated call "
@@ -1303,7 +1332,8 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument(
         "--candidates",
         metavar="PATH",
-        help="an irr.revsearch/1 output of this run, or an irr.factcheck/1 output (its reviews)",
+        help="an irr.revsearch/1 output of this run, an irr.factcheck/1 output (its reviews) or "
+        "an irr.search/1 output (its result pages, without page pictures)",
     )
     parser.add_argument(
         "--top",
@@ -1342,7 +1372,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.candidates:
         requests, ref = candidate_requests(run, args.candidates, args.top)
         inputs.append(ref)
-        page_pictures = args.page_pictures
+        # A text search's pages are read for their words: no page pictures (M9-07).
+        searched = recorded_output(run, ref.path, ref.sha256, SEARCH_SCHEMA) is not None
+        page_pictures = 0 if searched else args.page_pictures
         params = {"candidates": ref.path, "top": args.top, "page_pictures": page_pictures}
     else:
         requests = [Request(url=url) for url in args.url]

@@ -662,6 +662,18 @@ def test_safe_url_keeps_idn_hosts_and_encodes_the_rest() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "host",
+    ["le\u00dfurligneurs.eu", "LE\u1e9eURLIGNEURS.eu", "\u03b2\u03cc\u03bb\u03bf\u03c2.com"],
+)
+def test_safe_url_names_the_host_the_client_connects_to(host: str) -> None:
+    """M9-07: `\u00df` and `\u03c2` stay their own letters, as in the HTTP client's IDNA 2008, so a
+    look-alike of a listed site (`lessurligneurs.eu`) is never recorded under its name."""
+    connected = httpx.URL(f"https://{host}/a").raw_host.decode("ascii")
+    assert connected.startswith("xn--")
+    assert fetch.safe_url(f"https://{host}/a") == f"https://{connected}/a"
+
+
 def test_a_meta_utf16_declaration_is_read_as_utf8() -> None:
     page = b'<!doctype html><meta charset="utf-16"><p>caf\xc3\xa9</p>'
     text, guessed = fetch.decode_page(page, "text/html")

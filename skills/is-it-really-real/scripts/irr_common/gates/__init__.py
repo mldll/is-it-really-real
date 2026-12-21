@@ -7,7 +7,8 @@ create their schemas: `intake` and `keyframes` (M2-07), `revsearch` (M3-01), `fe
 (M3-02), `match` (M3-03), `firstseen` (M3-04), `forensics` (M4-01), `aigen`
 (M4-04), `detectors` (M4-05), `context` (M5-01: `irr.weather/1`; M5-02: `irr.context/1`),
 `factcheck` (M5-03: `irr.factcheck/1`, a resolver and no predicate); M5-04 adds `CONTEXT_CONTRA`
-to `context` and `FACTCHECK_MATCH` to `match`.
+to `context` and `FACTCHECK_MATCH` to `match`; M9-07 adds `FACTCHECK_RATED` (claims mode only)
+to `fetch` and `search` (`irr.search/1`, an origin and no predicate).
 Test-only predicates (`irr.test/1`) never live here.
 """
 
@@ -23,6 +24,7 @@ from irr_common.gates import (
     keyframes,
     match,
     revsearch,
+    search,
 )
 
 __all__ = [
@@ -37,4 +39,5 @@ __all__ = [
     "keyframes",
     "match",
     "revsearch",
+    "search",
 ]

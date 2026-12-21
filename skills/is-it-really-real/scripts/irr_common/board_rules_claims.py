@@ -33,15 +33,23 @@ the run (`RunFacts.texts`, cited or not) are merged into the board's merges befo
 counted, a cluster holding the input text into the input's origin (and its pages are the
 input's own origin even for a pasted text without one); and `SUPPORTED` (`CONTRADICTED`) is
 withheld from a claim until one readable comparison holds every page its supporting
-(contradicting) items count, or while a latest comparison cannot be read as recorded. Media-mode
-tags on a claims-mode item decide nothing and are listed as `not counted: media-mode tag`.
+(contradicting) items count, or while a latest comparison cannot be read as recorded, or while
+one of them cites a fetched page without a text, which no comparison can hold (M9-07).
+
+`FACTCHECK_RATED` counts in one direction only (M9-07): against a claim when the review's rating
+class is a false one (`false_context`, `altered`, `ai_generated`), for it when the class is
+`true` (`RunFacts.rating_classes`); an item where the two disagree is listed as `not counted:`
+and is no gate item; a false rating cited as support also adds no weight, as an item of a
+listed network. Media-mode tags on a claims-mode item decide nothing and are listed as
+`not counted: media-mode tag`.
 Every function is pure, like `board_rules`.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
+from irr_common.board_gates import TEST_SCHEMA_PREFIX
 from irr_common.board_model import (
     CLAIMS_GATE_TAGS,
     GATE_FLOOR,
@@ -68,6 +76,7 @@ from irr_common.board_rules import (
     _id_number,
     _is_text,
     _needs,
+    _tag_notes,
     _uses_text,
     _View,
     board_view,
@@ -77,6 +86,7 @@ from irr_common.board_rules import (
     score_targets,
     supporting_ratios,
 )
+from irr_common.gates.fetch import FALSE_CLASSES, TRUE_CLASS
 from irr_common.networks_model import NetworkSource
 from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
 from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
@@ -141,30 +151,38 @@ def comparison_gap(
     its `missing:` note names, or None.
 
     The pages counted are those of the claim's active `computed` and `read` items of that
-    direction, less the items in `skip` (the verdict passes the network items for
-    `contradicts`: they add nothing, and their pages join no contradicting part, so comparing
-    them changes nothing; decided by the maintainer on 2026-12-21)
-    (`TextFacts.item_pages`: the fetched `.txt` an item quotes, the page of the fetch item it
-    cites), whatever their strength or tags, since any of them may add weight or be a gate
-    item. One latest comparison must hold them all, by path and sha256, so every pair of them
-    was compared; while any latest comparison cannot be read as recorded, what it merged is
-    unknown and every claim waits."""
+    direction (`TextFacts.item_pages`: the fetched `.txt` an item quotes, the page of the fetch
+    item it cites), whatever their strength or tags, since any of them may add weight or be a
+    gate item; less the items in `skip`: the verdict passes the network items for
+    `contradicts`, which add nothing and whose pages join no contradicting part, so comparing
+    them changes nothing (decided by the maintainer on 2026-12-21). One latest comparison must
+    hold them all, by path and sha256, so every pair of them was compared. An item in
+    `texts.textless` cites a fetched page without a visible text: no comparison can hold that
+    page, so the claim waits while the item is active (M9-07). While any latest comparison
+    cannot be read as recorded, what it merged is unknown and every claim waits."""
     if texts.errors:
         files = ", ".join(e.file for e in texts.errors)
         return (
             f"text comparisons that can be read as recorded: {files} cannot be read as "
             "recorded; run textmatch.py again onto it, or start a new run"
         )
+    counted = {
+        item.id
+        for item in view.evidence
+        if item.target == claim and item.direction == direction and item.id not in skip
+    }
+    textless = [t for t in texts.textless if t.evidence in counted]
+    if textless:
+        shown = ", ".join(f"{t.evidence} ({t.url})" for t in textless[:_SHOWN_PAGES])
+        more = len(textless) - _SHOWN_PAGES
+        return (
+            "a text comparison of every page it counts: the fetched page of "
+            f"{shown}{f' and {more} more' if more > 0 else ''} has no visible text to compare; "
+            "fetch it again and cite the new record, or withdraw the item"
+        )
     by_item = {p.evidence: p.page for p in texts.item_pages}
     pages = sorted(
-        {
-            page
-            for item in view.evidence
-            if item.target == claim
-            and item.direction == direction
-            and item.id not in skip
-            and (page := by_item.get(item.id)) is not None
-        },
+        {page for eid in counted if (page := by_item.get(eid)) is not None},
         key=lambda p: (p.path, p.sha256),
     )
     if not pages:
@@ -196,9 +214,34 @@ class _Origins:
 
     networks: Mapping[str, NetworkSource | str]
     own_input: Mapping[str, str]
+    # The rating class behind an item's FACTCHECK_RATED (`RunFacts.rating_classes`, M9-07).
+    ratings: Mapping[str, str] = field(default_factory=dict)
 
     def excluded(self, item: Evidence) -> bool:
         return item.id in self.networks or item.id in self.own_input
+
+    def rating_counts(self, item: Evidence) -> bool:
+        """Whether `item`'s `FACTCHECK_RATED` counts in the item's direction: a false rating
+        against the claim, a true one for it (M9-07). Without a known class it counts for
+        nothing, except on a test schema, whose tags name no rating."""
+        rating = self.ratings.get(item.id)
+        if rating is None:
+            return (item.cited_schema or "").startswith(TEST_SCHEMA_PREFIX)
+        if item.direction == "contradicts":
+            return rating in FALSE_CLASSES
+        return rating == TRUE_CLASS
+
+    def misread(self, item: Evidence) -> bool:
+        """Whether `item` cites a false rating as support: it adds no weight (M9-07), so it
+        cannot lift weak sources over the threshold. A true rating cited as a contradiction
+        keeps its weight: a true rating of the opposite statement does speak against the claim,
+        and dropping it could only help `SUPPORTED`."""
+        return item.direction == "supports" and self.ratings.get(item.id) in FALSE_CLASSES
+
+    def gate_tags(self, view: _View, item: Evidence) -> frozenset[GateTag]:
+        """The claims-mode gate tags of `item` that count in its direction."""
+        tags = view.tags_of(item) & CLAIMS_GATE_TAGS
+        return tags if self.rating_counts(item) else tags - {GateTag.FACTCHECK_RATED}
 
 
 def _listed(origin: str, evidence: str) -> NetworkSource | str | None:
@@ -290,14 +333,16 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
         hit = next((c for c in candidates if c in keys), None)
         if hit is not None:
             own_input[item.id] = counted if counted in keys else hit
-    return _Origins(networks=networks, own_input=own_input)
+    return _Origins(networks=networks, own_input=own_input, ratings=dict(facts.rating_classes))
 
 
 def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
     """`view` with the scores and ratios of the items 11.5 leaves weight to: an item of a listed
-    network and a supporting item of the input's own origin add nothing to any score, as a
-    withdrawn item adds nothing. Everything else of the view is unchanged."""
-    excluded = set(rules.networks) | set(rules.own_input)
+    network, a supporting item of the input's own origin and an item that cites a false
+    rating as support (M9-07) add nothing to any score, as a withdrawn item adds nothing. Everything
+    else of the view is unchanged."""
+    misread = {e.id for e in view.evidence if rules.misread(e)}
+    excluded = set(rules.networks) | set(rules.own_input) | misread
     if not excluded:
         return view
     scored = board.model_copy(
@@ -322,7 +367,9 @@ def _gate_items(view: _View, rules: _Origins, target: str, direction: Direction)
 
 def _tag_uses(view: _View, rules: _Origins, target: str, direction: Direction) -> list[GateUse]:
     items = _gate_items(view, rules, target, direction)
-    return [view.use(target, tag, c) for tag in _GATE_TAGS if (c := view.carrying(items, tag))]
+    return [
+        view.use(target, tag, c) for tag in _GATE_TAGS if (c := _carrying(view, rules, items, tag))
+    ]
 
 
 def _gate_origins(view: _View, items: Iterable[Evidence]) -> list[str]:
@@ -331,9 +378,16 @@ def _gate_origins(view: _View, items: Iterable[Evidence]) -> list[str]:
     return view.origins(items)
 
 
-def _carrying_any(view: _View, items: Iterable[Evidence]) -> list[Evidence]:
-    """The items whose tags include a claims-mode gate tag."""
-    return [e for e in items if view.tags_of(e) & CLAIMS_GATE_TAGS]
+def _carrying(
+    view: _View, rules: _Origins, items: Iterable[Evidence], tag: GateTag
+) -> list[Evidence]:
+    """The items on which `tag` counts in their direction (`_Origins.gate_tags`)."""
+    return [e for e in items if tag in rules.gate_tags(view, e)]
+
+
+def _carrying_any(view: _View, rules: _Origins, items: Iterable[Evidence]) -> list[Evidence]:
+    """The items on which a claims-mode gate tag counts in their direction."""
+    return [e for e in items if rules.gate_tags(view, e)]
 
 
 def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
@@ -343,8 +397,8 @@ def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = 
     items count (`gap`, `comparison_gap`; decided by the maintainer on 2026-12-21: merges join
     contradicting origins in claims mode, so a contradiction waits for them as support does)."""
     items = _gate_items(view, rules, claim.id, "contradicts")
-    rated = view.carrying(items, GateTag.FACTCHECK_RATED)
-    origins = _gate_origins(view, _carrying_any(view, items))
+    rated = _carrying(view, rules, items, GateTag.FACTCHECK_RATED)
+    origins = _gate_origins(view, _carrying_any(view, rules, items))
     missing: list[str] = []
     if not rated and len(origins) < 2:
         missing.append(
@@ -369,7 +423,7 @@ def _supported(view: _View, rules: _Origins, claim: Claim, gap: str | None = Non
     origin), and no missing text comparison (`gap`, `comparison_gap`, M9-06). Missing texts are
     fragments, as in media mode."""
     items = _gate_items(view, rules, claim.id, "supports")
-    origins = _gate_origins(view, _carrying_any(view, items))
+    origins = _gate_origins(view, _carrying_any(view, rules, items))
     missing: list[str] = []
     if view.ratio(claim.id) < _TEN:
         missing.append(
@@ -396,10 +450,11 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     return "high" if len(origins) >= 2 and strong else "medium"
 
 
-def _not_counted(view: _View) -> list[str]:
+def _not_counted(view: _View, rules: _Origins) -> list[str]:
     """`not counted:` notes (8.0, 11.5): a media-mode tag on any item (it decides nothing on a
     claims board), and a claims-mode tag on an item that is not a gate item (a weak kind, a
-    strength below 1.5, a target that is not a claim of the board). Items with the same text
+    strength below 1.5, a target that is not a claim of the board) or whose rating does not go
+    the item's way (`_Origins.rating_counts`, M9-07). Items with the same text
     share one note."""
     groups: dict[str, list[str]] = {}
     for item in view.evidence:
@@ -411,6 +466,11 @@ def _not_counted(view: _View) -> list[str]:
                 key = (
                     f"media-mode tag: {{ids}} {{verb}} {where}, which decides nothing in "
                     "claims mode"
+                )
+            elif rules.misread(item) and item.target in view.claims:
+                key = (
+                    f"the rating {rules.ratings[item.id]} does not support the claim: {{ids}} "
+                    f"{{verb}} {where}, which adds no weight"
                 )
             elif item.kind not in GATE_KINDS:
                 key = (
@@ -426,6 +486,10 @@ def _not_counted(view: _View) -> list[str]:
                     else f"is below the gate floor {GATE_FLOOR:g}"
                 )
                 key = f"{{ids}} {{verb}} {where} at strength {item.strength:g}, which {weight}"
+            elif tag == GateTag.FACTCHECK_RATED and not rules.rating_counts(item):
+                rating = rules.ratings.get(item.id, "(unknown)")
+                does = "support" if item.direction == "supports" else "contradict"
+                key = f"the rating {rating} does not {does} the claim: {{ids}} {{verb}} {where}"
             else:
                 continue
             groups.setdefault(key, []).append(item.id)
@@ -676,8 +740,9 @@ def derive_claims_verdict(
         "UNVERIFIED until the error is fixed"
         for t in run_errors
     )
-    notes.extend(_not_counted(view))
+    notes.extend(_not_counted(view, rules))
     notes.extend(_origin_notes(view, rules))
+    notes.extend(_tag_notes(facts.tag_notes, [*contradicted.values(), *supported.values()]))
     if verdict == "UNVERIFIED":
         notes.extend(_missing(view, claims, unknown, contradicted, supported))
     notes.extend(_open_notes(view, claims, statuses, contradicted, supported))

@@ -19,5 +19,14 @@
       "by_url": "https://tineye.com/search?url={url}",
       "upload_page": "https://tineye.com/"
     }
+  },
+  "text_checked": "2026-12-21: written from the engines' published search addresses; not opened from the cloud session that added them (EUvsDisinfo's database search is not reachable there), to be opened once from a local machine",
+  "text_engines": {
+    "google": "https://www.google.com/search?q={query}",
+    "bing": "https://www.bing.com/search?q={query}",
+    "duckduckgo": "https://duckduckgo.com/?q={query}"
+  },
+  "text_databases": {
+    "euvsdisinfo": "https://euvsdisinfo.eu/disinformation-cases/?text={query}"
   }
 }

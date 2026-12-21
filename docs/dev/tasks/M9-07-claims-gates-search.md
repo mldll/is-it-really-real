@@ -1,6 +1,6 @@
 # M9-07: Claims-mode gates (`SOURCE_QUOTED`, `FACTCHECK_RATED`) and `search.py`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M9-04, M9-06
 - Read first: `docs/decisions/0036-claims-mode.md` (sections 5-6), ADR-0026 (fact-check gates), ADR-0015 section 2
@@ -114,6 +114,73 @@ reading, stated in `references/claims-method.md`, M9-09).
 
 ## Decisions
 
+- **D1 (decided by the maintainer on 2026-12-21).** An item citing a ClaimReview of a page
+  fetched without a visible text: decided as recommended, the claim's status waits in both directions
+  (EVIDENCE-RULES 11.5 "Withholding"). A page whose recorded text is empty (0 bytes: `fetch.py` writes that for a
+  page drawn by a script) is such a page (evidence-auditor).
+- **D2 (decided by the maintainer on 2026-12-21).** One page quoted through its `.txt` and
+  through its ClaimReview: by section 5 as it stood these were two groups of one origin (labels `read` and
+  `schema:irr.match/1`), so the page's weight counted twice. Decided as recommended: a `read` item citing
+  `irr.fetch/1` has the label `read`, so the page counts once.
+- **D3 (decided by the maintainer on 2026-12-21).** A rating cited in the wrong direction (a
+  "False" review as support) makes the item no gate item. The reviewer showed that its weight alone could lift two weak
+  sources (1.5 each) to `SUPPORTED`. Decided as recommended: a false rating cited as support adds no weight, as an
+  item of a listed network (ADR-0036, amendment of 2026-12-19). A true rating cited as contradicting keeps its weight
+  (evidence-auditor: dropping it could turn a disputed claim `SUPPORTED`). Stated limit: an archived copy of the review
+  page and a quote of the page's own text keep theirs.
+- **D4 (decided by the maintainer on 2026-12-21).** No `FACTCHECK_RATED` from an archived or proxied copy of a review page (as `FACTCHECK_MATCH`), a rating cut at
+  300 characters, or a review without `claimReviewed`.
+- **D5.** The claims-mode predicate is registered in a registry of its own (`register_claims_gate`), so media mode never
+  runs it and an `irr.fetch/1` item gets no `UNTRACED_ENVELOPE` change there.
+- **D6.** A quote at a ClaimReview pointer is searched in `claimReviewed` only, never in the rating, the author or the URL;
+  the rule against quoting the requester's own words from a URL applies to it.
+- **D7.** `search.py` refuses a media run (exit 2) and a query over 300 characters (refused, not cut: a cut query searches
+  for something else). `import` refuses the whole file on one bad line, more than 50 distinct URLs, or none, and
+  copies the file to `search/imported/<sha256>.txt`.
+- **D8.** `fetch.py --candidates` fetches the pages of an `irr.search/1` record without their page pictures (a claims run
+  compares no pictures); a record of `links` has no candidates and is refused.
+- **D9.** The `site:` searches go through Bing, as `factcheck.py links`; the shared input helpers moved from
+  `factcheck.py` to `irr_common/search_inputs.py`.
+- **D10.** A withdrawn item whose fetch record no longer has the ledger's bytes lost its `SOURCE_QUOTED`, so `check` keeps
+  reporting `GATES_CHANGED` for it (ADR-0031 section 1: a withdrawn item is still checked).
+- **D11.** `data/factcheck-sites.json` already held StopFake and Vox Ukraine (M5-03); it is unchanged.
+- **D12 (evidence-auditor and reviewer, blocking; decided by the maintainer on 2026-12-21).** The table's `true` class holds words found anywhere in a rating
+  ("Not true", "Half-true", "The correct figure is 85"), harmless while it only withheld tags. For a text claim a true
+  rating supports, so the whole rating must be one of a closed list (`factcheck_rules.TRUE_RATINGS`). "Correct attribution"
+  is not in it: it says who said something, not that it is true. `data/factcheck-ratings.json` is unchanged.
+- **D13 (evidence-auditor, blocking).** `urlforms.ascii_url` recorded a host with `ß` as `ss` (IDNA 2003) while the HTTP
+  client connected to its `xn--` form (IDNA 2008), so a look-alike of `lessurligneurs.eu` was recorded as the listed
+  site. It now records the host connected to.
+- **D14 (decided by the maintainer on 2026-12-21).** No tag when a review's `alternateName` and `name` do not agree, or when the page holds a rating `fetch.py`
+  could not read (as `FACTCHECK_MATCH`).
+- **D15 (decided by the maintainer on 2026-12-21).** "Claims that this is false are baseless"
+  classes as `false_context`, and one such item is enough for `CONTRADICTED`. For pictures the table's `denials` are not
+  read for that class (decided 2026-11-26). Decided as recommended for text claims: a rating with a denial word
+  gives no tag; the cost is that "False and baseless" gives none either.
+
 ## Outcome
 
+- The board derives `SOURCE_QUOTED` and runs the `FACTCHECK_RATED` predicate (`irr_common/board_gates.py`,
+  `gates/fetch.py`), accepts a quote of a ClaimReview's `claimReviewed` (`board_evidence.py`), counts a rating only in
+  the direction its class supports (`board_rules_claims.py`) and waits for pages without a text (`board_textmatch.py`).
+- `search.py` (`links`, `import`; `irr.search/1` in `search_model.py`) and `fetch.py --candidates` for its records.
+- `data/search-engines.json` holds the text-search templates; EUvsDisinfo's was not reachable from the session.
+- `docs/EVIDENCE-RULES.md` (sections 4, 5, 7, 11.4, 11.5, I9, I13, I30), `docs/ARCHITECTURE.md`,
+  `docs/DATA-SOURCES.md`, `data/README.md`, `references/evidence-for-agents.md`.
+- Tests: `tests/test_board_claims_gates.py`, `tests/test_search.py`, `tests/adversarial/test_board_m9_07_attacks.py`; the
+  tag stand-ins of the M9-04 to M9-06 tests are replaced by real records.
+
 ## Follow-ups
+
+- By M9 close: open the EUvsDisinfo search link and the three engine links once from a local machine and record the date
+  in `data/search-engines.json` (`text_checked`).
+- M9-09: `references/claims-method.md` states that the agent decides whether a review rates *this* claim, and what
+  the classes hold ("missing context" is false, "mostly true" is true, "correct attribution" gives no tag).
+- By M9 close (rule question): one publisher with two listed domains (`reuters.com` and `reutersagency.com`; `ap.org` and
+  `apnews.com`) counts as two origins; decide whether one entry of `factcheckers.json` is one origin in claims mode.
+- By M9 close: `origin.py` still reads an `xn--` host with `ß` as the `ss` name (`domain:strasse.de`), so a look-alike site
+  shares the origin of the site it imitates in the report; it never adds an independent origin.
+- By M9 close: `fetch.py` stops with an uncaught `IDNAError` on an invalid `xn--` host (`http._check_url`, older than this
+  task), so one such line of a `search.py import` list loses the batch; refuse the address as an item instead.
+- By M9 close: `docs/LIMITATIONS.md` on claims-mode ratings: they are read by their words, and the board does not check
+  which claim was rated.

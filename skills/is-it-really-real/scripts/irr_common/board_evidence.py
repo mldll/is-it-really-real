@@ -87,6 +87,7 @@ from irr_common.board_model import (
 from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
+from irr_common.gates.fetch import claimed_text_pointer, is_review_pointer
 from irr_common.jsonpointer import (
     PointerError,
     msys_rewrite_candidates,
@@ -153,6 +154,7 @@ __all__ = [
     "needs_content",
     "normalize_family",
     "normalize_origin",
+    "quote_scope",
     "read_cited_file",
     "read_input_text",
     "recover_rewritten_pointer",
@@ -702,6 +704,58 @@ def _check_urls_recorded(fetched: FetchedFileRef) -> None:
             )
 
 
+def _check_not_an_echo(fetched: FetchedFileRef, quote: str, canonical: str) -> None:
+    """Refuse a `read` quote of a fetched page that repeats the requester's own words from a URL
+    the fetch passed through (B-089, B-159, B-160; ADR-0025 section 3), or whose URLs were too
+    long to record (`_check_urls_recorded`). Raises OriginRuleError."""
+    _check_urls_recorded(fetched)
+    urls = (*fetched.requested_urls, *fetched.redirects, fetched.final_url)
+    if quote_echoes_url(quote, urls):
+        raise OriginRuleError(
+            f"read evidence cannot quote {canonical}: the quote is part of the URL that was "
+            "requested",
+            hint="a page that repeats its query or fragment (a search or error page) gives "
+            "the requester's words, not the site's; quote what the page itself states",
+            violation="READ_NOT_FETCHED",
+        )
+
+
+def _review_page(
+    run: RunDir, canonical: str, sha256: str, pointer: str | None
+) -> FetchedFileRef | None:
+    """The page of the ClaimReview at `pointer` of the recorded `irr.fetch/1` output at
+    `canonical` with bytes `sha256` (its latest ledger line, a result that validates), with the
+    URLs its fetch passed through; None when there is no such output, item, final URL or
+    review."""
+    if pointer is None:
+        return None
+    _, _, _, index, _, number = pointer.split("/")  # is_review_pointer checked the form
+    for record, result in recorded_fetch_results(run):
+        if record.path != canonical or record.sha256 != sha256:
+            continue
+        item = result.items[int(index)] if int(index) < len(result.items) else None
+        if item is None or item.final_url is None or int(number) >= len(item.claim_reviews):
+            return None
+        return FetchedFileRef(
+            fetch_path=canonical,
+            fetch_sha256=sha256,
+            pointer=f"/result/items/{index}",
+            final_url=item.final_url,
+            requested_urls=(item.requested_url,),
+            redirects=tuple(item.redirects),
+        )
+    return None
+
+
+def quote_scope(kind: str, schema: str | None, pointer: str | None) -> str | None:
+    """The pointer a quote must be found below: the item's own, or for a `read` item citing a
+    ClaimReview of an `irr.fetch/1` output the review's `claimReviewed` text (M9-07), so its
+    rating, author or addresses are never the quoted words."""
+    if kind == "read" and schema == FETCH_SCHEMA and pointer and is_review_pointer(pointer):
+        return claimed_text_pointer(pointer)
+    return pointer
+
+
 def required_origin(
     run: RunDir,
     *,
@@ -731,6 +785,7 @@ def required_origin(
         schema=schema,
         pointer=pointer,
         quote=quote,
+        claims=claims,
     )
     if not claims or origin is None or kind in ("observed", "inferred"):
         return origin
@@ -761,6 +816,7 @@ def derived_network(
         data=data,
         schema=schema,
         pointer=pointer,
+        claims=True,
     )
     return network_origin(origin)
 
@@ -775,15 +831,19 @@ def _required_origin(
     schema: str | None,
     pointer: str | None,
     quote: str | None = None,
+    claims: bool = False,
 ) -> str | None:
-    """The origin an item citing this file must carry in media mode, or None when the agent
-    chooses it (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
+    """The origin an item citing this file must carry before the network rule of claims mode, or
+    None when the agent chooses it (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
 
     First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
     recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
     `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested URL, a redirect hop or
     its final URL (`textnorm.quote_echoes_url`, B-089, ADR-0025 section 3) is `READ_NOT_FETCHED`
-    too. Then, in this order: `agent`
+    too. In claims mode (`claims`) a `read` item may also cite a ClaimReview object of a
+    recorded `irr.fetch/1` output (`/result/items/<i>/claim_reviews/<j>`, M9-07), under the same
+    echo rules; its quote must be in the review's `claimReviewed` (`quote_scope`). Then, in this
+    order: `agent`
     for `observed` and `inferred` items, whatever they cite (B-088, ADR-0023 section 1.1); a
     schema's declared origin; a schema's origin resolver, applied to the object at `pointer` of a
     recorded output of this run (an unrecorded envelope, or a pointer it does not resolve, is
@@ -811,22 +871,19 @@ def _required_origin(
                 violation="READ_NOT_FETCHED",
             )
         if fetched is not None and quote is not None:
-            _check_urls_recorded(fetched)
-        if (
-            fetched is not None
-            and quote is not None
-            and quote_echoes_url(
-                quote, (*fetched.requested_urls, *fetched.redirects, fetched.final_url)
-            )
-        ):  # B-089, B-159, B-160: the requester's words echoed (ADR-0025 section 3)
-            raise OriginRuleError(
-                f"read evidence cannot quote {canonical}: the quote is part of the URL that was "
-                "requested",
-                hint="a page that repeats its query or fragment (a search or error page) gives "
-                "the requester's words, not the site's; quote what the page itself states",
-                violation="READ_NOT_FETCHED",
-            )
-        if suffix == ".json":
+            _check_not_an_echo(fetched, quote, canonical)
+        if claims and suffix == ".json" and schema == FETCH_SCHEMA and is_review_pointer(pointer):
+            page = _review_page(run, canonical, sha256, pointer)
+            if page is None:
+                raise OriginRuleError(
+                    f"read evidence cannot quote {canonical} at {pointer}: it is not a recorded "
+                    "output of this run with that ClaimReview",
+                    hint="fetch the review page with fetch.py and cite the output it wrote",
+                    violation="READ_NOT_FETCHED",
+                )
+            if quote is not None:
+                _check_not_an_echo(page, quote, canonical)
+        elif suffix == ".json":
             document = _recorded_document(run, canonical, sha256, data, schema)
             if document is None or schema is None or not read_citable(schema):
                 what = (
@@ -1445,7 +1502,8 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         if spec.pointer is not None:
             check_pointer(data, canonical, spec.pointer)
         if spec.quote is not None:
-            check_quote(data, canonical, spec.quote, spec.pointer)
+            scope = quote_scope(spec.kind, cited_schema, spec.pointer)
+            check_quote(data, canonical, spec.quote, scope)
     try:
         evidence = Evidence(
             id=next_id("E", (e.id for e in board.evidence)),

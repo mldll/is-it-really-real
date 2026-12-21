@@ -6,6 +6,7 @@ and individual script modules exactly as `uv run scripts/<name>.py` would, and m
 """
 
 import hashlib
+import json
 import os
 import shutil
 import socket
@@ -23,7 +24,7 @@ for path in (DEV_SCRIPTS_DIR, SCRIPTS_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from collections.abc import Iterator, Sequence  # noqa: E402
+from collections.abc import Iterator, Mapping, Sequence  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
 from typing import Any  # noqa: E402
 
@@ -223,6 +224,8 @@ def record_fetch(
     requested_url: str | None = None,
     fetch_rel: str | None = None,
     redirects: Sequence[str] = (),
+    claim_reviews: Sequence[Mapping[str, Any]] = (),
+    list_text: bool = True,
 ) -> tuple[str, str]:
     """Make a fetched page's visible text: write `text` at `rel` (default
     `pages/<sha8>-<sha8 of url>.txt`; `text` None keeps the file already there) and record an
@@ -232,11 +235,14 @@ def record_fetch(
     `fetch/<sha12>.json`). Returns the `.txt` path and the fetch output's path (its one item is
     at `/result/items/0`).
 
+    `claim_reviews` are the item's ClaimReview objects (`fetch_model.ClaimReview` as JSON, M9-07);
+    with `list_text` False the item lists no visible text.
+
     The fetch output lists no inputs (a fetch does not trace to the subject); the board then
     derives the origin `domain:<registrable domain of url>` for every item citing the file, and
     a requested URL on another domain links the two for an origin merge.
     """
-    from irr_common.fetch_model import FetchedFile, FetchItem, FetchResult
+    from irr_common.fetch_model import ClaimReview, FetchedFile, FetchItem, FetchResult
 
     url_key = hashlib.sha256(url.encode()).hexdigest()[:8]
     if rel is None:
@@ -256,7 +262,7 @@ def record_fetch(
         content_type="text/html",
         kind="page",
         body=None,
-        text=listed,
+        text=listed if list_text else None,
         text_truncated=False,
         sha1_base32=None,
         title=None,
@@ -268,11 +274,14 @@ def record_fetch(
         found_on=None,
         notes=[],
         redirects=list(redirects),
+        claim_reviews=[ClaimReview.model_validate(review) for review in claim_reviews],
     )
     result = FetchResult(items=[item], rules_sha256="0" * 64, user_agent="test")
     key = f"{rel}|{listed.sha256}|{requested_url or url}|{url}" + "".join(
         f"|{r}" for r in redirects
     )
+    if claim_reviews or not list_text:
+        key += f"|{list_text}|{json.dumps(list(claim_reviews), sort_keys=True)}"
     fetch_rel = fetch_rel or f"fetch/{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
     write_test_output(
         run, fetch_rel, result.model_dump(mode="json"), inputs=[], schema="irr.fetch/1"

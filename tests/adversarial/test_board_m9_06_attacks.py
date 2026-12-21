@@ -12,8 +12,8 @@ attacks.
 
 Boards are built through the CLI with the helpers of `tests/test_board_claims_textmatch.py`:
 pages are recorded as `fetch.py` records them (`tests.conftest.record_fetch`) and compared with
-`textmatch.py` itself; the `source_quoted` stand-in gives M9-07's `SOURCE_QUOTED` to every
-claims-mode `read` item quoting a fetched `.txt`. Hand edits are made as an agent could make
+`textmatch.py` itself; `SOURCE_QUOTED` and `FACTCHECK_RATED` come from the board (M9-07). Hand
+edits are made as an agent could make
 them.
 """
 
@@ -21,14 +21,11 @@ import json
 import math
 import os
 import shutil
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from irr_common import board_check, board_evidence
-from irr_common.board_gates import GateEvaluation, GateTag, register_merge_links
-from irr_common.board_model import Board, Evidence
+from irr_common.board_gates import GateTag, register_merge_links
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
 from irr_common.envelope import InputRef
@@ -53,7 +50,6 @@ from tests.test_board_claims_textmatch import (
     QUOTES,
     Run,
     notes_with,
-    source_quoted,  # noqa: F401 - the autouse SOURCE_QUOTED stand-in of that module
 )
 from tests.test_textmatch import compare
 from tests.textmatch_fixtures import (
@@ -666,8 +662,9 @@ def test_a_copys_fetch_record_replaced_after_the_comparison_gives_no_support(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """I29 (stale comparison): the copy's fetch output, recorded again at its own path with
-    another text file after the comparison, leaves the old page unlisted (the item citing it is
-    a violation) and the new page in no comparison."""
+    another text file after the comparison, leaves the old page unlisted: the item citing it is
+    a violation. Withdrawing it does not help, since it lost its `SOURCE_QUOTED` (M9-07) and a
+    withdrawn item may lose no tag (section 9, ADR-0031 section 1)."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "herald")
     board.read("daily")
@@ -681,17 +678,16 @@ def test_a_copys_fetch_record_replaced_after_the_comparison_gives_no_support(
     argv = ["evidence", "withdraw", "--run", str(board.run.path), "--id", "E2", "--why", "Gone."]
     ok(argv, capsys)
     read_file(board, new_txt, WIRE_QUOTE)
-    report = board.verdict()
-    assert report.claims["C1"] == "UNVERIFIED"
-    assert notes_with(report, f"{new_txt} is in none")
+    assert verdict_code(board.run, capsys) == CHECK_FAILED
 
 
 def test_fetch_pointer_items_cannot_count_a_page_outside_the_comparison(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """I29 (pages counted through an `irr.fetch/1` pointer): before M9-07 no item may cite a
-    fetch item as `computed` (the schema declares no families) or `read` (refused schema), so a
-    page's origin cannot be counted around its `.txt`; an `inferred` item is the agent's."""
+    """I29 (pages counted through an `irr.fetch/1` pointer): no item may cite a fetch item as
+    `computed` (the schema declares no families) or `read` (only a ClaimReview of it may be
+    quoted, M9-07, and then its page waits for the comparison), so a page's origin cannot be
+    counted around its `.txt`; an `inferred` item is the agent's."""
     board = Run(tmp_path, capsys)
     board.fetch("herald")
     base = ["evidence", "add", "--run", str(board.run.path), "--target", "C1", "--direction"]
@@ -712,26 +708,25 @@ AGGREGATOR = "https://wire-roundup.com"  # an unlisted site that republishes oth
 LISTED_SECOND = "https://pravda-fr.com/riverton-evacuees"  # a second page of the listed site
 
 
-def rated(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    """Give `FACTCHECK_RATED` (M9-07) to every item citing `path`, on top of the module's
-    `SOURCE_QUOTED` stand-in, at add, check and verdict time."""
-    for module in (board_check, board_evidence):
-        inner: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation]
-        inner = module.evaluate_gate_bytes
-
-        def stand_in(
-            data: bytes,
-            item: Evidence,
-            board: Board,
-            run: RunDir,
-            inner: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation] = inner,
-        ) -> GateEvaluation:
-            found = inner(data, item, board, run)
-            if item.file == path:
-                return GateEvaluation(found.tags | {GateTag.FACTCHECK_RATED}, found.warnings)
-            return found
-
-        monkeypatch.setattr(module, "evaluate_gate_bytes", stand_in)
+def read_rating(board: Run, text: str) -> None:
+    """Record a page of a listed fact-checker holding `text`, with a ClaimReview rated "False",
+    and cite the review against the claim (`FACTCHECK_RATED`, M9-07); named "rated"."""
+    review: dict[str, Any] = {
+        "url": None, "date_published": None, "author": None, "image_urls": [],
+        "claim_reviewed": {"text": SPAN_POST, "untrusted": True},
+        "rating": {
+            "alternate_name": {"text": "False", "untrusted": True}, "name": None,
+            "rating_value": None, "best_rating": None, "worst_rating": None,
+        },
+    }  # fmt: skip
+    board.texts["rated"], board.fetches["rated"] = record_fetch(
+        board.run, "https://www.factcheck.org/riverton", text, claim_reviews=[review]
+    )
+    argv = ["evidence", "add", "--run", str(board.run.path), "--target", "C1", "--direction"]
+    argv += ["contradicts", "--kind", "read", "--strength", "20", "--file", board.fetches["rated"]]
+    argv += ["--pointer", "/result/items/0/claim_reviews/0", "--quote", SPAN_POST]
+    ok([*argv, "--why", "The fact-checker rates it false."], board.capsys)
+    assert load_board(board.run).evidence[-1].gate_tags == [GateTag.FACTCHECK_RATED]
 
 
 def redirect_merge(board: Run, *, requested: str, final: str, into: str, from_: str) -> None:
@@ -810,18 +805,16 @@ def test_a_comparison_overwritten_by_a_subset_withholds_contradicted(
 
 
 def test_a_rated_contradicting_page_waits_for_its_comparison(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """11.5 Withholding (D18) for the `FACTCHECK_RATED` branch of 11.6: one rated denial needs
     no second origin, but its page still waits for a comparison (a copy of it could be counted
     twice in the score)."""
     board = Run(tmp_path, capsys)
-    board.fetch("daily")
-    rated(monkeypatch, board.texts["daily"])
-    board.read("daily", direction="contradicts")
+    read_rating(board, PAGES["daily"][1])
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
-    assert notes_with(report, f"{board.texts['daily']} is in none; run textmatch.py, for claim C1")
+    assert notes_with(report, f"{board.texts['rated']} is in none; run textmatch.py, for claim C1")
     board.compare()
     assert board.verdict().claims["C1"] == "CONTRADICTED"
 
@@ -880,7 +873,7 @@ def test_contradicting_items_merged_by_a_redirect_score_once(
 
 
 def test_merged_contradicting_copies_do_not_raise_the_confidence(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """8.4 in claims mode with D15: a rated denial and a quoting copy of it are one origin in
     the gate use, so `CONTRADICTED` at ratio 1/100 stays `medium`; an independent report in
@@ -888,9 +881,8 @@ def test_merged_contradicting_copies_do_not_raise_the_confidence(
     reports = []
     for second in ("herald", "independent"):
         board = Run(tmp_path / second, capsys)
-        board.fetch("daily", second)
-        rated(monkeypatch, board.texts["daily"])
-        board.read("daily", direction="contradicts")
+        board.fetch(second)
+        read_rating(board, PAGES["daily"][1])
         board.read(second, direction="contradicts")
         gate_item(board.run, capsys, [], direction="contradicts", strength=10,
                   origin="domain:c.org")  # fmt: skip
@@ -1304,7 +1296,7 @@ def test_supporting_items_keep_the_full_clusters_on_the_same_board(
 
 
 def test_contradicting_origins_of_two_debunks_give_high_confidence(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """8.4 in claims mode with D19: the confidence counts origins with the same narrower map
     as the gate. A rated debunk and a second debunk that pair only through the input text are
@@ -1312,11 +1304,9 @@ def test_contradicting_origins_of_two_debunks_give_high_confidence(
     one (`test_merged_contradicting_copies_do_not_raise_the_confidence`)."""
     board = Run(tmp_path, capsys)
     first = "Fact check. A post reads: " + POST + "\nWhat we found: " + INDEPENDENT
-    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
-    rated(monkeypatch, board.texts["debunk-1"])
+    read_rating(board, first)
     second = "Fact check desk. The viral text says: " + POST + "\nOur reporting: " + REWRITTEN
     fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
-    read_file(board, board.texts["debunk-1"], QUOTES["quoting"], direction="contradicts")
     read_file(board, board.texts["debunk-2"], QUOTES["quoting"], direction="contradicts")
     board.compare()
     report = board.verdict()
