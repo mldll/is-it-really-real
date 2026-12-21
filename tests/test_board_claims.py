@@ -995,10 +995,12 @@ def test_picture_scripts_refuse_a_claims_run(
     assert snapshot(run.path) == before
 
 
-def test_a_merge_does_not_weaken_a_contradiction(
+def test_a_merge_joins_contradicting_origins(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Section 5 in claims mode too: merges join supporting origins only."""
+    """11.5 (decided by the maintainer on 2026-12-21): in claims mode a merge joins
+    contradicting origins too, so two contradicting quotes from one site under two names (a
+    recorded redirect) are one origin and give no `CONTRADICTED` without `FACTCHECK_RATED`."""
     run = claims_run(tmp_path, capsys)
     claim(run, capsys)
     two_quoted("contradicts")(run, capsys)
@@ -1008,7 +1010,7 @@ def test_a_merge_does_not_weaken_a_contradiction(
     argv = ["origins", "merge", "--run", str(run.path), "--into", "domain:a.org"]
     argv += ["--from", "domain:b.org", "--file", merge_file, "--pointer", "/result/items/0"]
     ok([*argv, "--why", "b.org redirects to a.org."], capsys)
-    assert status(run, capsys) == "CONTRADICTED"
+    assert status(run, capsys) == "UNVERIFIED"
 
 
 # Reviewer findings (M9-04): the URL forms fetch.py records, more refusals, settings

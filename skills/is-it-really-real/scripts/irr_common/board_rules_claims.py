@@ -12,24 +12,33 @@ gates differ (ADR-0036 section 5):
   `FACTCHECK_RATED` from at least two canonical origins;
 - otherwise `UNVERIFIED`.
 
-Origins count as in media mode (`board_rules.counted_origin`, EVIDENCE-RULES section 5): merges
-apply to supporting items only, so a merge never weakens a contradiction. Two origin rules of
-ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then narrow the gate items:
+Origins count as in section 5 (`board_rules.counted_origin`), except that in claims mode merges
+apply to contradicting items too (11.5, decided by the maintainer on 2026-12-21): copies of one
+denial are one origin against a claim, as copies of one report are one origin for it. Their
+text merges are narrower (`TextFacts.contradicting`: no cluster passes through the input text
+or a listed site's page), so a contradicting item is a network item only through a redirect or
+a declared merge. Two origin rules of ADR-0036 section 4 (M9-05, EVIDENCE-RULES 11.5) then
+narrow the gate items:
 
 - an item of a listed influence network (its origin `network:<id>`, a `domain:` of a listed
-  site, or, for a supporting item, any origin merged with its own of either form) is never a
+  site, or any origin merged with its counted one of either form) is never a
   gate item and adds no weight to any score;
 - a supporting item whose counted origin is the input's own (the domains of the input's URL
   and of the page its text came from, their canonical origins, their network) is not a gate
   item and adds no weight; a contradicting one still counts against a claim.
 
-Both weight rules were decided by the maintainer on 2026-12-19 (M9-05). Near-identical page
-text (rule 3) comes with M9-06. Media-mode
+Both weight rules were decided by the maintainer on 2026-12-19 (M9-05). Rule 3 (M9-06):
+near-identical page text is one origin. The clusters of every latest `irr.textmatch/1` output of
+the run (`RunFacts.texts`, cited or not) are merged into the board's merges before anything is
+counted, a cluster holding the input text into the input's origin (and its pages are the
+input's own origin even for a pasted text without one); and `SUPPORTED` (`CONTRADICTED`) is
+withheld from a claim until one readable comparison holds every page its supporting
+(contradicting) items count, or while a latest comparison cannot be read as recorded. Media-mode
 tags on a claims-mode item decide nothing and are listed as `not counted: media-mode tag`.
 Every function is pure, like `board_rules`.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -41,6 +50,7 @@ from irr_common.board_model import (
     Direction,
     Evidence,
     GateTag,
+    OriginMerge,
 )
 from irr_common.board_rules import (
     _HUNDRED,
@@ -61,6 +71,7 @@ from irr_common.board_rules import (
     _uses_text,
     _View,
     board_view,
+    canonical_origins,
     describe_run_error,
     likelihood_ratios,
     score_targets,
@@ -68,12 +79,110 @@ from irr_common.board_rules import (
 )
 from irr_common.networks_model import NetworkSource
 from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
+from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
 __all__ = ["derive_claims_verdict"]
 
 # The claims-mode gate tags in the order notes name them.
 _GATE_TAGS: tuple[GateTag, ...] = (GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED)
 _GATE_ITEM = "gate item (computed or read, strength at least 1.5)"
+_TEXT_MERGE_WHY = (
+    "near-identical page text: one cluster of a text comparison (textmatch.py, ADR-0036 "
+    "section 4 rule 3)"
+)
+_SHOWN_PAGES = 5  # page files a note names before "and <n> more"
+
+
+def with_text_merges(board: Board, clusters: Sequence[TextCluster]) -> Board:
+    """`board` with the merges of text clusters added (ADR-0036 section 4 rule 3): the origins
+    of each cluster's pages are joined, and a cluster holding the input text joins the input's
+    origin. The verdict counts supporting items over `TextFacts.clusters` and contradicting
+    items over the narrower `TextFacts.contradicting` (11.5), so merges can only lower a count
+    of origins, either way. The stored board is not changed.
+    """
+    if not clusters:
+        return board
+    input_origin = board.input.origin if board.input is not None else None
+    merges = list(board.merges)
+    for cluster in clusters:
+        members = set(cluster.origins)
+        if cluster.input and input_origin is not None:
+            members.add(input_origin)
+        ordered = sorted(members)
+        merges.extend(
+            OriginMerge(
+                into=ordered[0],
+                from_=other,
+                file=cluster.file,
+                file_sha256=cluster.sha256,
+                pointer=cluster.pointer,
+                why=_TEXT_MERGE_WHY,
+            )
+            for other in ordered[1:]
+        )
+    return board.model_copy(update={"merges": merges})
+
+
+def _pages_text(pages: Sequence[PageRef]) -> str:
+    shown = ", ".join(p.path for p in pages[:_SHOWN_PAGES])
+    more = len(pages) - _SHOWN_PAGES
+    return shown + (f" and {more} more" if more > 0 else "")
+
+
+def comparison_gap(
+    view: _View,
+    texts: TextFacts,
+    claim: str,
+    direction: Direction = "supports",
+    skip: Collection[str] = (),
+) -> str | None:
+    """Why `SUPPORTED` (`direction` "supports") or `CONTRADICTED` ("contradicts") is withheld
+    from `claim` for want of a text comparison (ADR-0036 section 4 rule 3), as the condition
+    its `missing:` note names, or None.
+
+    The pages counted are those of the claim's active `computed` and `read` items of that
+    direction, less the items in `skip` (the verdict passes the network items for
+    `contradicts`: they add nothing, and their pages join no contradicting part, so comparing
+    them changes nothing; decided by the maintainer on 2026-12-21)
+    (`TextFacts.item_pages`: the fetched `.txt` an item quotes, the page of the fetch item it
+    cites), whatever their strength or tags, since any of them may add weight or be a gate
+    item. One latest comparison must hold them all, by path and sha256, so every pair of them
+    was compared; while any latest comparison cannot be read as recorded, what it merged is
+    unknown and every claim waits."""
+    if texts.errors:
+        files = ", ".join(e.file for e in texts.errors)
+        return (
+            f"text comparisons that can be read as recorded: {files} cannot be read as "
+            "recorded; run textmatch.py again onto it, or start a new run"
+        )
+    by_item = {p.evidence: p.page for p in texts.item_pages}
+    pages = sorted(
+        {
+            page
+            for item in view.evidence
+            if item.target == claim
+            and item.direction == direction
+            and item.id not in skip
+            and (page := by_item.get(item.id)) is not None
+        },
+        key=lambda p: (p.path, p.sha256),
+    )
+    if not pages:
+        return None
+    held = [set(c.pages) for c in texts.comparisons]
+    if any(set(pages) <= comparison for comparison in held):
+        return None
+    missing = [p for p in pages if not any(p in comparison for comparison in held)]
+    if missing:
+        verb = "is" if len(missing) == 1 else "are"
+        return (
+            f"a text comparison of every page it counts: {_pages_text(missing)} {verb} in none; "
+            "run textmatch.py"
+        )
+    return (
+        f"a text comparison of every page it counts in one record: no textmatch output holds "
+        f"all of {_pages_text(pages)}; run textmatch.py with every fetch output of the run"
+    )
 
 
 @dataclass(frozen=True)
@@ -109,14 +218,16 @@ def _network_of(
 ) -> NetworkSource | str | None:
     """The listed network of `item`: what `check` traced (`RunFacts.network_sources`), else its
     own origin (`network:<id>`, or a `domain:` key of a listed site that the agent typed where
-    the board derives none), else for a supporting item any origin merged with its own (a site
-    that serves a listed site's page is the network's copy; merges apply to supporting items
-    only)."""
+    the board derives none), else any origin merged with its counted one (a site that serves a
+    listed site's page is the network's copy). `merged` holds the sets of the item's direction:
+    for a contradicting item no text cluster passes through a listed site's page
+    (`TextFacts.contradicting`), so only a redirect or a declared merge makes it a network item
+    (11.5, decided by the maintainer on 2026-12-21)."""
     found = known.get(item.id)
     if found is not None:
         return found
     own = _listed(item.origin, item.id)
-    if own is not None or item.direction != "supports":
+    if own is not None:
         return own
     for origin in merged.get(view.origin_of(item), ()):
         in_set = _listed(origin, item.id)
@@ -125,17 +236,19 @@ def _network_of(
     return None
 
 
-def _input_keys(board: Board, view: _View) -> frozenset[str]:
+def _input_keys(board: Board, view: _View, texts: TextFacts) -> frozenset[str]:
     """The counted origins that are the input's own (ADR-0036 section 4 rule 2): the domain of
     the input's URL as given and of the page its text was taken from (`input.origin`, the
-    fetch's final URL; they differ after a domain move), their canonical origins after merges,
-    and their network's origin when either site is listed; none for a pasted text without a
-    URL."""
+    fetch's final URL; they differ after a domain move), the origins of the pages a text
+    comparison clusters with the input text (rule 3, M9-06: a page that holds the input text,
+    also for a pasted text without a URL), their canonical origins after merges, and their
+    network's origin when a site is listed; none for a pasted text that no page holds."""
     claims_input = board.input
-    if claims_input is None or claims_input.origin is None:
+    if claims_input is None:
         return frozenset()
+    copies = [o for c in texts.clusters if c.input for o in c.origins]
     keys: set[str] = set()
-    for origin in (claims_input.origin, domain_origin(claims_input.url)):
+    for origin in (claims_input.origin, domain_origin(claims_input.url), *copies):
         if origin is None:
             continue
         keys.update((origin, view.canon.get(origin, origin)))
@@ -145,17 +258,24 @@ def _input_keys(board: Board, view: _View) -> frozenset[str]:
     return frozenset(keys)
 
 
+def _merged_sets(canon: Mapping[str, str]) -> dict[str, list[str]]:
+    merged: dict[str, list[str]] = {}
+    for origin, root in sorted(canon.items()):  # each set in a stable order
+        merged.setdefault(root, []).append(origin)
+    return merged
+
+
 def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
     known = {source.evidence: source for source in facts.network_sources}
-    merged: dict[str, list[str]] = {}
-    for origin, root in view.canon.items():  # sorted keys: each set in a stable order
-        merged.setdefault(root, []).append(origin)
+    supporting = _merged_sets(view.canon)
+    contradicting = _merged_sets(view.canon if view.contra_canon is None else view.contra_canon)
     networks: dict[str, NetworkSource | str] = {}
     for item in view.evidence:
+        merged = supporting if item.direction == "supports" else contradicting
         found = _network_of(view, item, known, merged)
         if found is not None:
             networks[item.id] = found
-    keys = _input_keys(board, view)
+    keys = _input_keys(board, view, facts.texts)
     own_input: dict[str, str] = {}
     for item in view.evidence:
         if item.direction != "supports":
@@ -185,8 +305,8 @@ def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
     )
     return replace(
         view,
-        scores={t: s.score for t, s in score_targets(scored).items()},
-        ratios=likelihood_ratios(scored),
+        scores={t: s.score for t, s in score_targets(scored, view.contra_canon).items()},
+        ratios=likelihood_ratios(scored, view.contra_canon),
         support=supporting_ratios(scored),
     )
 
@@ -206,7 +326,8 @@ def _tag_uses(view: _View, rules: _Origins, target: str, direction: Direction) -
 
 
 def _gate_origins(view: _View, items: Iterable[Evidence]) -> list[str]:
-    """The counted origins of `items` (section 5: merges for supporting items only)."""
+    """The counted origins of `items` (section 5 and 11.5: in claims mode merges apply to both
+    directions)."""
     return view.origins(items)
 
 
@@ -215,10 +336,12 @@ def _carrying_any(view: _View, items: Iterable[Evidence]) -> list[Evidence]:
     return [e for e in items if view.tags_of(e) & CLAIMS_GATE_TAGS]
 
 
-def _contradicted(view: _View, rules: _Origins, claim: Claim) -> _Check:
+def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
     """11.6: score(C) <= -T and a contradicting gate item with `FACTCHECK_RATED`, or contradicting
     gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED` from two canonical origins (11.5: no
-    item of a listed network)."""
+    item of a listed network), and no missing text comparison of the pages its contradicting
+    items count (`gap`, `comparison_gap`; decided by the maintainer on 2026-12-21: merges join
+    contradicting origins in claims mode, so a contradiction waits for them as support does)."""
     items = _gate_items(view, rules, claim.id, "contradicts")
     rated = view.carrying(items, GateTag.FACTCHECK_RATED)
     origins = _gate_origins(view, _carrying_any(view, items))
@@ -234,14 +357,17 @@ def _contradicted(view: _View, rules: _Origins, claim: Claim) -> _Check:
             f"missing: CONTRADICTED needs score({claim.id}) <= -{_T_TEXT} "
             f"(likelihood ratio <= 1/10); {_is_text(view, claim.id)}"
         )
+    if gap is not None:
+        missing.append(f"missing: CONTRADICTED needs {gap}, for claim {claim.id}")
     uses = _tag_uses(view, rules, claim.id, "contradicts") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
-def _supported(view: _View, rules: _Origins, claim: Claim) -> _Check:
+def _supported(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
     """11.6: score(C) >= T and supporting gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED`
     from two canonical origins (11.5: no item of a listed network or of the input's own
-    origin). Missing texts are fragments, as in media mode."""
+    origin), and no missing text comparison (`gap`, `comparison_gap`, M9-06). Missing texts are
+    fragments, as in media mode."""
     items = _gate_items(view, rules, claim.id, "supports")
     origins = _gate_origins(view, _carrying_any(view, items))
     missing: list[str] = []
@@ -255,6 +381,8 @@ def _supported(view: _View, rules: _Origins, claim: Claim) -> _Check:
             f"SOURCE_QUOTED or FACTCHECK_RATED from two distinct canonical origins (it has "
             f"{len(origins)})"
         )
+    if gap is not None:
+        missing.append(gap)
     uses = _tag_uses(view, rules, claim.id, "supports") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -463,12 +591,25 @@ def derive_claims_verdict(
     evidence meets the rules for every claim (or contradicts one), not that the text as a whole
     is true or false, nor anything about its author.
     """
-    view = board_view(board, tags, facts)
+    # Rule 3 (M9-06): counted, never stored; contradicting items over the narrower clusters.
+    contra = canonical_origins(with_text_merges(board, facts.texts.contradicting))
+    board = with_text_merges(board, facts.texts.clusters)
+    view = board_view(board, tags, facts, contra)
     rules = _origin_rules(board, view, facts)
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
-    contradicted = {c.id: _contradicted(view, rules, c) for c in claims}
-    supported = {c.id: _supported(view, rules, c) for c in claims}
+    contradicted = {
+        c.id: _contradicted(
+            view,
+            rules,
+            c,
+            comparison_gap(view, facts.texts, c.id, "contradicts", frozenset(rules.networks)),
+        )
+        for c in claims
+    }
+    supported = {
+        c.id: _supported(view, rules, c, comparison_gap(view, facts.texts, c.id)) for c in claims
+    }
     statuses: dict[str, ClaimStatus] = {}
     for claim in claims:
         if contradicted[claim.id].holds:

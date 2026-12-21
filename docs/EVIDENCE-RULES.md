@@ -491,7 +491,8 @@ value.
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and
   reported by `check` (`MERGE_UNSUPPORTED`). Merges are transitive (union-find) and apply to
   **supporting items only**: contradicting items keep their own origins, so a merge can reduce
-  support that rests on copies but never weakens a contradiction.
+  support that rests on copies but never weakens a contradiction. Claims mode differs (11.5):
+  there merges apply to contradicting items too.
 - **Declared origins:** an output schema that measures only the subject declares the origin its
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
   `irr.keyframes/1`, registered in `irr_common/gates/`; `irr.keyframes/1` counts in the
@@ -1312,6 +1313,16 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   `CONTRADICTED`. A supporting item of the input's own origin (its final URL's domain or its
   URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
   contradicting one still counts. Media mode derives no `network:` origin.
+- **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
+  `irr.textmatch/1` output of the run clusters never count as two origins for `SUPPORTED`, and
+  two pages that one of its contradicting parts joins (11.5) never count as two origins for
+  `CONTRADICTED`, whether or not an item cites the comparison; a page clustered with the input
+  text is the input's own origin. The input text, a listed site's page (or one a recorded merge
+  joins to a listed site) and a page without a derivable origin never join two contradicting
+  items, and a page that pairs with the input text joins one only by words outside the input. Neither `SUPPORTED` nor `CONTRADICTED` is given while a
+  page a claim's items of that direction count (for `CONTRADICTED`, other than network items)
+  is missing from every single latest comparison that holds the others, or while a latest
+  comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
 
 ## 11. Claims mode
 
@@ -1381,10 +1392,15 @@ media-mode tag: E<n> carries <TAG> for C<n> (<direction>), which decides nothing
 an item that is not a gate item (8.0) is listed as `not counted:` with its reason, as in media
 mode.
 
-Origins count as in section 5: canonical origins after the board's merges for supporting items,
-their own origins for contradicting items (a merge never weakens a contradiction). Two origin
-rules of ADR-0036 section 4 (M9-05) then narrow the gate items; the board applies them, the
-agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
+Origins count as in section 5, except that merges apply to contradicting items too: canonical
+origins after the board's merges for every item, so copies of one denial (one site under two
+names, near-identical page text) are one origin against a claim, as copies of one report are one
+origin for it. For contradicting items a text cluster joins only pages that stay connected
+without the input text, a listed site's pages and the pages without a derivable origin, and a
+page that holds the input text joins only by its words outside it: two denials that each quote
+the input, or that a listed site republished, are not joined by that (decided by the maintainer on 2026-12-21, M9-06). Two origin
+rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
+withholds by page text; the board applies them, the agent cannot change them.
 
 - **Influence networks.** `data/influence-networks.json` lists the domains that a published
   source places in an influence network (each list with its source, date and licence; see
@@ -1398,8 +1414,11 @@ agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
   An agent-given origin must equal it (`ORIGIN_MISMATCH`), and a `network:` origin is never
   derived in media mode. An item of a listed network is **never a gate item** in claims mode
   (for either direction): an item whose own origin is `network:<id>` or a listed site's
-  `domain:` key (one the agent typed where the board derives none), and a supporting item with
-  a listed site among the origins merged with its own (a site serving a listed site's page).
+  `domain:` key (one the agent typed where the board derives none), and an item with a listed
+  site among the origins merged with its counted one (a site serving a listed site's page);
+  for a contradicting item only a redirect or a declared merge does this, since no text
+  cluster joins a contradicting item through a listed site's page (the near-identical page
+  text rule below; decided by the maintainer on 2026-12-21).
   Nor does it count in the score (section 6), in either direction: the verdict's scores,
   ratios and confidence are those of the board without it, as for a withdrawn item (decided by
   the maintainer on 2026-12-19). The verdict lists such items as `not counted: <list name>
@@ -1419,6 +1438,69 @@ agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
   item of it that contradicts a claim still counts)`. A contradicting item of the input's
   origin still counts, in the score and for `CONTRADICTED`. A pasted text without a URL has no
   origin of its own.
+
+- **Near-identical page text** (ADR-0036 section 4 rule 3, M9-06). `textmatch.py` compares the
+  visible text (`.txt`) of every fetched page item of the fetch outputs it is given, and the
+  input text, by shingles of 5 words: a pair is near-identical when at least 0.6 of the shorter
+  text's shingles are in the other; a text under 40 words is in no pair. Clusters are the
+  connected components of the pairs (`irr.textmatch/1`, `textmatch/textmatch-<sha8>.json`).
+  For every **latest** `irr.textmatch/1` output of the run, cited or not, the board merges the
+  origins of each cluster's pages (union-find with the declared merges, the canonical key the
+  smallest), deriving each page's origin as for a `read` item quoting its `.txt` (section 5 step
+  3 and the network rule above), never from the record; a listed site's page merges both its
+  `domain:` key and its network's key, so an item joined to it is attributed to the list that
+  names the site. A cluster holding the input text also merges into the input's origin, and its
+  pages' origins are the input's own (the rule above), also for a pasted text without a URL.
+  Contradicting items count over narrower clusters: the parts of each cluster that stay
+  connected by its near-identical pairs once these are left out, each part of two pages or
+  more: the input text; every page of a listed site, or of a site a recorded redirect or
+  declared merge joins to a listed site; and every page whose origin no longer derives (its
+  fetch output gone, an archive link that hides the page's URL), which no item can count. A
+  pair that touches a page pairing with the input text (the input's own page, a repost, a
+  debunk quoting the post) counts only when the two texts still match with every shingle of
+  the input removed from both, each keeping at least 36 shingles (40 words): two copies of
+  one debunk stay one origin, while a repost, or two debunks that share only the quoted post,
+  join nothing. A page holds the input text when it pairs with it or carries at least 0.6 of
+  the input's own shingles, so the pages holding a post under 40 words are found too (an input
+  under 5 words has no shingles). Stated limits (decided by the maintainer on 2026-12-21): two
+  copies of a text that is mostly, or partly, the post's own words (a statement the post
+  quotes, a short debunk, a 40-word denial using all of a 5-word input) can keep under 36
+  shingles outside it and count as separate origins against it; and a page holding a version
+  of the post with a few words changed (an edit, OCR errors) is not found to hold it, so a
+  repost of that version can join two denials (the claim stays `UNVERIFIED`). The board reads those texts again as recorded; one that changed makes the
+  comparison unreadable. Sharing words with the input or with a listed site says nothing about
+  who wrote a denial. A text merge never raises a count of supporting origins; for
+  contradicting items a recorded merge that ties a page to a listed site can raise one (the
+  page no longer joins the denials it holds). Nothing is stored on the board, and `show` and
+  `rank` do not apply text merges.
+
+  **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
+  `computed` and `read` items count (the fetched `.txt` a `read` item quotes; the visible text
+  of the `irr.fetch/1` item whose pointer an item cites, such as the page of a ClaimReview) are
+  not all texts, by path and sha256, of **one** latest `irr.textmatch/1` output: `missing:
+  SUPPORTED needs claim C<n> (<kind>) SUPPORTED: a text comparison of every page it counts:
+  <file> is in none; run textmatch.py`, or `... in one record: no textmatch output holds all of
+  <files>; run textmatch.py with every fetch output of the run` when each page was compared
+  but in different records (two pages never compared with each other could be copies). While a
+  latest `irr.textmatch/1` output cannot be read as recorded (missing, changed, malformed, of
+  another run, or listing a text it does not name among its inputs), what it merged is unknown
+  and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
+  recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new
+  run`. `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
+  as merges join contradicting origins too: while the pages a claim's active contradicting
+  `computed` and `read` items count, other than network items (they add nothing, and their
+  pages join no contradicting part), are not all texts of one latest comparison, or while a
+  latest comparison cannot be read, `missing: CONTRADICTED needs <the same condition>, for
+  claim C<n>`. Media mode ignores `irr.textmatch/1` (no merge, no withholding), and
+  `textmatch.py` refuses a media run.
+
+  A near-identical pair says two pages share most of their wording, not who copied whom, nor
+  that either is true. A pair not found says nothing: a translated, summarised or rewritten copy
+  shares few shingles and stays its own origin, and a text under 40 words (often a whole social
+  media post) is not compared, so a page that holds a short input is not found to be its copy.
+  Clusters merge whole domains, so a page that reproduces several stories, such as an
+  aggregator, can join independent reports into one origin: a claim can then stay `UNVERIFIED`
+  although two outlets reported or denied it independently.
 
 A listed site says who placed it in the network on the list's date; it says nothing about one
 page, and a site of a network that no bundled list names is unknown to the skill. A change of the

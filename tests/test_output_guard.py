@@ -235,6 +235,28 @@ def test_keyframes_refuses_the_board_and_another_schemas_output(
         assert _snapshot(run, victim) == before
 
 
+def test_textmatch_refuses_the_board_and_another_schemas_output(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """`textmatch.py` takes a claims run (the module's run is a media run, which it refuses)."""
+    from tests.conftest import record_fetch, write_test_output
+    from tests.test_textmatch import post_run, textmatch_cli
+    from tests.textmatch_fixtures import PAGES
+
+    run = post_run(tmp_path, capsys)
+    _, fetch_rel = record_fetch(run, *PAGES["daily"])
+    write_test_output(run, "other/record.json", {}, schema="irr.test/1")
+    for victim in ("board.json", "other/record.json", fetch_rel):
+        before, lines = _snapshot(run, victim), _ledger_lines(run)
+        code, _, err = textmatch_cli(run, capsys, [fetch_rel], "--out", victim)
+        assert code == 4
+        assert victim in err
+        assert _snapshot(run, victim) == before
+        assert _ledger_lines(run) == lines
+    assert textmatch_cli(run, capsys, [fetch_rel], "--out", "guard/t.json")[0] == 0
+    assert textmatch_cli(run, capsys, [fetch_rel], "--out", "guard/t.json")[0] == 0
+
+
 def test_write_output_refuses_case_variants_and_reads_the_ledger(tmp_path: Path) -> None:
     """The unit rule: `BOARD.json` and a case variant of a recorded path are refused too; a
     path the ledger does not know, or one it records with the same schema, is written."""
@@ -289,4 +311,4 @@ def test_every_script_writes_its_outputs_through_write_output(script: str) -> No
     source = (SCRIPTS / script).read_text("utf-8")
     assert _writes_envelopes_only_through_write_output(source) == []
     assert "write_output(" in source
-    assert script in CALLERS or script == "keyframes.py"
+    assert script in CALLERS or script in ("keyframes.py", "textmatch.py")

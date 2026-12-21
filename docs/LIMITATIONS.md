@@ -53,5 +53,16 @@ the real-data validation, and links the document that states it. A limitation us
   network's newer site, counts as an independent source
   ([`DATA-SOURCES.md`](DATA-SOURCES.md#claims-mode-m9-planned),
   [`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
+- **Copies are found by shared wording only.** In claims mode two pages count as one origin when
+  `textmatch.py` finds most of their wording shared; a translated, summarised or rewritten copy
+  of a story shares few word sequences and counts as an independent source, and a text under 40
+  words (often a whole social media post) is not compared, so a page that reposts a short input
+  is not found to be the input's own source. A page that reproduces several stories, such as an
+  aggregator, can join independent reports into one source, so a claim can stay unverified
+  although two outlets reported or denied it independently. Two copies of a text that is mostly,
+  or partly, the post's own words, such as a statement the post quotes or a short debunk, can
+  count as separate sources against it. A copy of the post with a few words changed is not
+  recognised, so a repost can keep two denials from counting as two sources (the claim stays
+  unverified) ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

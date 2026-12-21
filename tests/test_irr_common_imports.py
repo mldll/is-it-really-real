@@ -14,7 +14,8 @@ imports the standard library and the intake models only. Playwright added by M3-
 models `irr_common.context_model` (M5-01, M5-02) import pydantic only and `irr_common.sun`
 (M5-02) the standard library only; `irr_common.openmeteo` imports the
 HTTP client and is loaded by `context.py` only, never by the board. The crop model
-`irr_common.crop_model` (M6-07) imports pydantic only.
+`irr_common.crop_model` (M6-07) and the text comparison model `irr_common.textmatch_model`
+(M9-06) import pydantic only.
 """
 
 import ast
@@ -48,6 +49,7 @@ PYDANTIC_ONLY = (
     "context_model.py",
     "crop_model.py",
     "evidence_model.py",
+    "textmatch_model.py",
 )
 STDLIB_ONLY = ("jpegfp.py", "sun.py")  # besides irr_common itself (its models)
 

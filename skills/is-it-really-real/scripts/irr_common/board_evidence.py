@@ -1567,8 +1567,9 @@ def add_merge(
     file rules (`resolve_cited_file`, `read_cited_file`; its sha256 is recorded for `check`), or
     when the object at `pointer` of that recorded output does not link the two origins, or one of
     them is `subject` or `agent` (`check_merge_source`, ADR-0015 section 5). An origin need not
-    have evidence yet. Merged origins count once per target among supporting items only
-    (`board_rules.group_keys`): a merge never adds a group and never weakens a contradiction.
+    have evidence yet. Merged origins count once per target among supporting items only, in
+    claims mode among contradicting items too (`board_rules.group_keys`, 11.5): a merge never
+    adds a group, and in media mode never weakens a contradiction.
     """
     if len(why) > WHY_MAX or is_blank(why):
         raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")
