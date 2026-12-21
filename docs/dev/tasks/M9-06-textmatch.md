@@ -156,6 +156,11 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   the input's shingles removed from both, each keeping at least 36 (`irr_common/textshingles.py`, `match_outside`;
   `board_textmatch._pairs_outside_input` reads those texts again as recorded, and a changed one makes the comparison
   unreadable). Shingles moved from `textmatch.py` to `textshingles.py`.
+- **D23 After the D22 audit** (decided by the maintainer on 2026-12-21): a page holds the input when it pairs with
+  it or carries at least 0.6 of the input's own shingles (`textshingles.holds`), so a repost of a post under 40
+  words joins no two debunks; every text in a pair is read again as recorded. Two copies of a text that is mostly
+  the post (a statement the post quotes, a short debunk) counting as separate sources is a stated limit in 11.5
+  and `docs/LIMITATIONS.md` (sentence approved), pinned by two strict xfails.
 - **D20 Aggregators** joining independent reports into one origin are a stated limit in `docs/LIMITATIONS.md` and
   11.5 (sentence approved by the maintainer on 2026-12-21).
 

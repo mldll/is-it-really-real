@@ -59,7 +59,7 @@ from irr_common.textmatch_model import (
     TextmatchResult,
 )
 from irr_common.textnorm import MAX_TEXT_BYTES
-from irr_common.textshingles import match_outside, text_shingles
+from irr_common.textshingles import holds, match_outside, text_shingles
 
 __all__ = ["text_facts"]
 
@@ -138,23 +138,27 @@ def _pairs_outside_input(
     run: RunDir, result: TextmatchResult, pairs: list[tuple[str, str]], listed: dict[str, str]
 ) -> list[tuple[str, str]] | None:
     """The pairs that join contradicting items (11.5, decided by the maintainer on 2026-12-21):
-    no pair with the input text, and a pair touching a page that pairs with the input text only
-    when the two texts still match outside it (`textshingles.match_outside`), so a quote or a
-    repost of the input joins no two denials while two copies of one debunk that quotes it stay
-    one. None when a text it must re-read cannot be read as recorded (`listed`: the
-    comparison's inputs, path to sha256)."""
-    holders = {b if a == INPUT_ID else a for a, b in pairs if INPUT_ID in (a, b)}
+    no pair with the input text, and a pair touching a page that holds the input text only when
+    the two texts still match outside it (`textshingles.match_outside`), so a quote or a repost
+    of the input joins no two denials while two copies of one debunk that quotes it stay one.
+    A page holds the input when it pairs with it, or when it has at least the near-identical
+    share of the input's own shingles (`textshingles.holds`): this finds the pages holding an
+    input under 40 words too, which `textmatch.py` does not compare. Every text in a pair is
+    read again as recorded; None when one cannot be (`listed`: the comparison's inputs, path to
+    sha256)."""
     plain = [(a, b) for a, b in pairs if INPUT_ID not in (a, b)]
-    if not holders:
+    if not plain:
         return plain
     files = {text.id: text.file for text in result.texts}
-    needed = sorted({t for a, b in plain if a in holders or b in holders for t in (a, b)})
+    needed = sorted({t for pair in plain for t in pair})
     sets: dict[str, frozenset[int]] = {}
     for tid in [INPUT_ID, *needed]:
         text = _read_text(run, files[tid], listed.get(files[tid]))
         if text is None:
             return None
         sets[tid] = text_shingles(text)
+    paired = {b if a == INPUT_ID else a for a, b in pairs if INPUT_ID in (a, b)}
+    holders = paired | {tid for tid in needed if holds(sets[tid], sets[INPUT_ID])}
     return [
         (a, b)
         for a, b in plain

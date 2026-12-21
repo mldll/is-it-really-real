@@ -13,7 +13,14 @@ from fractions import Fraction
 from irr_common.textmatch_model import CONTAINMENT, MIN_WORDS, SHINGLE_WORDS
 from irr_common.textnorm import text_words
 
-__all__ = ["MIN_SHINGLES", "match_outside", "near_identical", "shingles", "text_shingles"]
+__all__ = [
+    "MIN_SHINGLES",
+    "holds",
+    "match_outside",
+    "near_identical",
+    "shingles",
+    "text_shingles",
+]
 
 # The shingles of a text of MIN_WORDS words: what is left of a text outside the input text must
 # have at least this many for it to match anything.
@@ -54,3 +61,11 @@ def match_outside(a: frozenset[int], b: frozenset[int], input_text: frozenset[in
     if len(rest_a) < MIN_SHINGLES or len(rest_b) < MIN_SHINGLES:
         return False
     return near_identical(rest_a, rest_b)
+
+
+def holds(page: frozenset[int], input_text: frozenset[int]) -> bool:
+    """Whether `page` holds the input text: at least the near-identical share (0.6) of the
+    input's own shingles are in it, whatever the input's length (a post under 40 words too; an
+    input under 5 words has no shingles and is held by no page). It says the page carries the
+    input's wording, not that it endorses or repeats it as its own."""
+    return bool(input_text) and Fraction(len(page & input_text), len(input_text)) >= CONTAINMENT

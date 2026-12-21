@@ -59,7 +59,8 @@ the real-data validation, and links the document that states it. A limitation us
   words (often a whole social media post) is not compared, so a page that reposts a short input
   is not found to be the input's own source. A page that reproduces several stories, such as an
   aggregator, can join independent reports into one source, so a claim can stay unverified
-  although two outlets reported or denied it independently
-  ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
+  although two outlets reported or denied it independently. Two copies of a text that is mostly
+  the post itself, such as a statement the post quotes or a short debunk, can count as separate
+  sources against it ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

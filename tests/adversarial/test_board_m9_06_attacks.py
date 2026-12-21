@@ -40,9 +40,12 @@ from tests.test_board_claims import (
     edit_board,
     fixed_clock,  # noqa: F401 - an autouse fixture of that module, used here too
     gate_item,
+    init_argv,
     media_run,
     ok,
     registry,  # noqa: F401 - the autouse gate registry of that module (irr.test/1)
+    run_of,
+    text_file,
     verdict,
 )
 from tests.test_board_claims_textmatch import (
@@ -59,6 +62,7 @@ from tests.textmatch_fixtures import (
     PAGES,
     POST,
     REWRITTEN,
+    SPAN_POST,
     SYNDICATED,
     UNRELATED,
     WIRE,
@@ -1564,3 +1568,221 @@ def test_a_changed_text_that_must_be_read_again_withholds_both_statuses(
     report = board.verdict()
     assert report.claims["C1"] == "UNVERIFIED"
     assert notes_with(report, "cannot be read as recorded")
+
+
+# Audit of D22 (decided by the maintainer on 2026-12-21; 11.5 "Near-identical page text", I29):
+# a pair touching a page that pairs with the input text counts for contradicting items only
+# when the two texts still match with every input shingle removed from both, each keeping at
+# least 36 shingles (`textshingles.match_outside`, `board_textmatch._pairs_outside_input`).
+
+# A post under 40 words (the length of many social media posts): it is too short to be compared.
+SHORT_POST = (
+    "BREAKING: 1,200 people were evacuated from Riverton overnight and the bridge has collapsed. "
+    "The army is guarding the empty houses and the news is hiding it. Share this before they "
+    "delete it, everyone needs to know now!"
+)
+SHORT_REPOST = "Reposted Sunday: " + SHORT_POST  # 40 words: compared, mostly the short post
+# An official statement (invented) that two independent debunks both quote in full.
+STATEMENT = (
+    "The regional water authority said in a written statement on Monday that the Mill Lane "
+    "bridge is closed to traffic as a precaution but has not collapsed, that engineers inspected "
+    "it twice on Sunday, and that no soldiers have been sent to guard houses in the old town."
+)
+STATEMENT_QUOTE = "the Mill Lane bridge is closed to traffic as a precaution but has not collapsed"
+
+
+def run_with_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, *init: str
+) -> Run:
+    """A `Run` whose input is `text` (pasted, or with `init` flags) and whose claim C1 spans
+    "1,200 people were evacuated from Riverton"."""
+    board = Run.__new__(Run)
+    board.capsys = capsys
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path, text)))
+    board.run = run_of(ok([*argv, *init], capsys))
+    argv = ["claim", "add", "--run", str(board.run.path), "--kind", "number", "--text"]
+    argv += ["About 1,200 people were evacuated from Riverton.", "--span", SPAN_POST]
+    ok(argv, capsys)
+    board.texts, board.fetches = {}, {}
+    return board
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_a_repost_of_a_short_input_does_not_join_two_debunks(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D22: "a repost, or two debunks that share only the quoted post, join nothing";
+    "sharing words with the input ... says nothing about who wrote a denial"). D22 finds the
+    pages holding the input only through their pairs with `INPUT`; an input under 40 words is
+    `too_short` and in no pair, so no page is a holder and every pair counts on its full text.
+    A repost of a 38-word post (40 words with its prefix) pairs with two independent debunks
+    that each quote the post (containment 0.94, the shared words the post's) and joins them:
+    one origin, `CONTRADICTED` lost. Without the repost they are two origins. The 40-word
+    limit is stated for the support side only ("a page that holds a short input is not found to
+    be its copy"); here it lets a repost decide the contradicting count. HOLE (or a rule
+    question): with a short input, the input's shingles could still be removed from pairs of
+    pages holding them, or pages holding most of them treated as holders."""
+    board = run_with_input(tmp_path, capsys, SHORT_POST, *init)
+    first = "Fact check. A viral post reads: " + SHORT_POST + " This is false. " + INDEPENDENT
+    second = "Fact check desk. The viral text says: " + SHORT_POST + " Our reporting: " + REWRITTEN
+    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
+    fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk-1"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["debunk-2"], QUOTES["rewritten"], direction="contradicts")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"  # the control: two origins
+    fetch_page(board, "repost", "https://repost-mirror.net/viral/1", SHORT_REPOST)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED", report.notes
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated limit (11.5 and LIMITATIONS, decided by the maintainer on 2026-12-21): two "
+    "copies of a text that is mostly the post itself, such as a statement the post quotes, keep "
+    "under 36 shingles outside the input and count as separate sources against it",
+)
+def test_two_copies_of_a_denial_the_input_quotes_are_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 ("copies of one denial (one site under two names, near-identical page text) are one
+    origin against a claim") and I29 against D22's removal of every input shingle. A post that
+    quotes the official denial in full in order to dispute it ("they say: ...") is common. The
+    authority's statement and a newspaper reprinting it verbatim (containment 0.9 to each
+    other) both pair with that input, so they are holders; with the input's shingles removed
+    each keeps only its own short chrome (under 36 shingles), so their pair is dropped and one
+    statement counts as two origins: `CONTRADICTED`, -2 ln 10. Under D19 they were one origin;
+    D21 split them too. The shared words are the denial's own, which the input only quotes.
+    HOLE (or a rule question: the wording "every shingle of the input removed" gives it)."""
+    text = POST + ' The water authority already lied about it: "' + STATEMENT + '" Do not trust it.'
+    board = run_with_input(tmp_path, capsys, text)
+    release = "Press release, regional water authority. " + STATEMENT + " Contact: press office."
+    reprint = "Valley Herald, Riverton. Official statement in full: " + STATEMENT
+    fetch_page(board, "release", "https://lowen-water.org/press/bridge", release)
+    fetch_page(board, "reprint", "https://valleyherald.org/news/bridge-statement", reprint)
+    read_file(board, board.texts["release"], STATEMENT_QUOTE, direction="contradicts")
+    read_file(board, board.texts["reprint"], STATEMENT_QUOTE, direction="contradicts")
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert [c.input for c in facts.clusters] == [True]  # both pair with the input and each other
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated limit (11.5 and LIMITATIONS, decided by the maintainer on 2026-12-21): a page "
+    "holding the input joins a contradicting item only when each text keeps at least 36 "
+    "shingles (40 words) outside the input, so copies of a short debunk count separately",
+)
+def test_two_copies_of_a_short_debunk_quoting_the_post_are_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 against D22's floor of 36 shingles outside the input: one short debunk (the post in
+    full and 14 words of its own) republished verbatim on a second site is one text, but outside
+    the input each copy keeps under 36 shingles, so they count as two origins against the claim
+    (`CONTRADICTED`). The rule states the floor; the board cannot tell two copies of a short
+    debunk from two independent short debunks that each quote the post (the D21 case)."""
+    board = Run(tmp_path, capsys)
+    own = " This is false: the bridge stands and around 1,200 people had registered as evacuated."
+    debunk = "Fact check. A post reads: " + POST + own
+    fetch_page(board, "debunk", "https://factdesk.net/riverton-post", debunk)
+    fetch_page(board, "copy", "https://checkdesk.org/riverton-post", debunk)
+    read_file(board, board.texts["debunk"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["copy"], QUOTES["independent"], direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+
+
+@pytest.mark.parametrize(
+    ("init", "url", "text"),
+    [
+        (("--url", INPUT_URL), INPUT_URL, POST + " Top reply: " + STATEMENT),
+        ((), "https://repost-mirror.net/viral/1", REPOST + " " + STATEMENT),
+        ((), f"{AGGREGATOR}/statement", "Statement in full. " + STATEMENT),
+    ],
+    ids=["the-inputs-own-page-padded", "a-padded-repost", "the-padding-alone"],
+)
+def test_a_padded_page_holding_the_input_joins_no_more_than_the_padding_alone(
+    init: tuple[str, ...],
+    url: str,
+    text: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """11.5 (D22) and the stated aggregator limit (D20): two independent long debunks that each
+    quote the post and the same 48-word official statement do not pair with each other
+    (`CONTRADICTED`). The input's own page, or a repost, padded with that statement pairs with
+    both and still matches each outside the input, so it joins them; but a page of the
+    statement alone (holding no input) joins them in the same way. Holding the input gives a
+    padded page no more power than any page reproducing the shared text: the attack held."""
+    board = Run(tmp_path, capsys, *init)
+    first = "Fact check. A post reads: " + POST + "\nWhat we found: " + INDEPENDENT + " "
+    first += STATEMENT
+    second = (
+        "Fact check desk. The viral text says: " + POST + "\nOur reporting: " + REWRITTEN + " "
+        + STATEMENT
+    )  # fmt: skip
+    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
+    fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk-1"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["debunk-2"], QUOTES["rewritten"], direction="contradicts")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"  # the control
+    fetch_page(board, "hub", url, text)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+@pytest.mark.parametrize("how", ["edited", "deleted"])
+def test_an_input_text_changed_after_the_comparison_gives_no_verdict(
+    how: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D22: the board reads the input text again to remove its shingles) with section 9:
+    an input text edited to strip the quoted post (so two debunks would match outside it) or
+    deleted is reported by `check` (`INPUT_CHANGED`), and `verdict` refuses: the re-read never
+    runs on a changed input."""
+    board = Run(tmp_path, capsys)
+    debunks(board)
+    fetch_page(board, "repost", "https://repost-mirror.net/viral/1", REPOST)
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    path = board.run.path / "input" / "text.txt"
+    if how == "edited":
+        path.write_text("1,200 people were evacuated from Riverton.", encoding="utf-8")
+    else:
+        path.unlink()
+    assert verdict_code(board.run, capsys) == CHECK_FAILED
+    code, out, _ = cli(["check", "--run", str(board.run.path)], capsys)
+    assert code != 0
+    assert "INPUT_CHANGED" in out
+
+
+def test_holder_pairs_are_read_the_same_whatever_the_fetch_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Determinism of D22: the contradicting parts do not depend on the order the pages were
+    fetched or given to `textmatch.py` (text ids differ, the parts' origins do not), for one
+    debunk's two copies that quote the post, a repost and an independent debunk."""
+    found = []
+    for order in (("a", "b", "r", "i"), ("i", "r", "b", "a")):
+        board = Run(tmp_path / "".join(order), capsys)
+        pages = {
+            "a": ("https://factdesk.net/riverton-post", LONG_DEBUNK),
+            "b": ("https://checkdesk.org/riverton-post", LONG_DEBUNK),
+            "r": ("https://repost-mirror.net/viral/1", REPOST),
+            "i": ("https://checkdesk2.org/other", "Fact check desk. The viral text says: "
+                  + POST + "\nOur reporting: " + REWRITTEN),
+        }  # fmt: skip
+        for name in order:
+            fetch_page(board, name, *pages[name])
+        board.compare(*reversed(order))
+        facts = text_facts(load_board(board.run), board.run)
+        found.append(([c.origins for c in facts.contradicting], facts.errors))
+    assert found[0] == found[1]
+    assert found[0] == ([["domain:checkdesk.org", "domain:factdesk.net"]], [])

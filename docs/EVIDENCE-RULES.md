@@ -1460,7 +1460,11 @@ withholds by page text; the board applies them, the agent cannot change them.
   debunk quoting the post) counts only when the two texts still match with every shingle of
   the input removed from both, each keeping at least 36 shingles (40 words): two copies of
   one debunk stay one origin, while a repost, or two debunks that share only the quoted post,
-  join nothing. The board reads those texts again as recorded; one that changed makes the
+  join nothing. A page holds the input text when it pairs with it or carries at least 0.6 of
+  the input's own shingles, so the pages holding a post under 40 words are found too (an input
+  under 5 words has no shingles). Stated limit (decided by the maintainer on 2026-12-21): two
+  copies of a text that is mostly the post itself, such as a statement the post quotes or a
+  short debunk, keep too little outside it and count as separate origins against it. The board reads those texts again as recorded; one that changed makes the
   comparison unreadable. Sharing words with the input or with a listed site says nothing about
   who wrote a denial. A text merge never raises a count of supporting origins; for
   contradicting items a recorded merge that ties a page to a listed site can raise one (the

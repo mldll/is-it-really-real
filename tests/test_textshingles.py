@@ -26,3 +26,14 @@ def test_a_repost_has_too_little_outside_the_input_to_match() -> None:
     other = text_shingles("Shared again: " + POST + " " + WIRE)
     assert len(repost - text_shingles(POST)) < MIN_SHINGLES
     assert not match_outside(repost, other, text_shingles(POST))
+
+
+def test_a_page_holds_a_short_input_by_its_own_shingles() -> None:
+    """`holds` measures the share of the input's shingles, whatever its length: a post under
+    40 words is held by a page quoting it, and by none that does not."""
+    from irr_common.textshingles import holds
+
+    short = "Officials say the bridge at Riverton collapsed overnight and the town is cut off"
+    assert holds(text_shingles("Repost: " + short + " Share this now."), text_shingles(short))
+    assert not holds(text_shingles(INDEPENDENT), text_shingles(short))
+    assert not holds(text_shingles(INDEPENDENT), text_shingles("Too short"))
