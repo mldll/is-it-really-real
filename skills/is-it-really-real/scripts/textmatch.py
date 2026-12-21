@@ -42,7 +42,6 @@ import argparse
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 
 import irr_common
@@ -77,6 +76,7 @@ from irr_common.textmatch_model import (
     Threshold,
 )
 from irr_common.textnorm import MAX_TEXT_BYTES, text_words
+from irr_common.textshingles import near_identical, shingles
 from irr_common.untrusted import strip_invisible
 
 TOOL = "textmatch"
@@ -95,26 +95,6 @@ class Text:
 
     entry: TextEntry
     shingles: frozenset[int]
-
-
-def shingles(words: Sequence[str], size: int = SHINGLE_WORDS) -> frozenset[int]:
-    """The set of `size` consecutive words of `words` (empty for fewer words), each kept as
-    the first 8 bytes of its BLAKE2b digest (deterministic across processes, unlike `hash`), so
-    500 long texts fit in memory; two distinct shingles share a key with negligible chance."""
-    return frozenset(
-        int.from_bytes(
-            hashlib.blake2b(
-                "\x1f".join(words[i : i + size]).encode("utf-8"), digest_size=8
-            ).digest()
-        )
-        for i in range(len(words) - size + 1)
-    )
-
-
-def near_identical(a: frozenset[int], b: frozenset[int]) -> bool:
-    """Whether two shingle sets reach the containment threshold, compared exactly."""
-    smaller = min(len(a), len(b))
-    return smaller > 0 and Fraction(len(a & b), smaller) >= CONTAINMENT
 
 
 def compare(texts: Sequence[Text]) -> tuple[list[TextPair], list[list[str]]]:

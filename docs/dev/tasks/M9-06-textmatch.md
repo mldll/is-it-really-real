@@ -150,6 +150,12 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   redirect or declared merge joins to a listed site, and every page whose origin no longer derives; and
   `CONTRADICTED` does not wait for the pages of network items (`comparison_gap`'s `skip`). Two short debunks that are
   mostly the post stay two origins against the claim (the shared words are the post's).
+- **D22 Pages that hold the input are compared outside it** (decided by the maintainer on 2026-12-21, after the final
+  audit found D21 split two copies of one debunk that quotes the post): instead of leaving out every page that pairs
+  with the input, a pair touching such a page joins contradicting items only when the two texts still match with
+  the input's shingles removed from both, each keeping at least 36 (`irr_common/textshingles.py`, `match_outside`;
+  `board_textmatch._pairs_outside_input` reads those texts again as recorded, and a changed one makes the comparison
+  unreadable). Shingles moved from `textmatch.py` to `textshingles.py`.
 - **D20 Aggregators** joining independent reports into one origin are a stated limit in `docs/LIMITATIONS.md` and
   11.5 (sentence approved by the maintainer on 2026-12-21).
 

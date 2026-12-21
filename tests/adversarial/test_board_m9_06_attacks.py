@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 from irr_common import board_check, board_evidence
-from irr_common.board_gates import GateEvaluation, GateTag
+from irr_common.board_gates import GateEvaluation, GateTag, register_merge_links
 from irr_common.board_model import Board, Evidence
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
@@ -1357,3 +1357,210 @@ def test_rank_applies_no_text_merges_in_either_direction(
     assert [t["score"] for t in ranked if t["target"] == "C1"] == [pytest.approx(-2 * math.log(10))]
     shown = ok(["show", "--run", str(board.run.path)], capsys)
     assert "near-identical page text" not in shown
+
+
+# Final audit of D21 (decided by the maintainer on 2026-12-21; 11.5 "Near-identical page text",
+# I29): the contradicting parts also leave out every page that pairs with the input text, every
+# page of a site that a recorded merge joins to a listed site (`_listed_roots`, over the current
+# board) and every page without a derivable origin; `CONTRADICTED` does not wait for the pages of
+# network items (`comparison_gap`'s `skip`).
+
+LONG_DEBUNK = "Fact check. A post reads: " + POST + "\nWhat we found: " + INDEPENDENT
+DENIAL = "What we found: " + INDEPENDENT  # the same debunk without the quoted post
+# Two excerpts of the wire story that overlap too little to pair, and a fact check holding the
+# post and the whole story, which pairs with both excerpts and with the input.
+WIRE_HEAD = CHROME["daily"][0] + WIRE[: len(WIRE) * 55 // 100] + CHROME["daily"][1]
+WIRE_TAIL = CHROME["herald"][0] + WIRE[len(WIRE) * 45 // 100 :] + CHROME["herald"][1]
+WIRE_CHECK = "Fact check. A post reads: " + POST + " " + WIRE
+TAIL_QUOTE = "the regional water authority said in a statement on Sunday evening"
+HUB_URL = f"{AGGREGATOR}/both"
+
+
+@pytest.mark.parametrize("copy", ["both-quote-the-post", "one-quotes-the-post"])
+def test_copies_of_one_debunk_that_quote_the_post_are_one_origin(
+    copy: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 ("copies of one denial (one site under two names, near-identical page text) are one
+    origin against a claim") and I29 against D21's "every page that pairs with [the input
+    text]" is left out of the contradicting parts. A fact check almost always quotes the post
+    in full, so it pairs with `INPUT` (containment 1.0). One long debunk republished on a
+    second site (the same text, containment 0.99), or republished without the quoted post
+    (containment 1.0), pairs directly with the first; yet both copies, or the one holding the
+    post, are left out, the direct pair is dropped, and the one debunk counts as two origins:
+    `CONTRADICTED` and two groups in the score (-2 ln 10). Under D19 they were one origin (only
+    `INPUT` itself was left out), so D21 regressed this. The rationale D21 states ("two short
+    debunks that are mostly the post ... the shared words are the post's") does not cover it:
+    the shared words here are the debunk's own. HOLE (or a rule question: the wording of the
+    leave-out list gives it)."""
+    board = Run(tmp_path, capsys)
+    fetch_page(board, "debunk", "https://factdesk.net/riverton-post", LONG_DEBUNK)
+    second = LONG_DEBUNK if copy == "both-quote-the-post" else DENIAL
+    fetch_page(board, "copy", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["copy"], QUOTES["independent"], direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+    assert report.scores["C1"] == pytest.approx(-math.log(10))
+
+
+def test_the_input_linked_excerpts_are_one_cluster_and_one_contradicting_part(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The mechanics of the case below (11.5, D22): two excerpts of one wire story that do not
+    pair with each other each pair with a fact check that quotes the post and the whole story.
+    The full cluster (supporting items) holds all three pages and the input; the contradicting
+    part holds the three pages, since the fact check still matches each excerpt outside the
+    input (the story is its own words, not the post's)."""
+    board = Run(tmp_path, capsys)
+    fetch_page(board, "head", "https://www.dailycourier-news.com/riverton", WIRE_HEAD)
+    fetch_page(board, "tail", "https://valleyherald.org/riverton", WIRE_TAIL)
+    fetch_page(board, "check", "https://factdesk.net/riverton-post", WIRE_CHECK)
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert [(c.input, c.origins) for c in facts.clusters] == [
+        (
+            True,
+            ["domain:dailycourier-news.com", "domain:factdesk.net", "domain:valleyherald.org"],
+        )
+    ]
+    assert [c.origins for c in facts.contradicting] == [
+        ["domain:dailycourier-news.com", "domain:factdesk.net", "domain:valleyherald.org"]
+    ]
+
+
+def test_a_page_pairing_with_the_input_as_the_only_link_keeps_two_copies_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 and 11.5 ("copies of one denial ... are one origin against a claim", D22): two
+    excerpts of one wire story deny the claim; they are linked only through a fact check that
+    holds the post and the whole story (it pairs with `INPUT`). Outside the input the fact
+    check still matches each excerpt, so it links them: one origin, no `CONTRADICTED`."""
+    board = Run(tmp_path, capsys)
+    fetch_page(board, "head", "https://www.dailycourier-news.com/riverton", WIRE_HEAD)
+    fetch_page(board, "tail", "https://valleyherald.org/riverton", WIRE_TAIL)
+    fetch_page(board, "check", "https://factdesk.net/riverton-post", WIRE_CHECK)
+    read_file(board, board.texts["head"], QUOTES["daily"], direction="contradicts")
+    read_file(board, board.texts["tail"], TAIL_QUOTE, direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+
+
+def test_a_redirect_merge_recorded_after_the_comparison_is_followed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D21 (`_listed_roots` reads the current board) and I28: an unlisted aggregator page
+    holding two independent denials joins them (the stated aggregator limit, D20: one origin).
+    A redirect merge of the aggregator's site with a listed site, recorded after the
+    comparison, is followed without a new comparison: the page is left out, the denials are two
+    origins again (`CONTRADICTED`, two groups) and neither is a network item.
+
+    Rule question pinned as decided: here a merge raises a count of contradicting origins (1 to
+    2), while 11.5 says "Merges can only lower a count of origins, either way"."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    fetch_page(board, "hub", HUB_URL, BOTH_STORIES)
+    board.compare()
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # D20: the aggregator joins them
+    redirect_merge(board, requested=f"{AGGREGATOR}/story",
+                   final="https://pravda-fr.com/story", into="domain:pravda-fr.com",
+                   from_="domain:wire-roundup.com")  # fmt: skip
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED", report.notes
+    assert report.scores["C1"] == pytest.approx(-2 * math.log(10))
+    assert not network_notes(report)
+
+
+@pytest.mark.parametrize("hub", ["merged-with-a-listed-site", "archive-short-link",
+                                 "fetch-output-deleted"])  # fmt: skip
+def test_supporting_items_keep_the_full_clusters_through_every_left_out_hub(
+    hub: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D21 ("supporting items keep the full clusters") per direction: a hub page holding two
+    independent stories, left out of the contradicting parts (its site redirect-merged with a
+    listed site; fetched through an archive short link; its fetch output deleted after the
+    comparison), still joins two supporting reads of those stories (one origin, or network
+    items through the listed merge: no `SUPPORTED`), while two contradicting reads of the same
+    pages stay two origins (`CONTRADICTED`). The deleted fetch output is a hand edit `check`
+    does not report that turns one contradicting origin into two; overwriting the comparison
+    without the hub does the same, so it adds no power."""
+    reports = {}
+    for direction in ("supports", "contradicts"):
+        board = Run(tmp_path / direction, capsys)
+        board.fetch("daily", "independent")
+        board.read("daily", direction=direction)
+        board.read("independent", direction=direction)
+        url = "https://archive.ph/Xk3pQ" if hub == "archive-short-link" else HUB_URL
+        fetch_page(board, "hub", url, BOTH_STORIES)
+        board.compare()
+        if hub == "merged-with-a-listed-site":
+            redirect_merge(board, requested=f"{AGGREGATOR}/story",
+                           final="https://pravda-fr.com/story", into="domain:pravda-fr.com",
+                           from_="domain:wire-roundup.com")  # fmt: skip
+        elif hub == "fetch-output-deleted":
+            (board.run.path / board.fetches["hub"]).unlink()
+        reports[direction] = board.verdict()
+    against, for_it = reports["contradicts"], reports["supports"]
+    assert against.claims["C1"] == "CONTRADICTED", against.notes
+    assert against.scores["C1"] == pytest.approx(-2 * math.log(10))
+    assert for_it.claims["C1"] == "UNVERIFIED", for_it.notes
+    if hub == "merged-with-a-listed-site":
+        assert network_notes(for_it)
+    else:
+        assert notes_with(for_it, "from two distinct canonical origins (it has 1)")
+
+
+def test_a_declared_merge_into_a_network_key_makes_a_network_item_that_waits_for_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D21 (`_listed_roots`: a set holding a `network:` key) and 11.5 Withholding with `skip`:
+    a contradicting read of an unlisted aggregator page, not yet compared, withholds
+    `CONTRADICTED`. A declared merge (a test schema's link) of the aggregator's site into
+    `network:portal-kombat` makes it a network item: its page needs no comparison, it adds
+    nothing (two groups), and once compared the page joins neither denial."""
+    link = frozenset({frozenset({"domain:wire-roundup.com", "network:portal-kombat"})})
+    register_merge_links("irr.test/1", lambda document, target, pointer: link)
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("independent", direction="contradicts")
+    fetch_page(board, "hub", HUB_URL, BOTH_STORIES)
+    board.compare("daily", "independent")
+    read_file(board, board.texts["hub"], QUOTES["independent"], direction="contradicts")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, f"{board.texts['hub']} is in none")
+    write_test_output(board.run, "test/links.json", {"links": "declared"})
+    argv = ["origins", "merge", "--run", str(board.run.path), "--into", "network:portal-kombat"]
+    argv += ["--from", "domain:wire-roundup.com", "--file", "test/links.json"]
+    ok([*argv, "--pointer", "/result", "--why", "Declared."], capsys)
+    for compared in (False, True):
+        if compared:
+            board.compare()
+        report = board.verdict()
+        assert report.claims["C1"] == "CONTRADICTED", (compared, report.notes)
+        assert report.scores["C1"] == pytest.approx(-2 * math.log(10))
+        assert {i for u in report.deciding_gates for i in u.evidence_ids} == {"E1", "E2"}
+
+
+# D22 (decided by the maintainer on 2026-12-21): pages holding the input are compared outside it
+
+
+def test_a_changed_text_that_must_be_read_again_withholds_both_statuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D22): the board reads again the texts of pages that pair with the input; when one
+    no longer has its recorded bytes, the comparison cannot be read as recorded, and
+    `CONTRADICTED` (as `SUPPORTED`) is withheld from every claim (D4, D18)."""
+    board = Run(tmp_path, capsys)
+    debunks(board)
+    fetch_page(board, "repost", "https://repost-mirror.net/viral/1", REPOST)
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+    (board.run.path / board.texts["repost"]).write_text(REPOST + " edited", encoding="utf-8")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert notes_with(report, "cannot be read as recorded")

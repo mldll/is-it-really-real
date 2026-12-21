@@ -12,11 +12,12 @@ it takes
   its `domain:` key and the network's `network:<id>`, 11.5), never the origin the record
   states, and whether the cluster holds the input text;
 - for contradicting items, the parts of each cluster that stay connected by its pairs without
-  the input text, the pages that pair with it (the input's own page, a repost), the pages of a
-  listed site or of a site a recorded merge joins to one, and the pages whose origin no longer
-  derives (11.5, decided by the maintainer on 2026-12-21: two denials that each quote the
-  input, or that a listed site republished, are not joined by that), each of two pages or
-  more;
+  the input text, the pages of a listed site or of a site a recorded merge joins to one, and
+  the pages whose origin no longer derives; a pair touching a page that pairs with the input
+  text (the input's own page, a repost, a debunk quoting it) counts only when the two texts
+  still match outside the input (the texts are read again, as recorded); each part of two
+  pages or more (11.5, decided by the maintainer on 2026-12-21: two denials that each quote
+  the input, or that a listed site republished, are not joined by that);
 - the page texts it compared, by path and sha256.
 
 An output that cannot be read so is an error: what it merged is unknown. Separately, for every
@@ -35,6 +36,7 @@ from irr_common.board_model import Board
 from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
+from irr_common.hashing import sha256_bytes
 from irr_common.origin import NETWORK_PREFIX, network_origin
 from irr_common.outputs import (
     FETCH_SCHEMA,
@@ -56,6 +58,8 @@ from irr_common.textmatch_model import (
     TextmatchError,
     TextmatchResult,
 )
+from irr_common.textnorm import MAX_TEXT_BYTES
+from irr_common.textshingles import match_outside, text_shingles
 
 __all__ = ["text_facts"]
 
@@ -108,6 +112,55 @@ def _parts(cluster: list[str], pairs: list[tuple[str, str]], left_out: set[str])
     for tid in kept:
         parts.setdefault(find(tid), []).append(tid)
     return [part for part in parts.values() if len(part) > 1]
+
+
+def _read_text(run: RunDir, rel: str, sha256: str | None) -> str | None:
+    """The UTF-8 text at run-relative `rel` with bytes `sha256`, or None (missing, reached
+    through a link, outside the run, changed, too large, not UTF-8)."""
+    if sha256 is None:
+        return None
+    try:
+        path = run.resolve_inside(rel)
+    except BadInputError, RefusedError:  # PathOutsideRunError included
+        return None
+    if run.relative(path) != rel or not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
+        return None
+    data = path.read_bytes()
+    if sha256_bytes(data) != sha256:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _pairs_outside_input(
+    run: RunDir, result: TextmatchResult, pairs: list[tuple[str, str]], listed: dict[str, str]
+) -> list[tuple[str, str]] | None:
+    """The pairs that join contradicting items (11.5, decided by the maintainer on 2026-12-21):
+    no pair with the input text, and a pair touching a page that pairs with the input text only
+    when the two texts still match outside it (`textshingles.match_outside`), so a quote or a
+    repost of the input joins no two denials while two copies of one debunk that quotes it stay
+    one. None when a text it must re-read cannot be read as recorded (`listed`: the
+    comparison's inputs, path to sha256)."""
+    holders = {b if a == INPUT_ID else a for a, b in pairs if INPUT_ID in (a, b)}
+    plain = [(a, b) for a, b in pairs if INPUT_ID not in (a, b)]
+    if not holders:
+        return plain
+    files = {text.id: text.file for text in result.texts}
+    needed = sorted({t for a, b in plain if a in holders or b in holders for t in (a, b)})
+    sets: dict[str, frozenset[int]] = {}
+    for tid in [INPUT_ID, *needed]:
+        text = _read_text(run, files[tid], listed.get(files[tid]))
+        if text is None:
+            return None
+        sets[tid] = text_shingles(text)
+    return [
+        (a, b)
+        for a, b in plain
+        if (a not in holders and b not in holders)
+        or match_outside(sets[a], sets[b], sets[INPUT_ID])
+    ]
 
 
 def _listed_roots(board: Board) -> frozenset[str]:
@@ -168,8 +221,12 @@ def _comparison(
         or len(keys) > 1  # [domain:, network:]: a listed site's page
         or any(canon.get(key, key) in listed_roots for key in keys)  # merged with one
     }
-    left_out |= {b if a == INPUT_ID else a for a, b in pairs if INPUT_ID in (a, b)}
     left_out.add(INPUT_ID)
+    outside = _pairs_outside_input(run, result, pairs, listed)
+    if outside is None:
+        return TextmatchError(
+            file=record.path, reason="a text it compared with the input cannot be read as recorded"
+        )
     contradicting = [
         TextCluster(
             file=record.path,
@@ -179,7 +236,7 @@ def _comparison(
             input=False,
         )
         for number, cluster in enumerate(result.clusters)
-        for part in _parts(cluster, pairs, left_out)
+        for part in _parts(cluster, outside, left_out)
     ]
     compared = TextComparison(
         file=record.path, pages=sorted(pages.values(), key=lambda p: (p.path, p.sha256))
