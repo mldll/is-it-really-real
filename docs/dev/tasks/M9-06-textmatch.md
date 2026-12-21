@@ -161,6 +161,10 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   words joins no two debunks; every text in a pair is read again as recorded. Two copies of a text that is mostly
   the post (a statement the post quotes, a short debunk) counting as separate sources is a stated limit in 11.5
   and `docs/LIMITATIONS.md` (sentence approved), pinned by two strict xfails.
+- **D24 After the D23 audit** (decided by the maintainer on 2026-12-21): two more stated limits in 11.5 and
+  `docs/LIMITATIONS.md` (wording approved), each pinned by a strict xfail: copies of a text that is partly the
+  post's own words (a 40-word denial using all of a 5-word input) count separately, and a copy of the post with a
+  few words changed is not recognised as holding it, so a repost can join two denials (`UNVERIFIED`, fails safe).
 - **D20 Aggregators** joining independent reports into one origin are a stated limit in `docs/LIMITATIONS.md` and
   11.5 (sentence approved by the maintainer on 2026-12-21).
 

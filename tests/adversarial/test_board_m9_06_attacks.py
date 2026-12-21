@@ -1786,3 +1786,235 @@ def test_holder_pairs_are_read_the_same_whatever_the_fetch_order(
         found.append(([c.origins for c in facts.contradicting], facts.errors))
     assert found[0] == found[1]
     assert found[0] == ([["domain:checkdesk.org", "domain:factdesk.net"]], [])
+
+
+# Audit of D23 (decided by the maintainer on 2026-12-21; 11.5 "Near-identical page text", I29):
+# a page holds the input text when it pairs with it or carries at least 0.6 of the input's own
+# shingles (`textshingles.holds`), whatever the input's length; a pair touching a holder counts
+# for contradicting items only through `textshingles.match_outside`.
+
+# The first 24 words of the short post: 0.62 of its shingles, so a page quoting it is a holder.
+SHORT_PART = " ".join(SHORT_POST.split()[:24])
+# The short post as a user pasted it from another version (three words differ): the circulating
+# version holds only 0.54 of its shingles, so a page holding that version is no holder.
+SHORT_VARIANT = (
+    SHORT_POST.replace("overnight", "last night")
+    .replace("empty houses", "empty homes")
+    .replace("delete it", "remove it")
+)
+
+
+def run_with_span(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, span: str, *init: str
+) -> Run:
+    """A `Run` whose input is `text` and whose claim C1 spans `span` of it."""
+    board = Run.__new__(Run)
+    board.capsys = capsys
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path, text)))
+    board.run = run_of(ok([*argv, *init], capsys))
+    argv = ["claim", "add", "--run", str(board.run.path), "--kind", "number", "--text"]
+    argv += ["About 1,200 people were evacuated from Riverton.", "--span", span]
+    ok(argv, capsys)
+    board.texts, board.fetches = {}, {}
+    return board
+
+
+def shingles_of(text: str) -> frozenset[int]:
+    from irr_common.textshingles import text_shingles
+
+    return text_shingles(text)
+
+
+def holds_input(page: str, input_text: str) -> bool:
+    from irr_common.textshingles import holds
+
+    return holds(shingles_of(page), shingles_of(input_text))
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_copies_of_a_long_debunk_quoting_most_of_a_short_post_stay_one_origin(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 and 11.5 (D23): a long debunk that quotes 24 of the short post's 38 words is a
+    holder through `holds` alone (the post is never compared); two verbatim copies of it on two
+    sites still match outside the input, so they stay one origin against the claim (no
+    `CONTRADICTED` from one debunk). The attack held."""
+    board = run_with_input(tmp_path, capsys, SHORT_POST, *init)
+    debunk = "Fact check. A viral post reads: " + SHORT_PART + " This is false. " + INDEPENDENT
+    assert holds_input(debunk, SHORT_POST)
+    fetch_page(board, "debunk", "https://factdesk.net/riverton-post", debunk)
+    fetch_page(board, "copy", "https://checkdesk.org/riverton-post", debunk)
+    read_file(board, board.texts["debunk"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["copy"], QUOTES["independent"], direction="contradicts")
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert [c.origins for c in facts.contradicting] == [
+        ["domain:checkdesk.org", "domain:factdesk.net"]
+    ]
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_two_short_debunks_sharing_a_partial_quote_of_a_short_post_join_nothing(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D23: "two debunks that share only the quoted post join nothing"): two independent
+    40-word debunks that share a boilerplate opening and quote the same 24 words of a short post
+    pair with each other (containment 0.72) but are holders; outside the input they keep under
+    36 shingles, so they are two origins (`CONTRADICTED`), as two debunks quoting the whole
+    post. The broadened holder test joins no two denials. The attack held."""
+    board = run_with_input(tmp_path, capsys, SHORT_POST, *init)
+    first = "Fact check. A viral post reads: " + SHORT_PART + " False: around 1,200 people had "
+    first += "registered as evacuated by noon."
+    second = "Fact check. A viral post reads: " + SHORT_PART + " Wrong: the bridge stands and "
+    second += "engineers checked it twice."
+    assert holds_input(first, SHORT_POST)
+    assert holds_input(second, SHORT_POST)
+    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
+    fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk-1"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["debunk-2"], "the bridge stands", direction="contradicts")
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert [c.origins for c in facts.clusters] == [
+        ["domain:checkdesk.org", "domain:factdesk.net"]
+    ]  # they pair on the full text
+    assert facts.contradicting == []
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated limit (11.5 and LIMITATIONS, decided by the maintainer on 2026-12-21): a copy "
+    "of the post with a few words changed is not recognised as holding it, so a repost can keep "
+    "two denials from counting as two sources (the claim stays UNVERIFIED)",
+)
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_a_repost_of_another_version_of_a_short_input_does_not_join_two_debunks(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D23, which fixed hole A: "a repost, or two debunks that share only the quoted post,
+    join nothing"). The user pastes a version of the short post with three words changed
+    ("last night", "homes", "remove it"; an edited post, another screenshot, OCR). The repost
+    and both debunks quote the circulating version, which holds 0.54 (under 0.6) of the input's
+    shingles, so none is a holder; the repost pairs with both debunks on the post's words and
+    joins them: one origin, `CONTRADICTED` lost, exactly hole A. Without the repost they are two
+    origins. HOLE (or a rule question): the holder test is exact over shingles, so a few changed
+    words of a short post defeat it (a long input needs more changed words to miss its pair with
+    a repost, the same near-miss under D22); the LIMITATIONS bullet states that a reworded copy is
+    not found, not that a missed copy of the input joins two denials."""
+    board = run_with_input(tmp_path, capsys, SHORT_VARIANT, *init)
+    first = "Fact check. A viral post reads: " + SHORT_POST + " This is false. " + INDEPENDENT
+    second = "Fact check desk. The viral text says: " + SHORT_POST + " Our reporting: " + REWRITTEN
+    assert not holds_input(SHORT_REPOST, SHORT_VARIANT)
+    assert not holds_input(first, SHORT_VARIANT)
+    assert not holds_input(second, SHORT_VARIANT)
+    fetch_page(board, "debunk-1", "https://factdesk.net/riverton-post", first)
+    fetch_page(board, "debunk-2", "https://checkdesk.org/riverton-post", second)
+    read_file(board, board.texts["debunk-1"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["debunk-2"], QUOTES["rewritten"], direction="contradicts")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"  # the control: two origins
+    fetch_page(board, "repost", "https://repost-mirror.net/viral/1", SHORT_REPOST)
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "CONTRADICTED", report.notes
+
+
+TINY_INPUT = "Riverton: 1,200 evacuated"  # 4 words: no shingles, held by no page
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_an_input_under_five_words_keeps_copies_joined_and_debunks_apart(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 (D23: "an input under 5 words has no shingles"): with a 4-word input no page is a
+    holder and no pair is filtered; two copies of one long debunk that quotes the input are one
+    origin, and adding an independent debunk gives two origins (`CONTRADICTED`). No crash, no
+    unreadable comparison. The attack held."""
+    board = run_with_span(tmp_path, capsys, TINY_INPUT, "1,200 evacuated", *init)
+    debunk = "Fact check. A post claims: " + TINY_INPUT + ". This is false. " + INDEPENDENT
+    assert not holds_input(debunk, TINY_INPUT)
+    fetch_page(board, "debunk", "https://factdesk.net/riverton-post", debunk)
+    fetch_page(board, "copy", "https://checkdesk.org/riverton-post", debunk)
+    read_file(board, board.texts["debunk"], QUOTES["independent"], direction="contradicts")
+    read_file(board, board.texts["copy"], QUOTES["independent"], direction="contradicts")
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert facts.errors == []
+    assert [c.origins for c in facts.contradicting] == [
+        ["domain:checkdesk.org", "domain:factdesk.net"]
+    ]
+    assert board.verdict().claims["C1"] == "UNVERIFIED"
+    other = "Fact check desk. The text says: " + TINY_INPUT + ". Our reporting: " + REWRITTEN
+    fetch_page(board, "other", "https://otherdesk.org/riverton", other)
+    read_file(board, board.texts["other"], QUOTES["rewritten"], direction="contradicts")
+    board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
+
+
+FIVE_WORD_INPUT = "1,200 people were evacuated"  # 5 words: one shingle
+# A 40-word denial (invented) that contains the input's five words, not as a quote of the post.
+FORTY_WORD_DENIAL = (
+    "Council update, Monday. Contrary to rumours online, about 1,200 people were evacuated "
+    "only as a precaution and every resident has since returned home. The Mill Lane bridge is "
+    "open, engineers inspected it twice, and no soldiers guard any houses."
+)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated floor (11.5, D22/D23): a pair touching a holder joins only when each text "
+    "keeps at least 36 shingles outside the input, so two copies of a 40-word denial that "
+    "contains a 5-word input count separately",
+)
+def test_two_copies_of_a_forty_word_denial_holding_a_five_word_input_are_one_origin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I29 against D23's holder test: with a 5-word input (one shingle) every page that uses
+    those five words anywhere is a holder. A 40-word council denial (36 shingles) republished
+    verbatim on a second site loses that one shingle and keeps 35, under the floor, so its two
+    copies count as two origins: `CONTRADICTED` from one statement. Before D23 they were one.
+    The text is not "mostly the post itself" (the wording of the LIMITATIONS bullet): it shares
+    five words with it. Stated by the 36-shingle floor of 11.5, not by the limit's examples."""
+    board = run_with_span(tmp_path, capsys, FIVE_WORD_INPUT, FIVE_WORD_INPUT)
+    assert len(shingles_of(FIVE_WORD_INPUT)) == 1
+    assert len(shingles_of(FORTY_WORD_DENIAL)) == 36
+    assert holds_input(FORTY_WORD_DENIAL, FIVE_WORD_INPUT)
+    fetch_page(board, "denial", "https://riverton-council.org/update", FORTY_WORD_DENIAL)
+    fetch_page(board, "copy", "https://valleyherald.org/news/council-update", FORTY_WORD_DENIAL)
+    quote = "every resident has since returned home"
+    read_file(board, board.texts["denial"], quote, direction="contradicts")
+    read_file(board, board.texts["copy"], quote, direction="contradicts")
+    board.compare()
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED", report.notes
+
+
+@pytest.mark.parametrize("init", [(), ("--url", INPUT_URL)], ids=["pasted", "with-url"])
+def test_holders_of_a_short_input_leave_supporting_clusters_whole(
+    init: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """11.5 ("a text merge never raises a count of supporting origins"; supporting items keep
+    the full clusters): D23's holders change contradicting parts only. Two copies of the wire
+    story that each also quote the short post (holders) are one cluster and one origin for
+    supporting items, so they give no `SUPPORTED`; the comparison is readable. The attack
+    held."""
+    board = run_with_input(tmp_path, capsys, SHORT_POST, *init)
+    for name in ("daily", "herald"):
+        url, text = PAGES[name]
+        page = "Readers shared this post: " + SHORT_POST + " " + text
+        assert holds_input(page, SHORT_POST)
+        fetch_page(board, name, url, page)
+        read_file(board, board.texts[name], WIRE_QUOTE)
+    board.compare()
+    facts = text_facts(load_board(board.run), board.run)
+    assert facts.errors == []
+    assert [c.origins for c in facts.clusters] == [
+        ["domain:dailycourier-news.com", "domain:valleyherald.org"]
+    ]
+    report = board.verdict()
+    assert report.claims["C1"] != "SUPPORTED", report.notes
+    assert notes_with(report, "from two distinct canonical origins (it has 1)")
