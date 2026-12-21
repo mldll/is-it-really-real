@@ -116,7 +116,8 @@ reading, stated in `references/claims-method.md`, M9-09).
 
 - **D1 (rule question, to be answered by the maintainer before the merge).** An item citing a ClaimReview of a page
   fetched without a visible text: implemented as recommended, the claim's status waits in both directions
-  (EVIDENCE-RULES 11.5 "Withholding").
+  (EVIDENCE-RULES 11.5 "Withholding"). A page whose recorded text is empty (0 bytes: `fetch.py` writes that for a
+  page drawn by a script) is such a page (evidence-auditor).
 - **D2 (rule question, to be answered by the maintainer before the merge).** One page quoted through its `.txt` and
   through its ClaimReview: by section 5 as it stood these were two groups of one origin (labels `read` and
   `schema:irr.match/1`), so the page's weight counted twice. Implemented as recommended: a `read` item citing
@@ -139,6 +140,16 @@ reading, stated in `references/claims-method.md`, M9-09).
 - **D10.** A withdrawn item whose fetch record no longer has the ledger's bytes lost its `SOURCE_QUOTED`, so `check` keeps
   reporting `GATES_CHANGED` for it (ADR-0031 section 1: a withdrawn item is still checked).
 - **D11.** `data/factcheck-sites.json` already held StopFake and Vox Ukraine (M5-03); it is unchanged.
+- **D12 (evidence-auditor, blocking).** `classify_rating` puts "Not true" and "False: the true figure is 85" in the class
+  `true`, harmless while that class only withheld tags. For a text claim `true` supports, so it counts only when the
+  rating matches no other class and no denial (`factcheck_rules.states_true`); hedges such as "Barely true" and
+  "Half-true" moved from `true` to `mixed` in `factcheck-ratings.json` (version 5). Media mode is unchanged: both
+  classes only exclude there.
+- **D13 (evidence-auditor, blocking).** `urlforms.ascii_url` recorded a host with `ß` as `ss` (IDNA 2003) while the HTTP
+  client connected to its `xn--` form (IDNA 2008), so a look-alike of `lessurligneurs.eu` was recorded as the listed
+  site. It now records the host connected to.
+- **D14.** No tag when a review's `alternateName` and `name` say opposite things, or when the page holds a rating
+  `fetch.py` could not read (as `FACTCHECK_MATCH`).
 
 ## Outcome
 
@@ -157,4 +168,12 @@ reading, stated in `references/claims-method.md`, M9-09).
 - By M9 close: open the EUvsDisinfo search link and the three engine links once from a local machine and record the date
   in `data/search-engines.json` (`text_checked`).
 - M9-09: `references/claims-method.md` states that the agent decides whether a review rates *this* claim, and what
-  the classes hold ("missing context" is false, "mostly true" is true).
+  the classes hold ("missing context" is false, "mostly true" is true, "correct attribution" is true and says who
+  said something, not that what was said is true).
+- By M9 close (rule question): a sentence that denies a false rating ("Claims that this is false are baseless", "Nothing
+  false here") classes as `false_context`, and one such item is enough for `CONTRADICTED`. `denials` is not read for
+  that class (decided for pictures, 2026-11-26); decide whether text claims should differ.
+- By M9 close (rule question): one publisher with two listed domains (`reuters.com` and `reutersagency.com`; `ap.org` and
+  `apnews.com`) counts as two origins; decide whether one entry of `factcheckers.json` is one origin in claims mode.
+- By M9 close: `origin.py` still reads an `xn--` host with `ß` as the `ss` name (`domain:strasse.de`), so a look-alike site
+  shares the origin of the site it imitates in the report; it never adds an independent origin.

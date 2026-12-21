@@ -79,7 +79,10 @@ def page(*reviews: dict[str, Any], body: str = "A page.") -> bytes:
 
 
 SITE = {
-    FULLFACT_URL: page_bytes("fullfact-ceasefire-photo.html"),
+    # The recorded markup; the fixture's page body was trimmed away, so visible text is put back.
+    FULLFACT_URL: page_bytes("fullfact-ceasefire-photo.html").replace(
+        b"<body>", f"<body><p>{BODIES[FALSE_URL]}</p>".encode()
+    ),
     SNOPES_URL: page_bytes("snopes-hurricane-milton.html"),
     FALSE_URL: page(markup("False"), body=BODIES[FALSE_URL]),
     TRUE_URL: page(markup("True"), body=BODIES[TRUE_URL]),
@@ -212,6 +215,20 @@ def test_the_recorded_false_rating_gives_factcheck_rated(claims: Run) -> None:
     assert "This is an old photo" in note
 
 
+def test_a_page_that_shows_nothing_holds_the_status(claims: Run) -> None:
+    """The fixture as trimmed: `fetch.py` writes 0 bytes of visible text for it (11.5)."""
+    body = page_bytes("fullfact-ceasefire-photo.html")
+    record, text = claims.fetch(FULLFACT_URL, body)
+    assert (claims.run.path / text).read_bytes() == b""
+    argv = claims.argv(record, FULLFACT_CLAIM, "--pointer", REVIEW, direction="contradicts")
+    ok(argv, claims.capsys)
+    claims.compare()
+    assert claims.tags() == [[GateTag.FACTCHECK_RATED]]
+    report = claims.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert has(report, f"({FULLFACT_URL}) has no visible text to compare")
+
+
 def test_a_weak_false_rating_does_not_reach_the_threshold(claims: Run) -> None:
     claims.review(FALSE_URL, "contradicts", strength=9)
     claims.compare()
@@ -286,6 +303,31 @@ def test_an_unclear_rating_gives_no_tag(claims: Run, review: dict[str, Any]) -> 
     argv = claims.argv(record, CLAIMED, "--pointer", REVIEW, direction="contradicts")
     ok(argv, claims.capsys)
     assert claims.tags() == [[]]
+
+
+def rated_markup(rating: Any) -> dict[str, Any]:
+    return {**markup("False"), "reviewRating": rating}
+
+
+@pytest.mark.parametrize(
+    ("rating", "tagged"),
+    [
+        ({"@type": "Rating", "alternateName": "True", "name": "False"}, False),
+        ({"@type": "Rating", "alternateName": "False", "name": "True"}, False),
+        ({"@type": "Rating", "alternateName": ["False"], "name": "True"}, False),
+        ({"@type": "Rating", "alternateName": "False", "name": "Rating"}, True),
+        ({"@type": "Rating", "alternateName": "False", "name": "Misleading"}, True),
+        ({"@type": "Rating", "name": "False"}, True),
+    ],
+    ids=["true-false", "false-true", "list-dropped", "neutral-name", "both-false", "name-only"],
+)
+def test_opposite_or_unread_rating_fields_give_no_tag(
+    claims: Run, rating: dict[str, Any], tagged: bool
+) -> None:
+    record, _ = claims.fetch(FALSE_URL, page(rated_markup(rating), body=BODIES[FALSE_URL]))
+    argv = claims.argv(record, CLAIMED, "--pointer", REVIEW, direction="contradicts")
+    ok(argv, claims.capsys)
+    assert claims.tags() == [[GateTag.FACTCHECK_RATED] if tagged else []]
 
 
 # AC4: what the quote and the pointer may be

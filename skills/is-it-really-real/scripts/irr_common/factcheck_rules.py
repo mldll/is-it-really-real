@@ -48,6 +48,7 @@ __all__ = [
     "load_sites",
     "publisher_for",
     "ratings_sha256",
+    "states_true",
 ]
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
@@ -215,6 +216,22 @@ def classify_rating(text: object) -> str | None:
                 return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
+
+
+def states_true(text: object) -> bool:
+    """Whether a rating's class is `true` and it holds no word of any other class and no
+    `denials` word (M9-07). `classify_rating` gives `true` to "Not true" and "False: the true
+    figure is 85" as well: for a picture that class only withholds a tag, but for a text claim
+    it supports, so a rating that also denies, hedges or calls something false states nothing.
+
+    False says only that the words are not clearly "true", not that the rating is false.
+    """
+    if classify_rating(text) != "true" or not isinstance(text, str):
+        return False
+    clean = normalize_text(strip_invisible(text.replace("\n", " ").replace("\t", " ")))
+    _, compiled, denials, _ = _ratings()
+    others = [pattern for name, pattern in compiled.items() if name != "true"]
+    return not any(pattern.search(clean) for pattern in [*others, denials])
 
 
 @dataclass(frozen=True)

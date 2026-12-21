@@ -254,8 +254,9 @@ def _fetch_item_page(
     run: RunDir, file: str, sha256: str, pointer: str | None
 ) -> PageRef | str | None:
     """The visible text of the `irr.fetch/1` item a pointer of a recorded fetch output lies
-    in (`/result/items/<i>` or below); the item's address when it lists no visible text (its
-    page cannot be compared, M9-07); None for no such item."""
+    in (`/result/items/<i>` or below); the item's address when it lists no visible text or an
+    empty one (`fetch.py` writes 0 bytes for a page that shows nothing, such as one drawn by a
+    script: it cannot be compared, M9-07); None for no such item."""
     found = _FETCH_ITEM_RE.match(pointer or "")
     if found is None:
         return None
@@ -266,7 +267,7 @@ def _fetch_item_page(
         if index >= len(result.items):
             return None
         item = result.items[index]
-        if item.text is None:
+        if item.text is None or item.text.bytes == 0:
             return item.final_url or item.requested_url
         return PageRef(path=item.text.path, sha256=item.text.sha256)
     return None

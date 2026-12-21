@@ -47,8 +47,9 @@ from irr_common.factcheck_rules import (
     Publisher,
     classify_rating,
     publisher_for,
+    states_true,
 )
-from irr_common.fetch_model import RATING_CHARS, ClaimReview, FetchItem
+from irr_common.fetch_model import RATING_CHARS, ClaimReview, FetchItem, FetchNote, ReviewRating
 from irr_common.gates.match import NOTE_CLAIM_CHARS, NOTE_RATING_CHARS, NOTE_URL_CHARS, _cut
 from irr_common.origin import domain_origin
 
@@ -61,6 +62,8 @@ _REVIEW_POINTER = re.compile(
 # that count against a claim, and the one that counts for it. The others give no tag.
 FALSE_CLASSES = frozenset({FALSE_CONTEXT, ALTERED, AI_GENERATED})
 TRUE_CLASS = "true"
+# The page's markup states a rating the reader dropped: which review it belongs to is unknown.
+_UNREAD_RATING: FetchNote = "ClaimReview rating not read: not a single object of text"
 
 
 @dataclass(frozen=True)
@@ -97,12 +100,37 @@ def _review_item(document: Mapping[str, Any], pointer: str | None) -> Any:
     return items[index] if index < len(items) else None
 
 
+def _polarity(text: str) -> str | None:
+    """The class of one rating text as a text claim reads it: a false class, `true` only when
+    the text states nothing else (`states_true`), else None."""
+    found = classify_rating(text)
+    if found in FALSE_CLASSES or (found == TRUE_CLASS and states_true(text)):
+        return found
+    return None
+
+
+def _stated_class(rating: ReviewRating) -> tuple[str, str] | None:
+    """The rating's text (`alternateName`, else `name`) and its class; None when it has no text
+    or no class for a text claim, or when the two fields say opposite things."""
+    stated = [field.text for field in (rating.alternate_name, rating.name) if field is not None]
+    if not stated or any(len(text) >= RATING_CHARS for text in stated):
+        return None
+    found = _polarity(stated[0])
+    if found is None:
+        return None
+    for other in map(_polarity, stated[1:]):
+        if other is not None and (other == TRUE_CLASS) != (found == TRUE_CLASS):
+            return None
+    return stated[0], found
+
+
 def rated_review(document: Mapping[str, Any], pointer: str | None) -> RatedReview | None:
     """The review at `pointer` when it gives `FACTCHECK_RATED`, else None: a fetched page whose
     final URL is a listed fact-checker's (`publisher_for`; an archived copy's address is the
     archive's, so it gives none), and a review with a `claimReviewed` whose rating
     (`alternateName`, else `name`) is not cut at RATING_CHARS (an excluding word could be lost)
-    and classes as false or true (`FALSE_CLASSES`, `TRUE_CLASS`). The review's own `url` and
+    and is false or clearly true (`_stated_class`). A page with a rating that could not be read
+    gives none (`FACTCHECK_MATCH` reads such a page the same way). The review's own `url` and
     `author` are the markup's words and are not read. Raises for a record that does not
     validate (a predicate error)."""
     raw = _review_item(document, pointer)
@@ -114,15 +142,14 @@ def rated_review(document: Mapping[str, Any], pointer: str | None) -> RatedRevie
         return None
     review = item.claim_reviews[index]
     publisher = publisher_for(item.final_url)
-    stated = review.rating.alternate_name or review.rating.name if review.rating else None
-    if publisher is None or item.final_url is None or stated is None:
+    if publisher is None or item.final_url is None or _UNREAD_RATING in item.notes:
         return None
-    if review.claim_reviewed is None or len(stated.text) >= RATING_CHARS:
+    if review.claim_reviewed is None or review.rating is None:
         return None
-    rating_class = classify_rating(stated.text)
-    if rating_class is None or rating_class not in FALSE_CLASSES | {TRUE_CLASS}:
+    stated = _stated_class(review.rating)
+    if stated is None:
         return None
-    return RatedReview(publisher, review, stated.text, rating_class, item.final_url)
+    return RatedReview(publisher, review, *stated, item.final_url)
 
 
 def fetch_claims_tags(ctx: GateContext) -> frozenset[GateTag]:
