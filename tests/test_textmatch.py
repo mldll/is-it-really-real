@@ -17,6 +17,7 @@ from irr_common.envelope import Envelope
 from irr_common.outputs import latest_records
 from irr_common.rundir import RunDir
 from irr_common.textmatch_model import SCHEMA, TextmatchResult
+from irr_common.textshingles import near_identical, shingles
 
 from tests.conftest import record_fetch, write_test_output
 from tests.test_board_claims import (
@@ -113,10 +114,10 @@ def test_no_unrelated_text_reaches_the_threshold(name: str) -> None:
     """The gap the threshold sits in: every non-copy stays far below 0.6 against the story."""
     from irr_common.textnorm import text_words
 
-    story = textmatch.shingles(text_words(SYNDICATED["daily"]))
-    other = textmatch.shingles(text_words(PAGES[name][1]))
+    story = shingles(text_words(SYNDICATED["daily"]))
+    other = shingles(text_words(PAGES[name][1]))
     assert len(story & other) / min(len(story), len(other)) < 0.1
-    assert not textmatch.near_identical(story, other)
+    assert not near_identical(story, other)
 
 
 def test_a_short_text_is_recorded_and_in_no_pair(
