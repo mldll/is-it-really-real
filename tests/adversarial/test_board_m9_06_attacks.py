@@ -472,19 +472,23 @@ def test_contradicting_copies_count_once_in_the_score(
     assert report.scores["C1"] == pytest.approx(-1.6094379)  # -ln 5
 
 
-def test_an_unreadable_comparison_does_not_withhold_a_contradiction(
+def test_an_unreadable_comparison_withholds_a_contradiction(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """11.5 as it stands: `CONTRADICTED` is not withheld while a comparison cannot be read, and
-    the broken record does not turn it into `SUPPORTED` either."""
+    """11.5 (decided by the maintainer on 2026-12-21): while a comparison cannot be read, what
+    it merged is unknown, so `CONTRADICTED` is withheld too, and the broken record does not
+    turn the claim into `SUPPORTED` either."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent")
     board.read("daily", direction="contradicts")
     board.read("independent", direction="contradicts")
     rel = board.compare()
+    assert board.verdict().claims["C1"] == "CONTRADICTED"
     (board.run.path / rel).unlink()
     report = board.verdict()
-    assert report.claims["C1"] == "CONTRADICTED"
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert report.verdict == "UNVERIFIED"
+    assert notes_with(report, "cannot be read as recorded")
 
 
 def test_a_supporting_copy_of_a_contradicting_page_does_not_cancel_it(

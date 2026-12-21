@@ -44,7 +44,8 @@ and `board.py input set`) copies it, cleaned, to `input/text.txt`; claims cite t
 `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED` (`EVIDENCE-RULES.md` section 11). `textmatch.py`
 (M9-06) compares the visible texts of the run's fetched pages and the input; `board.py check`
 reads every latest comparison, cited or not, so the verdict merges near-identical pages into
-one origin and withholds `SUPPORTED` until one comparison holds every page a claim counts.
+one origin and withholds `SUPPORTED` and `CONTRADICTED` until one comparison holds every page a
+claim's items of that direction count.
 Media runs refuse it and ignore its records. Scripts that measure
 a picture (`intake.py`, `match.py`, `forensics.py`, the reverse searches, ...) refuse a claims
 run, and `report.py` and `evidence.py` refuse it until M9-08.

@@ -1,6 +1,6 @@
 # M9-06: `textmatch.py`: near-identical page text is one origin
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: none
 - Depends on: M9-05
 - Read first: `docs/decisions/0036-claims-mode.md` (section 4 rule 3), `docs/SCRIPT-CONTRACT.md`,
@@ -135,6 +135,10 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   although a cluster does not say who copied whom
   (`test_a_networks_copy_of_an_outlets_story_makes_the_outlet_a_network_item`); the `docs/LIMITATIONS.md` bullet
   "Copies are found by shared wording only" is approved as worded, without homoglyph or buried copies.
+- **D18 `CONTRADICTED` waits for a comparison too** (decided by the maintainer on 2026-12-21, after D15): the
+  pages of a claim's active contradicting `computed` and `read` items must be in one readable latest comparison,
+  and an unreadable one withholds `CONTRADICTED` from every claim, as D2-D4 do for `SUPPORTED`. Replaces the spec's
+  "`CONTRADICTED` is not withheld", whose reason (merges apply to supporting items only) D15 removed.
 
 ## Outcome
 
@@ -142,10 +146,11 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   5-word shingle containment (>= 0.6, measured in D1) and record clusters as `irr.textmatch/1`.
 - The claims board (`irr_common/board_textmatch.py`, `board_rules_claims.py`) merges each cluster's origins at verdict
   time, makes pages clustered with the input the input's origin, and withholds `SUPPORTED` while a counted page is in
-  no comparison, the pages are split across records, or a comparison cannot be read (D2-D4).
+  no comparison, the pages are split across records, or a comparison cannot be read (D2-D4); `CONTRADICTED` the
+  same (D18).
 - `docs/EVIDENCE-RULES.md` 11.5 and invariant I29, `docs/ARCHITECTURE.md` and `docs/LIMITATIONS.md` describe it.
 - Deviations: D2 and D3 are stricter than the spec (approved); D15 changes how contradicting items count in
-  claims mode (decided).
+  claims mode and D18 withholds `CONTRADICTED` too (both decided on 2026-12-21).
 
 ## Follow-ups
 

@@ -16,9 +16,9 @@ is `textmatch/textmatch-<sha8>.json` (`irr.textmatch/1`), `<sha8>` of the fetch 
 compared.
 
 The board (claims mode) reads every latest `irr.textmatch/1` output of the run, cited or not:
-the origins of each cluster's pages are one origin for supporting items, a page in a cluster
-with the input is the input's own origin, and `SUPPORTED` waits until one comparison holds every
-page a claim's supporting items count (EVIDENCE-RULES 11.5). Pass every fetch output of the run.
+the origins of each cluster's pages are one origin, a page in a cluster with the input is the
+input's own origin, and `SUPPORTED` and `CONTRADICTED` wait until one comparison holds every page
+a claim's items of that direction count (EVIDENCE-RULES 11.5). Pass every fetch output of the run.
 
 Threshold (measured in M9-06 on the synthetic fixtures of `tests/textmatch_fixtures.py`): one
 wire story (about 235 words) under three outlets' different headers and footers (about 40 words
@@ -380,7 +380,7 @@ def build_parser() -> argparse.ArgumentParser:
             f"under {MIN_WORDS} words are not compared. Writes textmatch/textmatch-<sha8>.json "
             "(irr.textmatch/1: texts, near-identical pairs, clusters). Pass every fetch output "
             "of the run: the board counts a cluster's pages as one origin and withholds "
-            "SUPPORTED until one comparison holds every page a claim counts."
+            "SUPPORTED and CONTRADICTED until one comparison holds every page a claim counts."
         ),
         epilog=(
             "Meaning: a near-identical pair shares most of its wording; it does not say who "

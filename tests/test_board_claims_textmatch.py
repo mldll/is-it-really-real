@@ -215,15 +215,44 @@ def test_an_edited_comparison_withholds_supported(
     assert notes_with(report, f"{rel} cannot be read as recorded; run textmatch.py again onto it")
 
 
-def test_a_contradiction_is_not_withheld(
+def test_an_uncompared_page_withholds_contradicted_until_compared(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Merges can only lower a count of supporting origins: CONTRADICTED needs no comparison."""
+    """11.5 (decided by the maintainer on 2026-12-21): merges join contradicting origins in
+    claims mode, so `CONTRADICTED` waits for a comparison of every page its contradicting items
+    count, as `SUPPORTED` does; two independent reports then give it."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent")
     board.read("daily", direction="contradicts")
     board.read("independent", direction="contradicts")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    texts = sorted([board.texts["daily"], board.texts["independent"]])
+    note = (
+        f"missing: CONTRADICTED needs a text comparison of every page it counts: "
+        f"{', '.join(texts)} are in none; run textmatch.py, for claim C1"
+    )
+    assert note in report.notes
+    board.compare()
     assert board.verdict().claims["C1"] == "CONTRADICTED"
+
+
+def test_contradicting_pages_split_across_records_withhold_contradicted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D3 for `CONTRADICTED`: two contradicting copies compared only in separate records were
+    never compared with each other, so the contradiction waits for one record of both."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald", "independent")
+    board.read("daily", direction="contradicts")
+    board.read("herald", direction="contradicts")
+    board.compare("daily", "independent")
+    board.compare("herald", "independent")
+    report = board.verdict()
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert any("no textmatch output holds all of" in n for n in report.notes), report.notes
+    board.compare()
+    assert board.verdict().claims["C1"] == "UNVERIFIED"  # one origin once compared
 
 
 def test_items_without_a_page_need_no_comparison(

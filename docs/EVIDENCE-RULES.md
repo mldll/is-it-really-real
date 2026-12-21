@@ -1315,10 +1315,10 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   contradicting one still counts. Media mode derives no `network:` origin.
 - **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
   `irr.textmatch/1` output of the run clusters never count as two origins, for `SUPPORTED` or
-  `CONTRADICTED`, whether or not an item cites the comparison, and a page clustered with the input text is the
-  input's own origin. `SUPPORTED` is never given while a page a claim's supporting items count
-  is missing from every single latest comparison that holds the others, or while a latest
-  comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
+  `CONTRADICTED`, whether or not an item cites the comparison, and a page clustered with the
+  input text is the input's own origin. Neither `SUPPORTED` nor `CONTRADICTED` is given while a
+  page a claim's items of that direction count is missing from every single latest comparison
+  that holds the others, or while a latest comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
 
 ## 11. Claims mode
 
@@ -1457,8 +1457,12 @@ withholds by page text; the board applies them, the agent cannot change them.
   another run, or listing a text it does not name among its inputs), what it merged is unknown
   and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
   recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new
-  run`. `CONTRADICTED` is not withheld. Media mode ignores `irr.textmatch/1` (no merge, no
-  withholding), and `textmatch.py` refuses a media run.
+  run`. `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
+  as merges join contradicting origins too: while the pages a claim's active contradicting
+  `computed` and `read` items count are not all texts of one latest comparison, or while a
+  latest comparison cannot be read, `missing: CONTRADICTED needs <the same condition>, for
+  claim C<n>`. Media mode ignores `irr.textmatch/1` (no merge, no withholding), and
+  `textmatch.py` refuses a media run.
 
   A near-identical pair says two pages share most of their wording, not who copied whom, nor
   that either is true. A pair not found says nothing: a translated, summarised or rewritten copy

@@ -29,9 +29,9 @@ Both weight rules were decided by the maintainer on 2026-12-19 (M9-05). Rule 3 (
 near-identical page text is one origin. The clusters of every latest `irr.textmatch/1` output of
 the run (`RunFacts.texts`, cited or not) are merged into the board's merges before anything is
 counted, a cluster holding the input text into the input's origin (and its pages are the
-input's own origin even for a pasted text without one); and `SUPPORTED` is withheld from a
-claim until one readable comparison holds every page its supporting items count, or while a
-latest comparison cannot be read as recorded. Media-mode
+input's own origin even for a pasted text without one); and `SUPPORTED` (`CONTRADICTED`) is
+withheld from a claim until one readable comparison holds every page its supporting
+(contradicting) items count, or while a latest comparison cannot be read as recorded. Media-mode
 tags on a claims-mode item decide nothing and are listed as `not counted: media-mode tag`.
 Every function is pure, like `board_rules`.
 """
@@ -126,11 +126,15 @@ def _pages_text(pages: Sequence[PageRef]) -> str:
     return shown + (f" and {more} more" if more > 0 else "")
 
 
-def comparison_gap(view: _View, texts: TextFacts, claim: str) -> str | None:
-    """Why `SUPPORTED` is withheld from `claim` for want of a text comparison (ADR-0036 section 4
-    rule 3), as a fragment of its `missing:` note, or None.
+def comparison_gap(
+    view: _View, texts: TextFacts, claim: str, direction: Direction = "supports"
+) -> str | None:
+    """Why `SUPPORTED` (`direction` "supports") or `CONTRADICTED` ("contradicts") is withheld
+    from `claim` for want of a text comparison (ADR-0036 section 4 rule 3), as the condition
+    its `missing:` note names, or None.
 
-    The pages counted are those of the claim's active supporting `computed` and `read` items
+    The pages counted are those of the claim's active `computed` and `read` items of that
+    direction
     (`TextFacts.item_pages`: the fetched `.txt` an item quotes, the page of the fetch item it
     cites), whatever their strength or tags, since any of them may add weight or be a gate
     item. One latest comparison must hold them all, by path and sha256, so every pair of them
@@ -148,7 +152,7 @@ def comparison_gap(view: _View, texts: TextFacts, claim: str) -> str | None:
             page
             for item in view.evidence
             if item.target == claim
-            and item.direction == "supports"
+            and item.direction == direction
             and (page := by_item.get(item.id)) is not None
         },
         key=lambda p: (p.path, p.sha256),
@@ -313,10 +317,12 @@ def _carrying_any(view: _View, items: Iterable[Evidence]) -> list[Evidence]:
     return [e for e in items if view.tags_of(e) & CLAIMS_GATE_TAGS]
 
 
-def _contradicted(view: _View, rules: _Origins, claim: Claim) -> _Check:
+def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
     """11.6: score(C) <= -T and a contradicting gate item with `FACTCHECK_RATED`, or contradicting
     gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED` from two canonical origins (11.5: no
-    item of a listed network)."""
+    item of a listed network), and no missing text comparison of the pages its contradicting
+    items count (`gap`, `comparison_gap`; decided by the maintainer on 2026-12-21: merges join
+    contradicting origins in claims mode, so a contradiction waits for them as support does)."""
     items = _gate_items(view, rules, claim.id, "contradicts")
     rated = view.carrying(items, GateTag.FACTCHECK_RATED)
     origins = _gate_origins(view, _carrying_any(view, items))
@@ -332,6 +338,8 @@ def _contradicted(view: _View, rules: _Origins, claim: Claim) -> _Check:
             f"missing: CONTRADICTED needs score({claim.id}) <= -{_T_TEXT} "
             f"(likelihood ratio <= 1/10); {_is_text(view, claim.id)}"
         )
+    if gap is not None:
+        missing.append(f"missing: CONTRADICTED needs {gap}, for claim {claim.id}")
     uses = _tag_uses(view, rules, claim.id, "contradicts") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -569,7 +577,10 @@ def derive_claims_verdict(
     rules = _origin_rules(board, view, facts)
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
-    contradicted = {c.id: _contradicted(view, rules, c) for c in claims}
+    contradicted = {
+        c.id: _contradicted(view, rules, c, comparison_gap(view, facts.texts, c.id, "contradicts"))
+        for c in claims
+    }
     supported = {
         c.id: _supported(view, rules, c, comparison_gap(view, facts.texts, c.id)) for c in claims
     }
