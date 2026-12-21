@@ -1314,11 +1314,15 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
   contradicting one still counts. Media mode derives no `network:` origin.
 - **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
-  `irr.textmatch/1` output of the run clusters never count as two origins, for `SUPPORTED` or
-  `CONTRADICTED`, whether or not an item cites the comparison, and a page clustered with the
-  input text is the input's own origin. Neither `SUPPORTED` nor `CONTRADICTED` is given while a
-  page a claim's items of that direction count is missing from every single latest comparison
-  that holds the others, or while a latest comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
+  `irr.textmatch/1` output of the run clusters never count as two origins for `SUPPORTED`, and
+  two pages that one of its contradicting parts joins (11.5) never count as two origins for
+  `CONTRADICTED`, whether or not an item cites the comparison; a page clustered with the input
+  text is the input's own origin. The input text, a page that pairs with it, a listed site's
+  page (or one a recorded merge joins to a listed site) and a page without a derivable origin
+  never join two contradicting items. Neither `SUPPORTED` nor `CONTRADICTED` is given while a
+  page a claim's items of that direction count (for `CONTRADICTED`, other than network items)
+  is missing from every single latest comparison that holds the others, or while a latest
+  comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
 
 ## 11. Claims mode
 
@@ -1392,9 +1396,9 @@ Origins count as in section 5, except that merges apply to contradicting items t
 origins after the board's merges for every item, so copies of one denial (one site under two
 names, near-identical page text) are one origin against a claim, as copies of one report are one
 origin for it. For contradicting items a text cluster joins only pages that stay connected
-without the input text and without a listed site's pages: two denials that each quote the input,
-or that a listed site republished, are not joined by that (decided by the maintainer on
-2026-12-21, M9-06). Two origin
+without the input text, the pages that pair with it, a listed site's pages and the pages without
+a derivable origin: two denials that each quote the input, or that a listed site republished,
+are not joined by that (decided by the maintainer on 2026-12-21, M9-06). Two origin
 rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
 withholds by page text; the board applies them, the agent cannot change them.
 
@@ -1448,9 +1452,12 @@ withholds by page text; the board applies them, the agent cannot change them.
   names the site. A cluster holding the input text also merges into the input's origin, and its
   pages' origins are the input's own (the rule above), also for a pasted text without a URL.
   Contradicting items count over narrower clusters: the parts of each cluster that stay
-  connected by its near-identical pairs once the input text and every listed site's page are
-  left out, each of two pages or more (sharing words with the input or with a listed site
-  says nothing about who wrote a denial). Merges can only lower a count of origins, either
+  connected by its near-identical pairs once these are left out, each part of two pages or
+  more: the input text and every page that pairs with it (the input's own page, a repost);
+  every page of a listed site, or of a site a recorded redirect or declared merge joins to a
+  listed site; and every page whose origin no longer derives (its fetch output gone, an archive
+  link that hides the page's URL), which no item can count. Sharing words with the input or
+  with a listed site says nothing about who wrote a denial. Merges can only lower a count of origins, either
   way; nothing is stored on the board, and `show` and `rank` do not apply them.
 
   **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
@@ -1467,7 +1474,8 @@ withholds by page text; the board applies them, the agent cannot change them.
   recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new
   run`. `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
   as merges join contradicting origins too: while the pages a claim's active contradicting
-  `computed` and `read` items count are not all texts of one latest comparison, or while a
+  `computed` and `read` items count, other than network items (they add nothing, and their
+  pages join no contradicting part), are not all texts of one latest comparison, or while a
   latest comparison cannot be read, `missing: CONTRADICTED needs <the same condition>, for
   claim C<n>`. Media mode ignores `irr.textmatch/1` (no merge, no withholding), and
   `textmatch.py` refuses a media run.

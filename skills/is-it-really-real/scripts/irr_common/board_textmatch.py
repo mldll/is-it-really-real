@@ -12,9 +12,11 @@ it takes
   its `domain:` key and the network's `network:<id>`, 11.5), never the origin the record
   states, and whether the cluster holds the input text;
 - for contradicting items, the parts of each cluster that stay connected by its pairs without
-  the input text and without the pages of a listed site (11.5, decided by the maintainer on
-  2026-12-21: two denials that each quote the input, or that a listed site republished, are
-  not joined by that), each of two pages or more;
+  the input text, the pages that pair with it (the input's own page, a repost), the pages of a
+  listed site or of a site a recorded merge joins to one, and the pages whose origin no longer
+  derives (11.5, decided by the maintainer on 2026-12-21: two denials that each quote the
+  input, or that a listed site republished, are not joined by that), each of two pages or
+  more;
 - the page texts it compared, by path and sha256.
 
 An output that cannot be read so is an error: what it merged is unknown. Separately, for every
@@ -30,9 +32,10 @@ from pydantic import ValidationError
 
 from irr_common.board_evidence import required_origin
 from irr_common.board_model import Board
+from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
-from irr_common.origin import network_origin
+from irr_common.origin import NETWORK_PREFIX, network_origin
 from irr_common.outputs import (
     FETCH_SCHEMA,
     OutputRecord,
@@ -107,8 +110,18 @@ def _parts(cluster: list[str], pairs: list[tuple[str, str]], left_out: set[str])
     return [part for part in parts.values() if len(part) > 1]
 
 
+def _listed_roots(board: Board) -> frozenset[str]:
+    """The canonical origins (after the board's own merges: redirects and declared ones) of the
+    sets that hold a listed site's key or a `network:` key."""
+    return frozenset(
+        root
+        for origin, root in canonical_origins(board).items()
+        if origin.startswith(NETWORK_PREFIX) or network_origin(origin) is not None
+    )
+
+
 def _comparison(
-    run: RunDir, record: OutputRecord
+    board: Board, run: RunDir, record: OutputRecord
 ) -> tuple[list[TextCluster], list[TextCluster], TextComparison] | TextmatchError:
     """One latest output's clusters, its clusters for contradicting items and its compared
     pages, or why it cannot be read."""
@@ -145,8 +158,18 @@ def _comparison(
         )
         for number, cluster in enumerate(result.clusters)
     ]
-    networked = {tid for tid, keys in origins.items() if len(keys) > 1}  # [domain:, network:]
+    canon = canonical_origins(board)
+    listed_roots = _listed_roots(board)
     pairs = [(pair.a, pair.b) for pair in result.pairs]
+    left_out = {
+        tid
+        for tid, keys in origins.items()
+        if not keys  # no derivable origin: no item counts it, and it could be anything
+        or len(keys) > 1  # [domain:, network:]: a listed site's page
+        or any(canon.get(key, key) in listed_roots for key in keys)  # merged with one
+    }
+    left_out |= {b if a == INPUT_ID else a for a, b in pairs if INPUT_ID in (a, b)}
+    left_out.add(INPUT_ID)
     contradicting = [
         TextCluster(
             file=record.path,
@@ -156,7 +179,7 @@ def _comparison(
             input=False,
         )
         for number, cluster in enumerate(result.clusters)
-        for part in _parts(cluster, pairs, {INPUT_ID, *networked})
+        for part in _parts(cluster, pairs, left_out)
     ]
     compared = TextComparison(
         file=record.path, pages=sorted(pages.values(), key=lambda p: (p.path, p.sha256))
@@ -220,7 +243,7 @@ def text_facts(board: Board, run: RunDir) -> TextFacts:
     for record in sorted(latest.values(), key=lambda r: r.path):
         if record.schema_ != SCHEMA:
             continue
-        found = _comparison(run, record)
+        found = _comparison(board, run, record)
         if isinstance(found, TextmatchError):
             errors.append(found)
             continue

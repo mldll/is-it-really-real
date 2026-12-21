@@ -38,7 +38,7 @@ tags on a claims-mode item decide nothing and are listed as `not counted: media-
 Every function is pure, like `board_rules`.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -130,14 +130,20 @@ def _pages_text(pages: Sequence[PageRef]) -> str:
 
 
 def comparison_gap(
-    view: _View, texts: TextFacts, claim: str, direction: Direction = "supports"
+    view: _View,
+    texts: TextFacts,
+    claim: str,
+    direction: Direction = "supports",
+    skip: Collection[str] = (),
 ) -> str | None:
     """Why `SUPPORTED` (`direction` "supports") or `CONTRADICTED` ("contradicts") is withheld
     from `claim` for want of a text comparison (ADR-0036 section 4 rule 3), as the condition
     its `missing:` note names, or None.
 
     The pages counted are those of the claim's active `computed` and `read` items of that
-    direction
+    direction, less the items in `skip` (the verdict passes the network items for
+    `contradicts`: they add nothing, and their pages join no contradicting part, so comparing
+    them changes nothing; decided by the maintainer on 2026-12-21)
     (`TextFacts.item_pages`: the fetched `.txt` an item quotes, the page of the fetch item it
     cites), whatever their strength or tags, since any of them may add weight or be a gate
     item. One latest comparison must hold them all, by path and sha256, so every pair of them
@@ -156,6 +162,7 @@ def comparison_gap(
             for item in view.evidence
             if item.target == claim
             and item.direction == direction
+            and item.id not in skip
             and (page := by_item.get(item.id)) is not None
         },
         key=lambda p: (p.path, p.sha256),
@@ -592,7 +599,12 @@ def derive_claims_verdict(
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
     contradicted = {
-        c.id: _contradicted(view, rules, c, comparison_gap(view, facts.texts, c.id, "contradicts"))
+        c.id: _contradicted(
+            view,
+            rules,
+            c,
+            comparison_gap(view, facts.texts, c.id, "contradicts", frozenset(rules.networks)),
+        )
         for c in claims
     }
     supported = {

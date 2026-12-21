@@ -145,6 +145,11 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
   without a listed site's pages (`board_textmatch._parts`; `board_rules.counted_origin`'s `contra` map). A
   contradicting item merged with a listed site by a redirect or a declared merge is a network item, as a supporting
   one is. Two long debunks that each quote the post stay two origins.
+- **D21 D19 completed after the re-audit** (decided by the maintainer on 2026-12-21): the contradicting parts also
+  leave out every page that pairs with the input text (the input's own page, a repost), every page whose origin a
+  redirect or declared merge joins to a listed site, and every page whose origin no longer derives; and
+  `CONTRADICTED` does not wait for the pages of network items (`comparison_gap`'s `skip`). Two short debunks that are
+  mostly the post stay two origins against the claim (the shared words are the post's).
 - **D20 Aggregators** joining independent reports into one origin are a stated limit in `docs/LIMITATIONS.md` and
   11.5 (sentence approved by the maintainer on 2026-12-21).
 
@@ -170,9 +175,9 @@ Translated copies (a stated limit); clustering pictures (media mode's `match.py`
 - A flood of about 500 near-identical copies writes a record of about 14 MiB, close to the 16 MiB a recorded output
   is read up to; beyond it the board reads the record as unreadable and withholds `SUPPORTED` from every claim (fails
   closed). Consider a smaller record (pairs within a cluster are not all needed) if real runs approach it.
-- By M9 close: a contradicting page that is near-identical to an unlisted page that a redirect or declared merge joins
-  to a listed site becomes a network item (the narrower clusters leave out only pages whose own origin is listed);
-  decide whether the exclusion should follow declared merges too.
+- By M9 close (rule question raised by the re-audit, untested): two unlisted pages that each quote a listed site's
+  denial at length and add their own text stay two origins against the claim, so the listed site's words help give
+  `CONTRADICTED`.
 - The unreadable-ledger branch of `board_textmatch.text_facts` is not reachable through the CLI (`verdict` exits 2
   on a bad ledger first) and is untested.
 - By M9-07: an item citing a fetch item without a `text` counts that page's origin, but no comparison can hold it, so
