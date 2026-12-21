@@ -1,6 +1,6 @@
 # M9-06: `textmatch.py`: near-identical page text is one origin
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M9-05
 - Read first: `docs/decisions/0036-claims-mode.md` (section 4 rule 3), `docs/SCRIPT-CONTRACT.md`,
@@ -85,6 +85,41 @@ Only near-identical pairs are listed. Results are deterministic (sorted keys and
 Translated copies (a stated limit); clustering pictures (media mode's `match.py`); agent-declared merges (unchanged).
 
 ## Decisions
+
+- **D1 Threshold.** Measured on the synthetic fixtures (`tests/textmatch_fixtures.py`): one wire story (about
+  235 words) under three outlets' headers and footers pairs at containment 0.80-0.81, the story with a paragraph cut
+  at 0.98; an independent report of the same event, a rewrite and an unrelated page stay at 0.00-0.01, a post
+  sharing one sentence's facts at 0.05; a page quoting the input in full reaches 1.0 against it. 0.6 is kept
+  (recorded in `textmatch.py`'s docstring).
+- **D2 Which pages wait for a comparison.** Every active supporting `computed` or `read` item of the claim that
+  counts a page (the fetched `.txt` it quotes, or the text of the `irr.fetch/1` item its pointer is inside), whatever
+  its strength or tags, not only gate items: an item below the gate floor still adds weight, and an excluded item's
+  page can still join others to a listed or the input's origin. Stricter than the spec's "supporting gate item";
+  for the maintainer.
+- **D3 One comparison holds every page of a claim.** A page compared in one record and another page in a second
+  record were never compared with each other, so they could be two copies counted as two origins; `SUPPORTED` waits
+  until one latest record holds all of a claim's pages (by path and sha256). Stricter than the spec's "is not a text
+  of a latest output"; for the maintainer.
+- **D4 An unreadable latest comparison** withholds `SUPPORTED` from every claim, not only from claims with pages:
+  what it merged is unknown. A ledger that cannot be read counts as one.
+- **D5 Origins are derived again by the board** for every compared page, as for a `read` item quoting its `.txt`
+  (`required_origin(..., claims=True)`), never taken from the record's `origin` field (which the script writes for
+  people).
+- **D6 A pasted input** (no URL): the pages clustered with `INPUT` are still the input's own origin (ADR-0036
+  section 4 rule 2, "or of a page that holds the input text").
+- **D7 Merges are applied when the verdict is derived**, never stored on the board; `show` and `rank` do not apply
+  them (their claims-mode weights are M9-08's).
+- **D8 Exit codes** 0, 2 and 4: `textmatch.py` uses no tool or service, so exit 3 does not occur.
+- **D9 The default path** `textmatch/textmatch-<sha8>.json`, `<sha8>` of the compared fetch outputs (path and sha256,
+  sorted): a re-run on the same outputs replaces its own record; other outputs get another record.
+- **D10** A fetch output given twice, or a text file listed by two items, is read once; at most 500 page texts per
+  call (exit 2 beyond).
+- **D11 `SKILL.md`** is not changed (the claims procedure is M9-09): `textmatch` is in the docs test's
+  `NOT_IN_CHECKLIST` until then.
+- **D12 Tests stand in for `SOURCE_QUOTED`** (M9-07) with a fixture that adds it to claims-mode `read` items on a
+  `.txt` at add and check time (`tests/test_board_claims_textmatch.py`).
+- **D13 The M9-05 attack** `test_a_page_holding_the_input_text_does_not_support_it` stays a strict xfail, now as the
+  stated limit of short texts: its input has 27 words, so `textmatch.py` does not compare it.
 
 ## Outcome
 

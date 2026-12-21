@@ -93,6 +93,7 @@ from irr_common.board_rules import (
     describe_run_error,
 )
 from irr_common.board_store import withdrawal_mismatches
+from irr_common.board_textmatch import text_facts
 from irr_common.board_timeline import RunTimeline, run_timeline_facts
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
@@ -102,6 +103,7 @@ from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.networks_model import NetworkSource
 from irr_common.outputs import uncovered_fetch_outputs
 from irr_common.rundir import RunDir
+from irr_common.textmatch_model import TextFacts
 
 __all__ = [
     "VIOLATION_CODES",
@@ -264,6 +266,8 @@ class CheckResult(BaseModel):
     lifted_holds: list[UncitedTag] = Field(default_factory=list)
     # M9-05 (ADR-0036 section 4 rule 1): the claims-mode items of a listed influence network.
     network_sources: list[NetworkSource] = Field(default_factory=list)
+    # M9-06 (ADR-0036 section 4 rule 3): the claims run's latest text comparisons.
+    text_facts: TextFacts = Field(default_factory=TextFacts)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -309,6 +313,7 @@ class CheckResult(BaseModel):
             untimed_copies=tuple(self.untimed_copies),
             lifted_holds=tuple(self.lifted_holds),
             network_sources=tuple(self.network_sources),
+            texts=self.text_facts,
         )
 
 
@@ -934,6 +939,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         for t in errors
     )
     network_sources = sorted((networks or {}).values(), key=lambda n: int(n.evidence[1:]))
+    texts = text_facts(board, run)  # claims mode only (M9-06); empty for a media board
     partial = CheckResult(issues=issues).run_facts.partial_timelines
     fallback = sorted(
         {
@@ -958,6 +964,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         untimed_copies=found.untimed,
         lifted_holds=found.lifted,
         network_sources=tuple(network_sources),
+        texts=texts,
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -974,6 +981,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         untimed_copies=list(found.untimed),
         lifted_holds=list(found.lifted),
         network_sources=network_sources,
+        text_facts=texts,
     )
     return result, tags
 

@@ -1312,6 +1312,12 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   `CONTRADICTED`. A supporting item of the input's own origin (its final URL's domain or its
   URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
   contradicting one still counts. Media mode derives no `network:` origin.
+- **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
+  `irr.textmatch/1` output of the run clusters never count as two origins for `SUPPORTED`,
+  whether or not an item cites the comparison, and a page clustered with the input text is the
+  input's own origin. `SUPPORTED` is never given while a page a claim's supporting items count
+  is missing from every single latest comparison that holds the others, or while a latest
+  comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
 
 ## 11. Claims mode
 
@@ -1383,8 +1389,8 @@ mode.
 
 Origins count as in section 5: canonical origins after the board's merges for supporting items,
 their own origins for contradicting items (a merge never weakens a contradiction). Two origin
-rules of ADR-0036 section 4 (M9-05) then narrow the gate items; the board applies them, the
-agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
+rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
+withholds by page text; the board applies them, the agent cannot change them.
 
 - **Influence networks.** `data/influence-networks.json` lists the domains that a published
   source places in an influence network (each list with its source, date and licence; see
@@ -1419,6 +1425,40 @@ agent cannot change them. Near-identical page text (rule 3) comes with M9-06.
   item of it that contradicts a claim still counts)`. A contradicting item of the input's
   origin still counts, in the score and for `CONTRADICTED`. A pasted text without a URL has no
   origin of its own.
+
+- **Near-identical page text** (ADR-0036 section 4 rule 3, M9-06). `textmatch.py` compares the
+  visible text (`.txt`) of every fetched page item of the fetch outputs it is given, and the
+  input text, by shingles of 5 words: a pair is near-identical when at least 0.6 of the shorter
+  text's shingles are in the other; a text under 40 words is in no pair. Clusters are the
+  connected components of the pairs (`irr.textmatch/1`, `textmatch/textmatch-<sha8>.json`).
+  For every **latest** `irr.textmatch/1` output of the run, cited or not, the board merges the
+  origins of each cluster's pages (union-find with the declared merges, the canonical key the
+  smallest), deriving each page's origin as for a `read` item quoting its `.txt` (section 5 step
+  3 and the network rule above), never from the record. A cluster holding the input text also
+  merges into the input's origin, and its pages' origins are the input's own (the rule above),
+  also for a pasted text without a URL. Like every merge these count for supporting items only,
+  so they can only lower a count of origins; nothing is stored on the board, and `show` and
+  `rank` do not apply them.
+
+  **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
+  `computed` and `read` items count (the fetched `.txt` a `read` item quotes; the visible text
+  of the `irr.fetch/1` item whose pointer an item cites, such as the page of a ClaimReview) are
+  not all texts, by path and sha256, of **one** latest `irr.textmatch/1` output: `missing:
+  SUPPORTED needs claim C<n> (<kind>) SUPPORTED: a text comparison of every page it counts:
+  <file> is in none; run textmatch.py`, or `... in one record: no textmatch output holds all of
+  <files>; run textmatch.py with every fetch output of the run` when each page was compared
+  but in different records (two pages never compared with each other could be copies). While a
+  latest `irr.textmatch/1` output cannot be read as recorded (missing, changed, malformed, of
+  another run, or listing a text it does not name among its inputs), what it merged is unknown
+  and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
+  recorded: <file> cannot be read as recorded; start a new run`. `CONTRADICTED` is not withheld:
+  merges apply to supporting items only. Media mode ignores `irr.textmatch/1` (no merge, no
+  withholding), and `textmatch.py` refuses a media run.
+
+  A near-identical pair says two pages share most of their wording, not who copied whom, nor
+  that either is true. A pair not found says nothing: a translated, summarised or rewritten copy
+  shares few shingles and stays its own origin, and a text under 40 words (often a whole social
+  media post) is not compared, so a page that holds a short input is not found to be its copy.
 
 A listed site says who placed it in the network on the list's date; it says nothing about one
 page, and a site of a network that no bundled list names is unknown to the skill. A change of the

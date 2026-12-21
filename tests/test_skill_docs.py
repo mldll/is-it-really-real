@@ -31,7 +31,8 @@ CHECKLIST_ORDER = (
     "board", "intake", "revsearch", "browsersearch", "fetch", "match", "firstseen",
     "factcheck", "forensics", "aigen", "crop", "context", "evidence", "report",
 )  # fmt: skip
-NOT_IN_CHECKLIST = {"keyframes", "doctor"}
+# textmatch.py is a claims-mode script: the claims procedure names it (M9-09).
+NOT_IN_CHECKLIST = {"keyframes", "doctor", "textmatch"}
 # Values for the placeholders the docs use; an unknown placeholder fails the test.
 PLACEHOLDERS = {
     "run": "irr-runs/20260101T000000Z-1a2b3c4d",

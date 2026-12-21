@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import textmatch
 from irr_common.board_store import load_board
 from irr_common.origin import _network_table
 from irr_common.rundir import RunDir
@@ -543,24 +544,28 @@ def test_the_inputs_own_origin_does_not_supply_the_score_of_supported(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="accepted: a page that holds the input text (ADR-0036 section 4 rule 2) is "
-    "near-identical text, out of M9-05's scope (M9-06)",
+    reason="stated limit (M9-06, textmatch.py): a text under 40 words is in no pair, so a page "
+    "that holds a short input is not found to be the input's origin; a page holding an input "
+    "of 40 words or more is (tests/test_board_claims_textmatch.py, AC4)",
 )
 def test_a_page_holding_the_input_text_does_not_support_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """ADR-0036 section 4 rule 2 ("or of a page that holds the input text"): a fetched page on
-    another site that holds the whole input text is the input's origin. M9-05 reads
-    `input.origin` only, so the page supports the input's claims."""
+    another site that holds the whole input text is the input's origin. M9-06 finds such a
+    page by text comparison, but this input has 27 words: `textmatch.py` records it
+    `too_short` and pairs it with nothing, so the page supports the input's claims."""
     run = claims_run_with_claim(tmp_path, capsys, "--url", RIVERTON)
     text = (run.path / "input" / "text.txt").read_text(encoding="utf-8")
-    rel, _ = record_fetch(run, "https://repost.org/flood", f"Reposted.\n{text}")
+    rel, fetch_rel = record_fetch(run, "https://repost.org/flood", f"Reposted.\n{text}")
     argv = ["evidence", "add", "--run", str(run.path), "--target", "C1", "--direction"]
     argv += ["supports", "--kind", "read", "--strength", "20", "--file", rel, "--quote"]
     argv += ["1,200 people were evacuated from Riverton", "--why", "The page states it."]
     ok(argv, capsys)
     sourced_item(run, capsys, "https://repost.org/flood", ["SOURCE_QUOTED"])
     gate_item(run, capsys, ["SOURCE_QUOTED"], origin="domain:a.org")
+    code, _, err = cli(["--run", str(run.path), "--fetch", fetch_rel], capsys, textmatch.main)
+    assert code == 0, err
     assert verdict(run, capsys).claims["C1"] == "UNVERIFIED"
 
 

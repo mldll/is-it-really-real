@@ -44,6 +44,7 @@ from irr_common.board_model import (
 )
 from irr_common.firstseen_model import EARLIER_COPY_MARGIN, UtcTimestamp
 from irr_common.networks_model import NetworkSource
+from irr_common.textmatch_model import TextFacts
 
 __all__ = [
     "DETECTOR_AGGREGATE_CAP",
@@ -639,8 +640,10 @@ class RunFacts:
     recorded timeline dates (`UntimedCopy`, ADR-0032 Q6). `lifted_holds`: outage holds of an
     older timeline that a later timeline on the same match record answered (ADR-0032 Q7 (b')),
     read nowhere. `network_sources`: the claims-mode items whose derived origin is a listed
-    influence network (M9-05), with the listed domain the board found behind it. The default is
-    a run without any.
+    influence network (M9-05), with the listed domain the board found behind it. `texts`: the
+    claims run's text comparisons (M9-06, `board_textmatch.text_facts`): clusters the verdict
+    merges, the pages each comparison holds and the page each item counts. The default is a run
+    without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -672,6 +675,8 @@ class RunFacts:
     # M9-05 (ADR-0036 section 4 rule 1): claims-mode items whose derived origin is a listed
     # influence network, with the listed domain and lists, for the notes and the report.
     network_sources: tuple[NetworkSource, ...] = field(default=())
+    # M9-06 (ADR-0036 section 4 rule 3): the claims run's latest text comparisons.
+    texts: TextFacts = field(default_factory=TextFacts)
 
 
 class GateUse(BaseModel):
