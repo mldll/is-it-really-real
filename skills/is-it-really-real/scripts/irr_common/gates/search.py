@@ -1,4 +1,4 @@
-"""Declarations for `irr.search/1` (ADR-0036 section 5; M9-07).
+"""Declarations for `irr.search/1` (ADR-0036 section 6; M9-07).
 
 A search record is discovery only: search links built from the agent's query, or the result
 addresses the agent recorded from its own web search. Everything in it is the agent's, so every

@@ -8,7 +8,7 @@
 # ]
 # ///
 """Record where a claim's text was searched for and which pages were found (M9-07; ADR-0036
-section 5). Claims runs only; no key, and no network connection is ever opened.
+section 6). Claims runs only; no key, and no network connection is ever opened.
 
 `links` records one web search link per text engine of `data/search-engines.json` for a query, the
 EUvsDisinfo database search, and one `site:` search link per listed fact-checker of

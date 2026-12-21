@@ -272,6 +272,26 @@ def test_a_false_rating_cited_as_support_is_not_counted(claims: Run) -> None:
     assert has(report, "(it has 1)")
 
 
+def test_a_false_rating_cited_as_support_adds_no_weight(claims: Run) -> None:
+    """Two weak quotes (1.5 each) stay below T: a "False" review cited as support at strength 10
+    must not lift them over it (reviewer finding, as for a listed network's item, 11.5)."""
+    claims.review(FALSE_URL, "supports")
+    body = page(body=BODIES[TRUE_URL])
+    for url, content in ((NEWS_URL, None), ("https://riverton-times.com/a", body)):
+        _, text = claims.fetch(url, content)
+        quote = (
+            "had registered as evacuated"
+            if content is None
+            else " ".join(BODIES[TRUE_URL].split()[:8])
+        )
+        ok(claims.argv(text, quote, strength=1.5), claims.capsys)
+    claims.compare()
+    report = claims.verdict()
+    assert report.scores["C1"] == pytest.approx(2 * math.log(1.5))
+    assert report.claims["C1"] == "UNVERIFIED"
+    assert has(report, "FACTCHECK_RATED for C1 (supports), which adds no weight")
+
+
 def test_a_true_rating_cited_as_contradicting_is_not_counted(claims: Run) -> None:
     claims.review(TRUE_URL, "contradicts")
     claims.compare()
@@ -295,7 +315,7 @@ def test_a_mixed_rating_or_an_unlisted_site_gives_no_tag(claims: Run, url: str, 
 
 @pytest.mark.parametrize(
     "review",
-    [markup("Satire"), markup("Not false"), markup(None), markup("x" * 400 + " False")],
+    [markup("Satire"), markup("Not false"), markup(None), markup("False " + "x" * 400)],
     ids=["satire", "ambiguous", "no-rating", "cut-rating"],
 )
 def test_an_unclear_rating_gives_no_tag(claims: Run, review: dict[str, Any]) -> None:
@@ -318,8 +338,17 @@ def rated_markup(rating: Any) -> dict[str, Any]:
         ({"@type": "Rating", "alternateName": "False", "name": "Rating"}, True),
         ({"@type": "Rating", "alternateName": "False", "name": "Misleading"}, True),
         ({"@type": "Rating", "name": "False"}, True),
+        ({"@type": "Rating", "alternateName": "True", "name": "Not true"}, False),
+        ({"@type": "Rating", "alternateName": "True", "name": "Mixture"}, False),
+        ({"@type": "Rating", "alternateName": "True", "name": "Mostly true"}, True),
+        ({"@type": "Rating", "alternateName": "False", "name": "Not false"}, False),
+        ({"@type": "Rating", "alternateName": "False", "name": "Satire"}, False),
+        ({"@type": "Rating", "alternateName": "Claims that this is false are baseless"}, False),
     ],
-    ids=["true-false", "false-true", "list-dropped", "neutral-name", "both-false", "name-only"],
+    ids=[
+        *("true-false", "false-true", "list-dropped", "neutral-name", "both-false", "name-only"),
+        *("true-not-true", "true-mixed", "both-true", "false-not-false", "false-satire", "denied"),
+    ],
 )
 def test_opposite_or_unread_rating_fields_give_no_tag(
     claims: Run, rating: dict[str, Any], tagged: bool

@@ -1,4 +1,4 @@
-"""Tests for `search.py` (`irr.search/1`, task M9-07 acceptance criterion 6; ADR-0036 section 5)
+"""Tests for `search.py` (`irr.search/1`, task M9-07 acceptance criterion 6; ADR-0036 section 6)
 and for `fetch.py --candidates` on its records. No test opens a connection."""
 
 import json

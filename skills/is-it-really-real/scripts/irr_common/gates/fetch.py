@@ -46,6 +46,7 @@ from irr_common.factcheck_rules import (
     FALSE_CONTEXT,
     Publisher,
     classify_rating,
+    denies,
     publisher_for,
     states_true,
 )
@@ -101,25 +102,33 @@ def _review_item(document: Mapping[str, Any], pointer: str | None) -> Any:
 
 
 def _polarity(text: str) -> str | None:
-    """The class of one rating text as a text claim reads it: a false class, `true` only when
-    the text states nothing else (`states_true`), else None."""
+    """The class of one rating text as a text claim reads it: `true` when the text says that
+    and nothing else (`states_true`), a false class when no word denies it (`denies`), else
+    None."""
+    if states_true(text):
+        return TRUE_CLASS
     found = classify_rating(text)
-    if found in FALSE_CLASSES or (found == TRUE_CLASS and states_true(text)):
-        return found
-    return None
+    return found if found in FALSE_CLASSES and not denies(text) else None
 
 
 def _stated_class(rating: ReviewRating) -> tuple[str, str] | None:
     """The rating's text (`alternateName`, else `name`) and its class; None when it has no text
-    or no class for a text claim, or when the two fields say opposite things."""
+    or no class for a text claim, or when the other field does not agree: beside a true
+    rating anything but another true one, beside a false rating a denial or a text of another
+    class (a text without a class, such as "Rating", says nothing against it)."""
     stated = [field.text for field in (rating.alternate_name, rating.name) if field is not None]
     if not stated or any(len(text) >= RATING_CHARS for text in stated):
         return None
     found = _polarity(stated[0])
     if found is None:
         return None
-    for other in map(_polarity, stated[1:]):
-        if other is not None and (other == TRUE_CLASS) != (found == TRUE_CLASS):
+    for other in stated[1:]:
+        if found == TRUE_CLASS:
+            agrees = states_true(other)
+        else:
+            says_nothing = classify_rating(other) is None and not denies(other)
+            agrees = says_nothing or _polarity(other) in FALSE_CLASSES
+        if not agrees:
             return None
     return stated[0], found
 

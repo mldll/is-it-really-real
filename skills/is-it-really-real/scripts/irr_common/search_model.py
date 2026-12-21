@@ -1,4 +1,4 @@
-"""Result models of `search.py` (`irr.search/1`, task M9-07; ADR-0036 section 5).
+"""Result models of `search.py` (`irr.search/1`, task M9-07; ADR-0036 section 6).
 
 Pydantic only, so `fetch.py` and the board can load them. A record is discovery only: where to
 search for a claim's text (`links`), or the result addresses the agent recorded from its own web

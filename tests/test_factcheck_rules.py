@@ -504,7 +504,7 @@ def test_checked_names_m7_06_and_the_four_labels() -> None:
     assert "M7-06" in line
     for label in ("Nothing New", "Predates It", "AI Made It", "AI Clip"):
         assert label in line, label
-    assert RATINGS["version"] == 5
+    assert RATINGS["version"] == 4
 
 
 @pytest.mark.parametrize(
@@ -609,19 +609,36 @@ def test_a_table_with_an_empty_list_is_a_broken_install(
 @pytest.mark.parametrize(
     ("rating", "expected"),
     [
-        ("True", True), ("Mostly true", True), ("TRUE", True), ("Correct Attribution", True),
+        ("True", True), ("Mostly true", True), ("TRUE.", True), ("Correct", True),
         ("Verdadero", True), ("\u041f\u0440\u0430\u0432\u0434\u0430", True),
         ("Not true", False), ("False: the true figure is 85", False), ("Untrue", False),
         ("Wrongly rated true", False), ("False", False), ("", False), (None, False),
         ("Half-true", False), ("Barely true", False), ("Almost true", False),
         ("Sort of true", False), ("Far from accurate", False), ("Partially correct", False),
+        ("The correct figure is 85", False), ("Correct number: 85 households", False),
+        ("Accurate in 2019", False), ("True?", False), ("Correct Attribution", False),
+        ("Wrong. The correct figure is 85", False), ("Casi verdadero", False),
     ],
 )  # fmt: skip
 def test_states_true_needs_a_rating_that_says_nothing_else(rating: object, expected: bool) -> None:
-    """M9-07: for a text claim `true` supports, so a denial or a hedge is no true rating."""
+    """M9-07: for a text claim `true` supports, so a denial, a hedge or a correction that holds
+    the word is no true rating."""
     assert factcheck_rules.states_true(rating) is expected
 
 
-@pytest.mark.parametrize("rating", ["Half-true", "Barely true", "Far from accurate"])
-def test_hedged_true_ratings_are_mixed(rating: str) -> None:
-    assert factcheck_rules.classify_rating(rating) == "mixed"
+def test_the_true_ratings_are_written_as_compared() -> None:
+    """Each entry is normalised (else no rating could equal it) and in the table's true class."""
+    for entry in factcheck_rules.TRUE_RATINGS:
+        assert normalize_text(entry) == entry == entry.strip(" .!")
+        assert classify_rating(entry) == "true"
+
+
+@pytest.mark.parametrize(
+    ("rating", "expected"),
+    [
+        ("Claims that this is false are baseless", True), ("Wrongly labelled as false", True),
+        ("False", False), ("Misleading", False), ("Nothing false here", False), (None, False),
+    ],
+)  # fmt: skip
+def test_denies_finds_the_tables_denials(rating: object, expected: bool) -> None:
+    assert factcheck_rules.denies(rating) is expected
