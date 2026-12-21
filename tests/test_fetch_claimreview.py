@@ -537,4 +537,4 @@ def test_an_edited_factcheck_record_is_not_a_candidates_file(
     argv = ["--run", str(run.path), "--candidates", factcheck_record, "--offline"]
     code, _, err = cli(fetch.main, argv, capsys)
     assert code == 2
-    assert "not a recorded irr.revsearch/1 or irr.factcheck/1 output" in err
+    assert "not a recorded irr.revsearch/1, irr.factcheck/1 or irr.search/1 output" in err

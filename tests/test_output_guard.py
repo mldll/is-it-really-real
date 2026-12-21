@@ -307,8 +307,9 @@ def _writes_envelopes_only_through_write_output(source: str) -> list[str]:
 )
 def test_every_script_writes_its_outputs_through_write_output(script: str) -> None:
     """SCRIPT-CONTRACT section 9: one guard for all scripts. `doctor.py` writes no run output;
-    `board.py` writes `board.json` through `board_store.save_board`, not a script output."""
+    `board.py` writes `board.json` through `board_store.save_board`, not a script output.
+    `search.py` takes a claims run: its refusals are in `tests/test_search.py` (M9-07)."""
     source = (SCRIPTS / script).read_text("utf-8")
     assert _writes_envelopes_only_through_write_output(source) == []
     assert "write_output(" in source
-    assert script in CALLERS or script in ("keyframes.py", "textmatch.py")
+    assert script in CALLERS or script in ("keyframes.py", "textmatch.py", "search.py")

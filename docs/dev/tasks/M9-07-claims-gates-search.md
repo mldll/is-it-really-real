@@ -1,6 +1,6 @@
 # M9-07: Claims-mode gates (`SOURCE_QUOTED`, `FACTCHECK_RATED`) and `search.py`
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: none
 - Depends on: M9-04, M9-06
 - Read first: `docs/decisions/0036-claims-mode.md` (sections 5-6), ADR-0026 (fact-check gates), ADR-0015 section 2
@@ -114,6 +114,47 @@ reading, stated in `references/claims-method.md`, M9-09).
 
 ## Decisions
 
+- **D1 (rule question, to be answered by the maintainer before the merge).** An item citing a ClaimReview of a page
+  fetched without a visible text: implemented as recommended, the claim's status waits in both directions
+  (EVIDENCE-RULES 11.5 "Withholding").
+- **D2 (rule question, to be answered by the maintainer before the merge).** One page quoted through its `.txt` and
+  through its ClaimReview: by section 5 as it stood these were two groups of one origin (labels `read` and
+  `schema:irr.match/1`), so the page's weight counted twice. Implemented as recommended: a `read` item citing
+  `irr.fetch/1` has the label `read`, so the page counts once.
+- **D3.** A rating cited in the wrong direction makes the item no gate item; it keeps its weight in the score, as a
+  mixed rating or an unlisted site's review does. The spec says "not counted" of the gate; no rule takes weight away.
+- **D4.** No `FACTCHECK_RATED` from an archived or proxied copy of a review page (as `FACTCHECK_MATCH`), a rating cut at
+  300 characters, or a review without `claimReviewed`.
+- **D5.** The claims-mode predicate is registered in a registry of its own (`register_claims_gate`), so media mode never
+  runs it and an `irr.fetch/1` item gets no `UNTRACED_ENVELOPE` change there.
+- **D6.** A quote at a ClaimReview pointer is searched in `claimReviewed` only, never in the rating, the author or the URL;
+  the rule against quoting the requester's own words from a URL applies to it.
+- **D7.** `search.py` refuses a media run (exit 2) and a query over 300 characters (refused, not cut: a cut query searches
+  for something else). `import` refuses the whole file on one bad line, more than 50 distinct URLs, or none, and
+  copies the file to `search/imported/<sha256>.txt`.
+- **D8.** `fetch.py --candidates` fetches the pages of an `irr.search/1` record without their page pictures (a claims run
+  compares no pictures); a record of `links` has no candidates and is refused.
+- **D9.** The `site:` searches go through Bing, as `factcheck.py links`; the shared input helpers moved from
+  `factcheck.py` to `irr_common/search_inputs.py`.
+- **D10.** A withdrawn item whose fetch record no longer has the ledger's bytes lost its `SOURCE_QUOTED`, so `check` keeps
+  reporting `GATES_CHANGED` for it (ADR-0031 section 1: a withdrawn item is still checked).
+- **D11.** `data/factcheck-sites.json` already held StopFake and Vox Ukraine (M5-03); it is unchanged.
+
 ## Outcome
 
+- The board derives `SOURCE_QUOTED` and runs the `FACTCHECK_RATED` predicate (`irr_common/board_gates.py`,
+  `gates/fetch.py`), accepts a quote of a ClaimReview's `claimReviewed` (`board_evidence.py`), counts a rating only in
+  the direction its class supports (`board_rules_claims.py`) and waits for pages without a text (`board_textmatch.py`).
+- `search.py` (`links`, `import`; `irr.search/1` in `search_model.py`) and `fetch.py --candidates` for its records.
+- `data/search-engines.json` holds the text-search templates; EUvsDisinfo's was not reachable from the session.
+- `docs/EVIDENCE-RULES.md` (sections 4, 5, 7, 11.4, 11.5, I9, I13, I30), `docs/ARCHITECTURE.md`,
+  `docs/DATA-SOURCES.md`, `data/README.md`, `references/evidence-for-agents.md`.
+- Tests: `tests/test_board_claims_gates.py`, `tests/test_search.py`, `tests/adversarial/test_board_m9_07_attacks.py`; the
+  tag stand-ins of the M9-04 to M9-06 tests are replaced by real records.
+
 ## Follow-ups
+
+- By M9 close: open the EUvsDisinfo search link and the three engine links once from a local machine and record the date
+  in `data/search-engines.json` (`text_checked`).
+- M9-09: `references/claims-method.md` states that the agent decides whether a review rates *this* claim, and what
+  the classes hold ("missing context" is false, "mostly true" is true).

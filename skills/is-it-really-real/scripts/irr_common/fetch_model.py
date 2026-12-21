@@ -150,13 +150,14 @@ def unique_excerpts(statements: list[Statement]) -> list[Statement]:
 
 class CandidateRef(BaseModel):
     """The candidate a URL came from: unique across imports and fetches. A reverse-search
-    candidate of an `irr.revsearch/1` record, or (M5-03) a review of an `irr.factcheck/1`
-    record, whose reviews are numbered `K1`, `K2`, ... in the record's order."""
+    candidate of an `irr.revsearch/1` record, (M5-03) a review of an `irr.factcheck/1` record,
+    whose reviews are numbered `K1`, `K2`, ... in the record's order, or (M9-07) a result page of
+    an `irr.search/1` record (`S1`, `S2`, ...)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    revsearch_sha256: Sha256Hex  # the irr.revsearch/1 or irr.factcheck/1 envelope it comes from
-    id: Annotated[str, Field(pattern=r"^K[1-9][0-9]{0,3}$")]  # unique only within that envelope
+    revsearch_sha256: Sha256Hex  # the envelope it comes from (one of the three schemas)
+    id: Annotated[str, Field(pattern=r"^[KS][1-9][0-9]{0,3}$")]  # unique only within that envelope
 
 
 class ReviewRating(BaseModel):

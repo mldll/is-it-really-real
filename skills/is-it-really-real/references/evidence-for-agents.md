@@ -108,7 +108,7 @@ all). Use strength 1 only to show a file in the report without weight.
 | Kind | Cites | Refused when |
 |---|---|---|
 | `computed` | a recorded output of this run that traces to the subject, with `--family` and `--pointer` | the file is not an output, not recorded, of another run, hand-edited, or the family is not its schema's |
-| `read` | a fetched page's `.txt` (from `pages/`), or a recorded output's string value | the file is `.html` or `.md`, a `.txt` you wrote, or one of `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1`, `irr.detectors/1`, `irr.context/1`, `irr.factcheck/1`, `irr.weather/1` |
+| `read` | a fetched page's `.txt` (from `pages/`), or a recorded output's string value | the file is `.html` or `.md`, a `.txt` you wrote, or one of `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1`, `irr.detectors/1`, `irr.context/1`, `irr.factcheck/1`, `irr.search/1`, `irr.weather/1` |
 | `observed` | a picture of the run: a crop, a keyframe, the subject, a fetched picture | the file is not a picture (`OBSERVED_NOT_PICTURE`): a JSON, text, HTML or video file |
 | `inferred` | any file of the run | |
 | `detector` | an `irr.forensics/1` method or map, an `irr.detectors/1` plugin result, an `irr.weather/1` record | the family is not the cited method's or plugin's, or the result is not `ok` (`DETECTOR_MISMATCH`) |

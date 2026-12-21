@@ -5,24 +5,19 @@ mode ignores `irr.textmatch/1`). AC1 and AC5 are in `tests/test_textmatch.py`; A
 `tests/adversarial/test_board_m9_06_attacks.py`. Invariant I29 of EVIDENCE-RULES
 section 10 is held by these tests and those attacks.
 
-No production predicate gives `SOURCE_QUOTED` before M9-07, so a stand-in (`source_quoted`)
-gives it to every claims-mode `read` item quoting a fetched page's `.txt`, as M9-07 specifies.
-Pages are recorded as `fetch.py` records them and compared with `textmatch.py` itself.
+The board derives `SOURCE_QUOTED` for every claims-mode `read` item quoting a fetched page's
+`.txt` (M9-07). Pages are recorded as `fetch.py` records them and compared with `textmatch.py`
+itself.
 """
 
 import math
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from irr_common import board_check, board_evidence
 from irr_common.board_check import check_board
-from irr_common.board_gates import GateEvaluation, GateTag, evaluate_gate_bytes
-from irr_common.board_model import Board, Evidence
 from irr_common.board_rules import VerdictReport
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
-from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetch, write_test_output
 from tests.test_board_claims import (
@@ -49,22 +44,6 @@ QUOTES = {
 }
 INPUT_URL = "https://social.example-posts.com/user/status/1"
 INPUT_ORIGIN = "domain:example-posts.com"
-
-
-@pytest.fixture(autouse=True)
-def source_quoted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M9-07's `SOURCE_QUOTED` (a claims-mode `read` item quoting a fetched `.txt`), standing
-    in until that task merges."""
-    real: Callable[[bytes, Evidence, Board, RunDir], GateEvaluation] = evaluate_gate_bytes
-
-    def stand_in(data: bytes, item: Evidence, board: Board, run: RunDir) -> GateEvaluation:
-        found = real(data, item, board, run)
-        if board.mode == "claims" and item.kind == "read" and item.file.endswith(".txt"):
-            return GateEvaluation(found.tags | {GateTag.SOURCE_QUOTED}, found.warnings)
-        return found
-
-    monkeypatch.setattr(board_check, "evaluate_gate_bytes", stand_in)  # check and verdict
-    monkeypatch.setattr(board_evidence, "evaluate_gate_bytes", stand_in)  # the stored tags
 
 
 class Run:
@@ -310,7 +289,8 @@ def test_media_mode_ignores_textmatch_outputs(
     write_test_output(run, "textmatch/forged.json", {"anything": 1}, schema="irr.textmatch/1")
     board = load_board(run)
     assert text_facts(board, run).model_dump() == {
-        "clusters": [], "contradicting": [], "comparisons": [], "item_pages": [], "errors": [],
+        "clusters": [], "contradicting": [], "comparisons": [], "item_pages": [], "textless": [],
+        "errors": [],
     }  # fmt: skip
     result, _ = check_board(board, run)
     assert result.run_facts.texts.errors == []

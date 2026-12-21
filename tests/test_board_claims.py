@@ -2,8 +2,8 @@
 
 Boards are built through the CLI. Gate tags come from a test-only predicate for `irr.test/1`
 that returns the tags listed in the cited object's `tags` field (as in
-`test_board_cli_check_verdict.py`), so `SOURCE_QUOTED` and `FACTCHECK_RATED`, which no
-production predicate produces before M9-07, can be put on any item.
+`test_board_cli_check_verdict.py`), so `SOURCE_QUOTED` and `FACTCHECK_RATED` can be
+put on any item; the board's own ones (M9-07) are in `test_board_claims_gates.py`.
 """
 
 import json

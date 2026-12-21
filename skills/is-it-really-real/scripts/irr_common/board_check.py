@@ -58,6 +58,7 @@ from irr_common.board_evidence import (
     evidence_mode_problem,
     family_splits,
     needs_content,
+    quote_scope,
     read_cited_file,
     read_input_text,
     required_origin,
@@ -98,10 +99,11 @@ from irr_common.board_timeline import RunTimeline, run_timeline_facts
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult, flagged_copy
+from irr_common.gates.fetch import rated_review
 from irr_common.gates.firstseen import hold_origins, statement_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.networks_model import NetworkSource
-from irr_common.outputs import uncovered_fetch_outputs
+from irr_common.outputs import FETCH_SCHEMA, uncovered_fetch_outputs
 from irr_common.rundir import RunDir
 from irr_common.textmatch_model import TextFacts
 
@@ -266,6 +268,8 @@ class CheckResult(BaseModel):
     lifted_holds: list[UncitedTag] = Field(default_factory=list)
     # M9-05 (ADR-0036 section 4 rule 1): the claims-mode items of a listed influence network.
     network_sources: list[NetworkSource] = Field(default_factory=list)
+    # M9-07: the rating class of each claims-mode item carrying FACTCHECK_RATED.
+    rating_classes: dict[str, str] = Field(default_factory=dict)
     # M9-06 (ADR-0036 section 4 rule 3): the claims run's latest text comparisons.
     text_facts: TextFacts = Field(default_factory=TextFacts)
 
@@ -313,6 +317,7 @@ class CheckResult(BaseModel):
             untimed_copies=tuple(self.untimed_copies),
             lifted_holds=tuple(self.lifted_holds),
             network_sources=tuple(self.network_sources),
+            rating_classes=tuple(sorted(self.rating_classes.items())),
             texts=self.text_facts,
         )
 
@@ -346,6 +351,7 @@ def _check_evidence(
     board: Board,
     run: RunDir,
     networks: dict[str, NetworkSource] | None = None,
+    ratings: dict[str, str] | None = None,
 ) -> tuple[
     list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote], bool, str | None
 ]:
@@ -372,7 +378,8 @@ def _check_evidence(
     (`RunFacts.withdrawn_origins`), since no `ORIGIN_MISMATCH` checks their stored origin.
 
     In claims mode, an item whose derived origin is a listed network's (`network:<id>`) is
-    entered in `networks` with its listed domain and lists (`NetworkSource`, M9-05).
+    entered in `networks` with its listed domain and lists (`NetworkSource`, M9-05), and one
+    carrying `FACTCHECK_RATED` in `ratings` with its review's rating class (M9-07).
     """
     eid = item.id
     try:
@@ -494,11 +501,16 @@ def _check_evidence(
                 issues.append(_violation("POINTER_UNRESOLVED", eid, err.message))
         if item.quote is not None:
             try:
-                check_quote(data, canonical, item.quote, item.pointer)
+                scope = quote_scope(item.kind, schema, item.pointer)
+                check_quote(data, canonical, item.quote, scope)
             except BadInputError as err:
                 issues.append(_violation("QUOTE_MISSING", eid, err.message))
         gates = evaluate_gate_bytes(data, item, board, run)
         gate_tags = gates.tags
+        if ratings is not None and GateTag.FACTCHECK_RATED in gate_tags and schema == FETCH_SCHEMA:
+            rated = rated_review(parse_any_envelope(data, canonical), item.pointer)
+            if rated is not None:
+                ratings[eid] = rated.rating_class
         notes = [
             TagNote(evidence_id=eid, tag=tag, text=text)
             for tag, text in gate_notes(data, item, board, gate_tags)
@@ -878,6 +890,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     signed_contradictions: list[str] = []
     withdrawn_origins: dict[str, str | None] = {}
     networks: dict[str, NetworkSource] | None = {} if board.mode == "claims" else None
+    ratings: dict[str, str] = {}
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -887,7 +900,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                 )
             )
         item_issues, tags[item.id], item_copies, item_notes, spared, derived = _check_evidence(
-            item, board, run, networks
+            item, board, run, networks, ratings
         )
         if item.withdrawn is not None:
             withdrawn_origins[item.id] = derived
@@ -964,6 +977,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         untimed_copies=found.untimed,
         lifted_holds=found.lifted,
         network_sources=tuple(network_sources),
+        rating_classes=tuple(sorted(ratings.items())),
         texts=texts,
     )
     issues.extend(_board_warnings(board, tags, facts))
@@ -981,6 +995,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         untimed_copies=list(found.untimed),
         lifted_holds=list(found.lifted),
         network_sources=network_sources,
+        rating_classes=ratings,
         text_facts=texts,
     )
     return result, tags

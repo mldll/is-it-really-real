@@ -48,6 +48,14 @@ A schema may register whether a cited record signs a value of the target claim's
 it from the same `GateContext`, and the clamps of EVIDENCE-RULES section 3 spare a contradicting
 item whose record signs a value outside the claim. It gives no tag and never raises a strength.
 
+Claims mode has two tags of its own (EVIDENCE-RULES section 11, M9-07), neither given on a media
+board. `FACTCHECK_RATED` comes from a claims-mode predicate (`register_claims_gate`,
+`irr.fetch/1` only), run like any other except for tracing: a fetch output lists no inputs, so it
+is enough that it is a recorded output of this run with these bytes and this run's ID
+(`_recorded_here`). `SOURCE_QUOTED` has no predicate: the board derives it for a `read` item
+quoting a fetched page's `.txt` (`_quotes_a_page`), the one tag that depends on an item's kind,
+because quoting is what it states.
+
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
 `irr.test/1` and are registered inside tests only (and by the developer walkthrough
@@ -115,6 +123,7 @@ __all__ = [
     "origin_group",
     "origin_hint",
     "read_citable",
+    "register_claims_gate",
     "register_detector_families",
     "register_families",
     "register_gate",
@@ -144,6 +153,9 @@ TEST_SCHEMA_PREFIX = "irr.test/"
 # numbers, not facts stated by a source.
 # ADR-0026 section 7: a factcheck record holds the agent's query, search links and what an index
 # reports about pages; the agent quotes the fetched review page instead.
+# M9-07: a search record holds the agent's query, search links and result addresses.
+# `irr.fetch/1` has one exception, in claims mode only: a ClaimReview's `claimReviewed`
+# (`board_evidence.required_origin`, M9-07).
 READ_REFUSED_SCHEMAS = frozenset(
     {
         "irr.context/1",
@@ -155,6 +167,7 @@ READ_REFUSED_SCHEMAS = frozenset(
         "irr.forensics/1",
         "irr.aigen/1",
         "irr.detectors/1",
+        "irr.search/1",
     }
 )
 FORENSICS_SCHEMA = "irr.forensics/1"
@@ -268,6 +281,8 @@ class GatePredicateError(TypeError):
 
 
 _REGISTRY: dict[str, list[GatePredicate]] = {}
+# Predicates run on a claims board only (`register_claims_gate`, M9-07).
+_CLAIMS_REGISTRY: dict[str, list[GatePredicate]] = {}
 _FAMILIES: dict[str, frozenset[str]] = {}
 _DETECTOR_FAMILIES: dict[str, frozenset[str]] = {}
 # schema -> (origin its evidence must carry, schema whose group it counts in)
@@ -295,6 +310,20 @@ def register_gate(schema: str, predicate: GatePredicate) -> None:
     """
     _check_schema(schema)
     predicates = _REGISTRY.setdefault(schema, [])
+    if predicate not in predicates:
+        predicates.append(predicate)
+
+
+def register_claims_gate(schema: str, predicate: GatePredicate) -> None:
+    """Register `predicate` for output schema `schema` on claims boards only (M9-07).
+
+    It is run as `register_gate`'s are, except that the cited output need not trace to the
+    input: it must be a recorded output of this run with the cited bytes and this run's ID, the
+    condition a `read` item quoting a fetched `.txt` meets. On a media board it is never run.
+    Raises ValueError for a schema that is not an `irr` schema name.
+    """
+    _check_schema(schema)
+    predicates = _CLAIMS_REGISTRY.setdefault(schema, [])
     if predicate not in predicates:
         predicates.append(predicate)
 
@@ -789,8 +818,8 @@ def all_registered_schemas() -> list[str]:
 
 
 _ALL_REGISTRIES: tuple[dict[str, Any], ...] = (
-    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES,
-    _GATE_NOTES, _SIGNED_VALUES,
+    _REGISTRY, _CLAIMS_REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS,
+    _MERGE_LINKS, _ITEM_RULES, _GATE_NOTES, _SIGNED_VALUES,
 )  # fmt: skip
 
 
@@ -886,6 +915,7 @@ def clear_gates_for_tests() -> None:
     """
     registries: tuple[dict[str, Any], ...] = (
         _REGISTRY,
+        _CLAIMS_REGISTRY,
         _FAMILIES,
         _DETECTOR_FAMILIES,
         _ORIGINS,
@@ -916,8 +946,14 @@ def _predicates(schema: str) -> tuple[GatePredicate, ...]:
     return tuple(_REGISTRY.get(schema, ()))
 
 
+def _claims_predicates(schema: str) -> tuple[GatePredicate, ...]:
+    importlib.import_module("irr_common.gates")
+    return tuple(_CLAIMS_REGISTRY.get(schema, ()))
+
+
 def registered_schemas() -> list[str]:
-    """Return the schemas that have at least one predicate, production modules loaded, sorted."""
+    """Return the schemas that have at least one predicate of both modes (`register_gate`),
+    production modules loaded, sorted."""
     importlib.import_module("irr_common.gates")
     return sorted(schema for schema, predicates in _REGISTRY.items() if predicates)
 
@@ -980,6 +1016,39 @@ def untraced_reason(run: RunDir, board: Board, path: str, sha256: str, schema: s
     return None
 
 
+def _recorded_here(run: RunDir, path: str, sha256: str, schema: str) -> bool:
+    """Whether run-relative `path` is recorded in this run's ledger with these bytes and this
+    schema (the latest line of its path). False for a ledger that cannot be read."""
+    try:
+        return (
+            outputs.recorded_output(run, run.relative(run.path / path), sha256, schema) is not None
+        )
+    except BadInputError, RefusedError:
+        return False
+
+
+def _quotes_a_page(evidence: Evidence, board: Board) -> bool:
+    """Whether `evidence` is a claims-mode `read` item citing a `.txt` file: the only items
+    `SOURCE_QUOTED` is derived for (M9-07)."""
+    return (
+        board.mode == "claims"
+        and evidence.kind == "read"
+        and Path(evidence.file).suffix.lower() == ".txt"
+    )
+
+
+def _source_quoted(data: bytes, evidence: Evidence, run: RunDir) -> GateEvaluation:
+    """`SOURCE_QUOTED` when a recorded `irr.fetch/1` output of this run lists the cited `.txt`
+    with these bytes (`outputs.fetched_file`), else no tag. Intake and `check` refuse a `read`
+    item whose quote is not in the file or is the requester's own words. The tag says a fetched
+    page holds the quoted words, not that they are true or that they support the claim."""
+    try:
+        listed = outputs.fetched_file(run, evidence.file, hashlib.sha256(data).hexdigest())
+    except BadInputError, RefusedError:  # malformed fetch outputs: `check` reports the item
+        return _NO_TAGS
+    return _NO_TAGS if listed is None else GateEvaluation(frozenset({GateTag.SOURCE_QUOTED}))
+
+
 def _in_result(pointer: str | None) -> bool:
     """Whether `pointer` selects the envelope's result or an object inside it (ADR-0013
     section 5): None (the result), `/result` or `/result/...`. Anything else (`""`, the whole
@@ -997,9 +1066,13 @@ def evaluate_gate_bytes(
     predicate, or whose pointer is outside `/result` (`_in_result`); no tags and a note for an
     envelope of another run or one that is not a traced output of `run` (`untraced_reason`);
     no tags and a warning (a predicate error) for a pointer that no longer resolves or any
-    failing predicate (see the module docstring).
+    failing predicate (see the module docstring). On a claims board also `SOURCE_QUOTED` for a
+    `read` item quoting a fetched `.txt` (`_source_quoted`) and the claims-mode predicates
+    (`register_claims_gate`), whose tags need a recorded output of this run, not a traced one.
     """
     file = evidence.file
+    if _quotes_a_page(evidence, board):
+        return _source_quoted(data, evidence, run)
     if Path(file).suffix.lower() != ".json":
         return _NO_TAGS
     try:
@@ -1007,8 +1080,35 @@ def evaluate_gate_bytes(
     except BadInputError:
         return _NO_TAGS
     schema = str(document["schema"])
+    if not _in_result(evidence.pointer):
+        return _NO_TAGS
+    traced = _traced_tags(data, document, schema, evidence, board, run)
+    claims_predicates = _claims_predicates(schema) if board.mode == "claims" else ()
+    if not claims_predicates:
+        return traced
+    found = _run_predicates(document, schema, claims_predicates, evidence, board)
+    warnings = (*traced.warnings, *found.warnings)
+    if warnings:
+        return GateEvaluation(frozenset(), warnings, traced.notes)
+    digest = hashlib.sha256(data).hexdigest()
+    if document["run_id"] != board.run_id or not _recorded_here(run, file, digest, schema):
+        note = f"{evidence.id}: {file} is not a recorded output of this run; no gate tags"
+        return GateEvaluation(traced.tags, notes=(*traced.notes, note))
+    return GateEvaluation(traced.tags | found.tags, notes=traced.notes)
+
+
+def _traced_tags(
+    data: bytes,
+    document: Mapping[str, Any],
+    schema: str,
+    evidence: Evidence,
+    board: Board,
+    run: RunDir,
+) -> GateEvaluation:
+    """The tags of the predicates both modes run (`register_gate`), for a traced output."""
+    file = evidence.file
     predicates = _predicates(schema)
-    if not predicates or not _in_result(evidence.pointer):
+    if not predicates:
         return _NO_TAGS
     untraced: str | None = None
     if document["run_id"] != board.run_id:
@@ -1110,8 +1210,8 @@ def evaluate_gates(evidence: Evidence, run: RunDir, board: Board) -> GateEvaluat
     # Imported here: board_evidence imports this module to tag new evidence.
     from irr_common.board_evidence import read_cited_file, resolve_cited_file
 
-    if Path(evidence.file).suffix.lower() != ".json":  # never an envelope: do not read it
-        return _NO_TAGS
+    if Path(evidence.file).suffix.lower() != ".json" and not _quotes_a_page(evidence, board):
+        return _NO_TAGS  # never an envelope: do not read it
     try:
         path, canonical = resolve_cited_file(run, evidence.file)
         _, data = read_cited_file(path, canonical, keep=True)

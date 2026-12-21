@@ -288,9 +288,13 @@ A `read` item cites one of (ADR-0015 section 2):
   agent's own observation words and computed numbers; ADR-0026 section 1), and
   `irr.factcheck/1` (the agent's query, search links and what an index reports about review
   pages: discovery only, as `irr.revsearch/1`; the agent fetches the review page and quotes its
-  `.txt`; ADR-0026 section 7); `irr.weather/1` is
+  `.txt`; ADR-0026 section 7), and `irr.search/1` (the agent's query, search links and the URLs it
+  imported: discovery only; M9-07); `irr.weather/1` is
   refused as detector-only (section 5). A production schema that
   declares neither an origin nor a resolver cannot be quoted either (B-094, section 5).
+
+One exception, in claims mode only: a `read` item may cite a ClaimReview of a fetched page
+(`irr.fetch/1` at `/result/items/<i>/claim_reviews/<j>`) and quote its `claimReviewed` (11.4).
 
 Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
 `.txt` the agent wrote, an edited or wrapped copy of an output, a page saved by hand. A text the
@@ -534,7 +538,9 @@ value.
     count in their own and the `irr.aigen/1` group, so the four forensic methods of one record
     are one group, and the watermark checks and detector plugins of one subject another); also
     a `detector` item citing a fetched picture (`pages/images/`), in the `irr.match/1` group,
-    with its candidate's match row (ADR-0023 section 1.3, B-133);
+    with its candidate's match row (ADR-0023 section 1.3, B-133). Not a `read` item citing
+    `irr.fetch/1` (a page's ClaimReview, claims mode, 11.4): its label is `read`, that of an item
+    quoting the page's `.txt`, so one page quoted both ways counts once (M9-07);
   - otherwise the family for `computed` and `detector` items and the kind for `read`,
     `observed` and `inferred` items: one origin counts once per method.
 
@@ -574,7 +580,9 @@ yields none (an untraced envelope of a schema with predicates gets the warning
 `UNTRACED_ENVELOPE`, section 9), and unknown schemas produce none. The predicates still run on an
 untraced envelope of a schema with predicates, only to detect a failure: a failure there is a
 predicate error (8.3 step 0) and the tags stay empty, so re-running an upstream script cannot
-turn unknown tags into none (ADR-0023, B-093). The agent cannot set tags.
+turn unknown tags into none (ADR-0023, B-093). The agent cannot set tags. The two claims-mode
+tags `SOURCE_QUOTED` and `FACTCHECK_RATED` have a tracing rule of their own (11.5); the first is
+derived by the board, without a predicate, from the item's kind and the cited page text.
 
 Only the envelope's result is a measurement: a pointer that is not absent, `/result` or under
 `/result/` (for example `""`, the whole envelope, `/params` or `/inputs/0`) yields no tags and no
@@ -617,8 +625,8 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`) or any other picture the page shows (a page picture with basis `listed` or `engine`), the latter only when the page carries exactly one review or all its reviews fall in one rating class (ADR-0030 section 2) and R's own `url` names the page: it is the page's final URL, both compared after `tie_url` with the fragment dropped and repeated and trailing slashes in the path merged (ADR-0030 section 11), or the two name one article by its slug (ADR-0031 section 2): both hosts fall under the same table entry of `data/factcheckers.json`, the queries are equal as written, and the last non-empty path segment of both, after `tie_url` with the fragment dropped, is the same string as written and an article slug: percent-decoded (UTF-8; a segment that does not decode, or decodes to a slash, a backslash, whitespace, or a control, format, separator, surrogate, private-use or unassigned character, is none), at least 12 characters long, and, lower-cased, also with a `;` path parameter cut off and listed page extensions such as `.html` removed one after another, neither a generic segment of `data/factcheck-generic-slugs.json` (`index.html`, `amp`, ...) nor a listed numbered prefix followed by ASCII digits only or by nothing (`comment-page-2`); a URL whose authority is not a plain lower-case host name (a port, userinfo, a trailing dot) never names one by its slug, and the slug path applies only to a record whose `tools.factcheck_slugs_sha256` is the installed slug table's hash (a record without it, or with another one, keeps the exact comparison); two articles of one fact-checker with one slug under different paths count as one page (stated cost); a review of another article of the same fact-checker lends its rating to no picture but the ones it names or the page's lead pictures; R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). A picture that only the page's ClaimReview markup names (a review page that does not show it, B-198: `fetch.py` fetches it as a page picture with basis `listed`, `named_by: claim_review` and `claim_review_index` the naming review; ADR-0028 Q13, ADR-0026 section 6 as amended) meets every condition above, and R is that review only: a picture one review names never takes another review's rating on the same page. It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
 | `FACTCHECK_AI` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `ai_generated` and the excluding classes are `false_context`, `altered`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:ai_generated` only; a rating that would be `ai_generated` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the AI origin; ADR-0030 section 11) | M6 |
 | `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only; a rating that would be `altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the edit; ADR-0030 section 11) | M6 |
-| `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it (ADR-0036 section 5). Defined in M9-04; no predicate produces it before M9-07 | M9-07 |
-| `FACTCHECK_RATED` | `irr.fetch/1` (a page's ClaimReview) | claims mode only (section 11): a ClaimReview object of a fetched page of a listed fact-checker (`data/factcheckers.json`) whose rating classes as false or as true (`data/factcheck-ratings.json`), cited by a `read` item that quotes its `claimReviewed`; it counts against a claim for a false rating and for it for a true one (ADR-0036 section 5). Defined in M9-04; no predicate produces it before M9-07 | M9-07 |
+| `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it, no predicate does (ADR-0036 section 5; tracing in 11.5). It says that the page holds the words, not that they are true or that they bear on the claim | M9-07 |
+| `FACTCHECK_RATED` | `irr.fetch/1` (pointer `/result/items/<i>/claim_reviews/<j>`) | claims mode only (section 11): the item is a page whose final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`: registrable domain, or exact host on a shared host), not an archived or proxied copy; the review states what it reviewed (`claimReviewed`); and its rating (`alternateName`, else `name`), not cut at 300 characters (an excluding word could be lost), classes in `data/factcheck-ratings.json` as `false_context`, `altered` or `ai_generated` (read as **false** for a text claim) or as `true`. `satire`, `mixed`, `ambiguous` and an unlisted wording give none. The tag's note names the publisher, the claim reviewed, the rating, its class and the page. It counts against a claim for a false class and for it for `true` (11.5; ADR-0036 section 5) | M9-07 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -1176,7 +1184,8 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
 - **I9** Gate tags depend only on the cited file content, the pointer, and the target and its
   value (`CONTEXT_CONTRA` depends on which of the record's claims the target is), and, for the
   intake tags, on the board's subject files, fixed at `init` (ADR-0030 section 14.1), never on
-  `why`, `family`, `origin`, `strength`, `direction` or `kind`. Whether a tag counts for a
+  `why`, `family`, `origin`, `strength`, `direction` or `kind` (one exception: `SOURCE_QUOTED` is
+  given to `read` items of a claims-mode board only, 11.5). Whether a tag counts for a
   status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
@@ -1189,8 +1198,8 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
   `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1`,
-  `irr.detectors/1`, `irr.context/1` or `irr.factcheck/1`, and is not a production schema without a declared origin or resolver
-  (section 4, B-094).
+  `irr.detectors/1`, `irr.context/1`, `irr.factcheck/1` or `irr.search/1`, and is not a production schema without a declared origin or resolver
+  (section 4, B-094); in claims mode it may also cite a ClaimReview pointer of `irr.fetch/1` (11.4).
 - **I14** An `observed` or `inferred` item carries `agent`, whatever it cites (B-088). Any other
   item citing a fetched file, or an object of a schema with an origin resolver, and a
   `detector` item citing a file about the subject (`input/`, `intake/thumbs/`,
@@ -1322,7 +1331,12 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   items, and a page that pairs with the input text joins one only by words outside the input. Neither `SUPPORTED` nor `CONTRADICTED` is given while a
   page a claim's items of that direction count (for `CONTRADICTED`, other than network items)
   is missing from every single latest comparison that holds the others, or while a latest
-  comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
+  latest comparison cannot be read as recorded. Media mode reads no `irr.textmatch/1` output.
+- **I30** (M9-07, ADR-0036 section 5) `SOURCE_QUOTED` and `FACTCHECK_RATED` are given on a
+  claims-mode board only, and only from an `irr.fetch/1` output that this run recorded and that
+  still has the ledger's bytes. No review of a page outside `data/factcheckers.json`, no file the
+  agent wrote and no discovery record (`irr.search/1`, `irr.factcheck/1`, `irr.revsearch/1`)
+  gives either, and a rating never counts in the direction its class does not support.
 
 ## 11. Claims mode
 
@@ -1383,10 +1397,35 @@ items are refused (there is no picture to measure or observe). Every other rule 
 applies; an item's file traces when its inputs reach `input/text.txt` (section 9,
 `OUTPUT_UNTRACED`, with the input text in place of the subject files).
 
+A `read` item may also cite one ClaimReview of a fetched page (`irr.fetch/1` at
+`/result/items/<i>/claim_reviews/<j>`, a recorded output of this run) and must then quote the
+claim it reviewed: the quote is in that object's `claimReviewed`, by the rules of section 4 (at
+least 8 letters or digits, not the requester's own words from the URL). Its origin is the
+page's, and it counts in one group with an item quoting that page's `.txt` (section 5). At any
+other pointer of `irr.fetch/1`, for any other field of the review (its rating, its URL), and in
+media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether the review rates
+*this* claim, and not a similar one, is the agent's reading: the board does not compare them.
+
 ### 11.5 Gate tags
 
-`SOURCE_QUOTED` and `FACTCHECK_RATED` (section 7, produced from M9-07) are the claims-mode gate
-tags. Every other tag decides nothing in claims mode: on any item it is listed as `not counted:
+`SOURCE_QUOTED` and `FACTCHECK_RATED` (section 7) are the claims-mode gate tags.
+
+- **Tracing.** An `irr.fetch/1` record lists no inputs, so it never reaches the input text. For
+  these two tags it is enough that the record is an output of this run with the ledger's bytes
+  and this run's ID, the condition a `read` item quoting a fetched `.txt` already meets (section
+  4); a record that is not in the ledger, was changed, or belongs to another run gives neither.
+  It gives no other tag, and a `computed` item citing `irr.fetch/1` stays refused.
+- **Direction of a rating.** `FACTCHECK_RATED` counts for `CONTRADICTED` only on a contradicting
+  item whose rating is of a false class (`false_context`, `altered`, `ai_generated`), and for
+  `SUPPORTED` only on a supporting item of class `true`. Any other combination is listed as `not
+  counted: the rating <class> does not support|contradict the claim: E<n> carries
+  FACTCHECK_RATED for C<n> (<direction>)`: the item is no gate item. It keeps its weight in the
+  score, as an item without a tag does (a mixed rating, an unlisted site's review). The false
+  classes hold ratings such as "missing context", and `true` holds "mostly true"
+  (`data/factcheck-ratings.json`): the verdict shows the note with the rating as the page states
+  it.
+
+Every other tag decides nothing in claims mode: on any item it is listed as `not counted:
 media-mode tag: E<n> carries <TAG> for C<n> (<direction>), which decides nothing in claims mode`
 (`NEAR_DUP`, which decides no status in media mode either, is not listed). A claims-mode tag on
 an item that is not a gate item (8.0) is listed as `not counted:` with its reason, as in media
@@ -1486,7 +1525,10 @@ withholds by page text; the board applies them, the agent cannot change them.
   another run, or listing a text it does not name among its inputs), what it merged is unknown
   and `SUPPORTED` is withheld from every claim: `... text comparisons that can be read as
   recorded: <file> cannot be read as recorded; run textmatch.py again onto it, or start a new
-  run`. `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
+  run`. An item that cites a ClaimReview of a page fetched **without a visible text** counts a page
+  that no comparison can hold, so its claim's status waits as well, in both directions: `...
+  the fetched page of E<n> (<url>) has no visible text to compare; fetch it again and cite the
+  new record, or withdraw the item` (M9-07). `CONTRADICTED` is withheld in the same way (decided by the maintainer on 2026-12-21),
   as merges join contradicting origins too: while the pages a claim's active contradicting
   `computed` and `read` items count, other than network items (they add nothing, and their
   pages join no contradicting part), are not all texts of one latest comparison, or while a

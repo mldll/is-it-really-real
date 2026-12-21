@@ -47,7 +47,6 @@ Example:
 import argparse
 import json
 import os
-import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -69,9 +68,7 @@ from irr_common.cli import (
 )
 from irr_common.envelope import Envelope, InputRef, NetworkLog, UntrustedText, read_envelope
 from irr_common.factcheck_model import (
-    LANGUAGE_RE,
     MAX_REVIEWS,
-    QUERY_CHARS,
     SHORT_CHARS,
     TEXT_CHARS,
     FactcheckLink,
@@ -87,7 +84,14 @@ from irr_common.outputs import latest_records, recorded_output
 from irr_common.revsearch_common import normalise_url
 from irr_common.revsearch_model import RevsearchResult
 from irr_common.rundir import RunDir
-from irr_common.untrusted import bounded_text, strip_invisible
+from irr_common.search_inputs import (
+    check_language,
+    clean_query,
+    clean_text,
+    is_language,
+    read_text_file,
+)
+from irr_common.untrusted import strip_invisible
 
 if TYPE_CHECKING:  # links loads no HTTP client (only `api` imports it)
     from irr_common.engines.factchecktools import ReviewRow
@@ -115,28 +119,9 @@ NEXT_STEP = (
     "Fetch the review pages (fetch.py --candidates <this file>) and compare their pictures\n"
     "(match.py): a review counts only when its page shows the picture (ADR-0026)."
 )
-_LANGUAGE = re.compile(LANGUAGE_RE.removeprefix("^").removesuffix("$"))
 
 
 # --- Cleaning ------------------------------------------------------------------------------
-
-
-def clean_text(value: str | None, max_chars: int) -> UntrustedText | None:
-    """External text for the record: invisible characters removed, whitespace collapsed, cut
-    to `max_chars`; None when nothing is left. It stays untrusted data."""
-    if not value:
-        return None
-    text = " ".join(strip_invisible(value, multiline=True).split())
-    return bounded_text(text, max_chars).text if text else None
-
-
-def clean_query(value: str) -> str:
-    """A query as it is searched and recorded (cleaned as `clean_text`, at most QUERY_CHARS).
-    Raises BadInputError (exit 2) when nothing is left."""
-    cleaned = clean_text(value, QUERY_CHARS)
-    if cleaned is None:
-        raise BadInputError("the query is empty")
-    return cleaned.text
 
 
 def context_query(run: RunDir) -> str:
@@ -150,12 +135,6 @@ def context_query(run: RunDir) -> str:
             "the board has no claimed context to search for", hint="give the text with --query"
         )
     return clean_query(query)
-
-
-def check_language(language: str | None) -> str | None:
-    if language is not None and not _LANGUAGE.fullmatch(language):
-        raise BadInputError(f"--language must be a language code such as en or pt-BR: {language!r}")
-    return language
 
 
 def api_time(raw: str | None) -> str | None:
@@ -320,7 +299,7 @@ def reviews_from_rows(rows: list[ReviewRow], limit: int) -> tuple[list[Review], 
         if len(reviews) == limit:
             break
         listed = publisher_for(url)
-        language = row.language if row.language and _LANGUAGE.fullmatch(row.language) else None
+        language = row.language if row.language and is_language(row.language) else None
         reviews.append(
             Review(
                 id=f"K{len(reviews) + 1}",
@@ -425,22 +404,8 @@ def api_search(
 
 
 def read_results(results: Path) -> bytes:
-    """The bytes of a results file: a regular file of at most MAX_RESULTS_BYTES of UTF-8 text,
-    else BadInputError (exit 2), as `revsearch.py import`."""
-    if not results.is_file():
-        raise BadInputError(f"results file not found or not a regular file: {results}")
-    try:
-        with results.open("rb") as handle:
-            data = handle.read(MAX_RESULTS_BYTES + 1)
-    except OSError as err:
-        raise BadInputError(f"cannot read results file {results}: {err.strerror or err}") from err
-    if len(data) > MAX_RESULTS_BYTES:
-        raise BadInputError(f"results file over {MAX_RESULTS_BYTES} bytes: {results}")
-    try:
-        data.decode("utf-8")
-    except UnicodeDecodeError as err:
-        raise BadInputError(f"results file is not UTF-8 text: {results}") from err
-    return data
+    """The bytes of a results file of at most MAX_RESULTS_BYTES (`search_inputs.read_text_file`)."""
+    return read_text_file(results, MAX_RESULTS_BYTES)
 
 
 def reviews_from_text(text: str) -> tuple[list[Review], list[str]]:

@@ -23,7 +23,8 @@ it takes
 An output that cannot be read so is an error: what it merged is unknown. Separately, for every
 active `computed` or `read` item it finds the page the item counts: the fetched `.txt` it
 quotes, or the visible text of the `irr.fetch/1` item its pointer is inside (the page of a
-ClaimReview, M9-07). The rules that use these facts are in `board_rules_claims`; nothing here
+ClaimReview, M9-07); an item whose fetch item lists no visible text is listed apart
+(`TextFacts.textless`). The rules that use these facts are in `board_rules_claims`; nothing here
 decides a status. Media boards get no text facts: media mode ignores `irr.textmatch/1`.
 """
 
@@ -55,6 +56,7 @@ from irr_common.textmatch_model import (
     TextCluster,
     TextComparison,
     TextFacts,
+    TextlessItem,
     TextmatchError,
     TextmatchResult,
 )
@@ -248,9 +250,12 @@ def _comparison(
     return clusters, contradicting, compared
 
 
-def _fetch_item_page(run: RunDir, file: str, sha256: str, pointer: str | None) -> PageRef | None:
+def _fetch_item_page(
+    run: RunDir, file: str, sha256: str, pointer: str | None
+) -> PageRef | str | None:
     """The visible text of the `irr.fetch/1` item a pointer of a recorded fetch output lies
-    in (`/result/items/<i>` or below), or None."""
+    in (`/result/items/<i>` or below); the item's address when it lists no visible text (its
+    page cannot be compared, M9-07); None for no such item."""
     found = _FETCH_ITEM_RE.match(pointer or "")
     if found is None:
         return None
@@ -258,17 +263,24 @@ def _fetch_item_page(run: RunDir, file: str, sha256: str, pointer: str | None) -
         if record.path != file or record.sha256 != sha256:
             continue
         index = int(found.group(1))
-        text = result.items[index].text if index < len(result.items) else None
-        return None if text is None else PageRef(path=text.path, sha256=text.sha256)
+        if index >= len(result.items):
+            return None
+        item = result.items[index]
+        if item.text is None:
+            return item.final_url or item.requested_url
+        return PageRef(path=item.text.path, sha256=item.text.sha256)
     return None
 
 
-def _item_pages(board: Board, run: RunDir) -> list[ItemPage]:
+def _item_pages(board: Board, run: RunDir) -> tuple[list[ItemPage], list[TextlessItem]]:
+    """The page each active `computed` or `read` item counts, and the items that count a page
+    without a visible text (`_fetch_item_page`), by evidence number."""
     pages: list[ItemPage] = []
+    textless: list[TextlessItem] = []
     for item in board.evidence:
         if item.withdrawn is not None or item.kind not in ("computed", "read"):
             continue
-        page: PageRef | None = None
+        page: PageRef | str | None = None
         try:
             if item.file.casefold().endswith(".txt"):
                 if fetched_file(run, item.file, item.file_sha256) is not None:
@@ -277,9 +289,14 @@ def _item_pages(board: Board, run: RunDir) -> list[ItemPage]:
                 page = _fetch_item_page(run, item.file, item.file_sha256, item.pointer)
         except BadInputError, RefusedError:  # malformed fetch outputs: check reports them
             page = None
-        if page is not None:
+        if isinstance(page, str):
+            textless.append(TextlessItem(evidence=item.id, url=page))
+        elif page is not None:
             pages.append(ItemPage(evidence=item.id, page=page))
-    return sorted(pages, key=lambda p: int(p.evidence[1:]))
+    return (
+        sorted(pages, key=lambda p: int(p.evidence[1:])),
+        sorted(textless, key=lambda t: int(t.evidence[1:])),
+    )
 
 
 def text_facts(board: Board, run: RunDir) -> TextFacts:
@@ -290,12 +307,14 @@ def text_facts(board: Board, run: RunDir) -> TextFacts:
     comparisons are then unknown)."""
     if board.mode != "claims":
         return TextFacts()
+    item_pages, textless = _item_pages(board, run)
     try:
         latest = latest_records(run)
     except BadInputError, RefusedError:
         return TextFacts(
             errors=[TextmatchError(file=".irr/outputs.jsonl", reason="the ledger cannot be read")],
-            item_pages=_item_pages(board, run),
+            item_pages=item_pages,
+            textless=textless,
         )
     clusters: list[TextCluster] = []
     contradicting: list[TextCluster] = []
@@ -315,6 +334,7 @@ def text_facts(board: Board, run: RunDir) -> TextFacts:
         clusters=clusters,
         contradicting=contradicting,
         comparisons=comparisons,
-        item_pages=_item_pages(board, run),
+        item_pages=item_pages,
+        textless=textless,
         errors=errors,
     )
