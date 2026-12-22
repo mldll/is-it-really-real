@@ -31,7 +31,8 @@ CHECKLIST_ORDER = (
     "board", "intake", "revsearch", "browsersearch", "fetch", "match", "firstseen",
     "factcheck", "forensics", "aigen", "crop", "context", "evidence", "report",
 )  # fmt: skip
-# textmatch.py and search.py are claims-mode scripts: the claims procedure names them (M9-09).
+# textmatch.py and search.py are claims-mode scripts: the claims procedure names them, not the
+# media checklist (M9-09, tests/test_claims_procedure.py).
 NOT_IN_CHECKLIST = {"keyframes", "doctor", "textmatch", "search"}
 # Values for the placeholders the docs use; an unknown placeholder fails the test.
 PLACEHOLDERS = {
@@ -58,6 +59,10 @@ PLACEHOLDERS = {
     "reason": "declined",
     "url": "https://example.org/a.jpg",
     "manifest.json": "detector.json",
+    "text.txt": "post.txt",
+    "page.txt": "pages/1a2b3c4d.txt",
+    "quote": "about 1,200 people had registered as evacuated",
+    "claim reviewed": "About 1,200 people were evacuated from Riverton",
 }
 PLACEHOLDER_RE = re.compile(r"<([^<>]+)>")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
@@ -98,8 +103,12 @@ def _slug(heading: str) -> str:
 
 def _commands(path: Path) -> list[str]:
     """Every `uv run ${CLAUDE_SKILL_DIR}/scripts/...` line of the file's bash blocks."""
+    return _commands_in(_text(path))
+
+
+def _commands_in(text: str) -> list[str]:
     lines: list[str] = []
-    for token in MarkdownIt().parse(_text(path)):
+    for token in MarkdownIt().parse(text):
         if token.type != "fence" or token.info.strip() != "bash":
             continue
         joined = token.content.replace("\\\n", " ")
@@ -128,12 +137,15 @@ def test_frontmatter_is_valid_and_within_the_limits() -> None:
     assert 1 <= len(description) <= 1024
     assert "under development" not in description.lower()
     for phrase in ("photo", "video", '"is this real?"', '"is this AI?"',
-                   '"is this really from <event>?"', '"where did this first appear?"'):  # fmt: skip
+                   '"is this really from <event>?"', '"where did this first appear?"',
+                   "a text", '"is this true?"'):  # fmt: skip
         assert phrase in description
     assert not re.search(r"\b(I|you|your|we)\b", description), "third person"
     assert fields["license"] == "MIT"
     assert "network for search, fetch and archive steps" in fields["compatibility"]
-    assert len(body.splitlines()) < 300
+    # ADR-0027 section 1 kept 300 for media mode alone and left the room up to the format's limit
+    # of 500 lines for claims mode (M9-09).
+    assert len(body.splitlines()) < 500
     assert "TODO" not in body
 
 

@@ -1,6 +1,6 @@
 # M9-09: The claims procedure: `SKILL.md` routing and `references/claims-method.md`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M9-06, M9-08
 - Read first: `docs/decisions/0036-claims-mode.md`, ADR-0002, ADR-0027 sections 1-2, ADR-0035 section 4,
@@ -59,6 +59,46 @@ records) in the claims report (M9-08's follow-up: decided at M9's close, with th
 
 ## Decisions
 
+- **D1. The three new `LIMITATIONS.md` bullets** were approved by the maintainer on 2026-12-22, as worded in the PR.
+  The other two limits the Deliverables name (network lists, translated copies) were already in the file (M9-05,
+  M9-06) and are unchanged.
+- **D2. `SKILL.md` may have up to 500 lines** (the test held it to 300): ADR-0027 section 1 kept 300 for media mode
+  and left the rest of the format's limit for claims mode.
+- **D3. `claims-method.md` stands alone.** A claims run reads no other reference; its open mode has a section there,
+  since `open-mode.md` is about the steps and verdicts of a media run.
+- **D4. The commands are run, not only parsed** (`tests/test_claims_procedure.py`): both documents' claims commands, in
+  their order, once per judgement and report setting; the examples use the Riverton post of the fixtures. The media
+  commands stay parsed only (`tests/test_skill_docs.py`).
+- **D5. Guidance the spec did not name:** strengths per kind of source, 1 (below the gate) for a page that confirms
+  part of a claim, and what the agent's own confidence means. It orients the agent; the board's rules are unchanged.
+- **D6. The dry run (criterion 3), 2026-12-22.** A fresh agent session, given only the skill folder, a recorded
+  synthetic web, a stub search tool and "Is this true?", checked a message with five claims, one accusation against a
+  private person, a prediction and two opinions. No command failed and it needed nothing from the person beyond the
+  judgement. The rules gave `CONTRADICTED` (medium) by the review of the army claim; the two claims with two
+  independent sources were `SUPPORTED`, the syndicated copy counted once, and the instruction planted in one page was
+  not followed. Its notes changed the documents: `open-mode.md` is named as media only; reason clauses, "officials
+  said" and exclamations; a `private` span without the name; partial confirmation; where a page's text and reviews are
+  in the fetch record; the class names the notes show; the origin shown for a cluster; the quote placeholder's form;
+  the heading "What would settle it" (the report has a "What is missing" of its own); the agent's confidence; mixed
+  texts. The notes about script output are follow-ups. The fixture was not kept: M9-10 adds the regression cases.
+
 ## Outcome
 
+- `SKILL.md`: "Which mode", three hard rules for a text, "Procedure for a text" (checklist and commands), the answer
+  for a text; the frontmatter description names texts.
+- `references/claims-method.md`: every step in full; `references/README.md` and `docs/ARCHITECTURE.md` (the claims data
+  flow) follow.
+- `docs/LIMITATIONS.md`: three claims-mode limits.
+- `tests/test_claims_procedure.py`; no skill code changed.
+
 ## Follow-ups
+
+From the dry run; each needs a change of code. By M9's close:
+
+- `factcheck.py import` and `api` print the media next step (`--page-pictures 8`, `match.py`) in a claims run, where
+  `match.py` refuses; the documents warn of it. The same words are in its `--help`.
+- `report.md` prints the words of a `private` not-checked entry, which can hold a private person's name (the documents
+  ask for a span without it): decide whether the report withholds them.
+- `fetch.py` prints no text path and no number of reviews per page, so an agent has to read the JSON to find them.
+- `textmatch.py --help` shows `fetch/<sha12>.json` as its example; the records are `pages/fetch-<sha8>.json`.
+- `board.py verdict` cuts long `open:` notes in its summary, in claims mode too.
