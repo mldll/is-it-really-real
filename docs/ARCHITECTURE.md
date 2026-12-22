@@ -87,6 +87,23 @@ flowchart LR
   J --> K[report.py + evidence.py<br/>report.md, report.json, evidence image]
 ```
 
+A claims run (a text; `references/claims-method.md` is the agent's procedure):
+
+```mermaid
+flowchart LR
+  A[text or URL] --> B[board.py init --mode claims<br/>input/text.txt; a URL: fetch.py, input set]
+  B --> C[board.py claim add / skip add<br/>claims C1..Cn with spans, N1..Nn not checked]
+  C --> D[factcheck.py<br/>review pages of the claim]
+  C --> E[the agent's web search<br/>search.py import: result addresses]
+  D --> F[fetch.py<br/>page texts, ClaimReview markup]
+  E --> F
+  F --> G[textmatch.py<br/>copies of one text, compared with the input]
+  F --> H[board.py evidence add<br/>read quotes for or against a claim]
+  G --> I[board.py check / verdict<br/>origins merged, status per claim]
+  H --> I
+  I --> J[report.py<br/>report.md, report.json, answer.md]
+```
+
 ## Run directory
 
 Every run writes into one directory; nothing is written elsewhere except the cache, the
@@ -217,7 +234,7 @@ irr-runs/<run-id>/
 ```
 skills/is-it-really-real/
   SKILL.md                   # agent-facing method (judge layer): the checklist, the questions at the start, settings, evidence, answer (M6-01, ADR-0027 section 1; M8-04)
-  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, open-mode, reading-results, evidence-for-agents, observation-checklist, detector-plugins (tests/test_skill_docs.py keeps links, contents and every command valid)
+  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, open-mode, reading-results, evidence-for-agents, observation-checklist, detector-plugins; claims-method for a claims run (tests/test_skill_docs.py keeps links, contents and every command valid; tests/test_claims_procedure.py runs the claims commands)
   data/                      # small static tables (with sources and licences)
   scripts/
     <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`

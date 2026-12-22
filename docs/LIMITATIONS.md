@@ -64,5 +64,18 @@ the real-data validation, and links the document that states it. A limitation us
   count as separate sources against it. A copy of the post with a few words changed is not
   recognised, so a repost can keep two denials from counting as two sources (the claim stays
   unverified) ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
+- **Quotes are checked for presence, not meaning.** In claims mode the board checks that a quoted
+  sentence is on the fetched page, not that it says what the claim says, nor that a fact-check
+  rated this claim and not a similar one: that reading is the agent's. A rating is read by its
+  words: "missing context" counts as false although the facts named may be right, and "mostly
+  true" as true ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
+- **Text search depends on the agent's own search tool.** The skill queries no web search engine
+  itself: it records the pages the agent's search found, or search links for a person to open.
+  Without either, a claims run finds little and most claims stay unverified, and two agents with
+  different tools can find different pages ([`ADR-0036`](decisions/0036-claims-mode.md)).
+- **One primary source is not enough.** A true claim whose only source is its primary source (a
+  court ruling, a statistics office's table) stays unverified by the rules, which ask for two
+  independent sources; in the open mode the agent can say so and give its own verdict beside
+  theirs ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#116-statuses-verdict-and-confidence)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

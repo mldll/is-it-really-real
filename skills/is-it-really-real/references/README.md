@@ -13,6 +13,5 @@ and every file over 100 lines starts with a table of contents of its `##` headin
 | `reading-results.md` | What each script's result fields mean for the next step |
 | `evidence-for-agents.md` | Claims, targets, kinds, caps and strengths, citations, families, origins, quotes, gate items, merges, recipes, refusals, violations and warnings |
 | `observation-checklist.md` | What to look at in the picture, cutting crops, the sun vocabulary, what an observation can show |
+| `claims-method.md` | Claims mode, for a text: every step in full with its commands, neutral claims and spans, lateral reading (SIFT), queries, comparing page texts, evidence and strengths, reading a fact-check and its rating class, the report, the open mode's labels for a text, what not to do |
 | `detector-plugins.md` | Local AI-image detector plugins and their manifest (for the person who installs one) |
-
-Claims mode (milestone M9) will add its own method file here.
