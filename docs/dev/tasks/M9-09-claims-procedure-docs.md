@@ -82,6 +82,11 @@ records) in the claims report (M9-08's follow-up: decided at M9's close, with th
   the heading "What would settle it" (the report has a "What is missing" of its own); the agent's confidence; mixed
   texts. The notes about script output are follow-ups. The fixture was not kept: M9-10 adds the regression cases.
 
+- **D7. Review (blocking, fixed):** the fetch commands name `--top` (`fetch.py` takes 20 by default and does not say
+  what it left out); `inferred` items add weight; what is left out is decided by what the message rests on, not by
+  what can be verified; the agent's browser tool only outside the person's own browser, since the Interface asks no
+  question for it.
+
 ## Outcome
 
 - `SKILL.md`: "Which mode", three hard rules for a text, "Procedure for a text" (checklist and commands), the answer
@@ -100,5 +105,6 @@ From the dry run; each needs a change of code. By M9's close:
 - `report.md` prints the words of a `private` not-checked entry, which can hold a private person's name (the documents
   ask for a span without it): decide whether the report withholds them.
 - `fetch.py` prints no text path and no number of reviews per page, so an agent has to read the JSON to find them.
+- `fetch.py --candidates` does not say when it leaves candidates out (`--top`, default 20) (reviewer).
 - `textmatch.py --help` shows `fetch/<sha12>.json` as its example; the records are `pages/fetch-<sha8>.json`.
 - `board.py verdict` cuts long `open:` notes in its summary, in claims mode too.

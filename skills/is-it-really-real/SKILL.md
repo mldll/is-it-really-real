@@ -54,7 +54,8 @@ When the person's question leaves the mode open, take the part the question is a
    search in the same run, withdraw a wrong item (`board.py evidence withdraw`) and add it again
    (after `GATES_CHANGED`, citing the re-run script's new record); a new run only when a hint says so.
 9. **Only the named tools.** Use the skill's scripts and the browser and web search steps named here;
-   in an open run, also your own read-only tools to find leads (`references/open-mode.md`).
+   in an open run, also your own read-only tools to find leads (`references/open-mode.md`; for a
+   text, `references/claims-method.md`).
 
 **For a text (claims mode), also:**
 
@@ -307,9 +308,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --mode claims --run irr-runs --
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton on 3 May 2026"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the news is not telling you the whole story" --reason opinion
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <results.txt> --query "<query>"
-uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json --page-pictures 0
+uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json --top <n> --page-pictures 0
 uv run ${CLAUDE_SKILL_DIR}/scripts/search.py import --run <run> --results <results.txt> --query "<query>"
-uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/search-<sha8>.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/search-<sha8>.json --top <n>
 uv run ${CLAUDE_SKILL_DIR}/scripts/textmatch.py --run <run> --fetch pages/fetch-<sha8>.json --fetch pages/fetch-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 5 --file <page.txt> --quote "<quote>" --why "The town's emergency coordinator gives the figure"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py check --run <run>
@@ -319,7 +320,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
 
 The verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`. A claim is `SUPPORTED` only by quotes
 from two independent sources; copies of one story, the text's own site and sites on a network
-list do not count. In a strict run `report.py` takes no `--verdict`.
+list do not count. `<n>` is the number of addresses the import printed (`fetch.py` alone takes 20).
+In a strict run `report.py` takes no `--verdict`.
 
 ## Recording evidence
 

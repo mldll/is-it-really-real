@@ -146,6 +146,7 @@ class Walk:
             return PAGES["daily"][0] if self.runs == 0 or self.has_input() else POST_URL
         return {
             "judgement": self.setup[0],
+            "n": "3",
             "query": "Riverton flood number of people evacuated",
             "quote": QUOTE,
             "claim reviewed": CLAIMED,
@@ -217,8 +218,10 @@ def test_ac1_the_documented_commands_run_in_order(
     for line in lines:
         walk.step(line)
     assert set(SCRIPTS) - {"report"} <= set(walk.ran)
-    if path == METHOD:
-        assert walk.reports == (2 if setup == ("open", "agent") else 1)
+    forms = [ln for ln in lines if "report.py" in ln and setup_of(shlex.split(ln)) == setup]
+    assert walk.reports == len(forms)
+    assert forms or path == SKILL_MD, "the method shows a report for every setting"
+    assert setup != ("open", "agent") or forms
     assert walk.run is not None
     evidence = load_board(walk.run).evidence
     tags = {tag.value for item in evidence for tag in item.gate_tags}
@@ -335,16 +338,56 @@ def test_the_architecture_shows_the_claims_data_flow() -> None:
 
 # --- 4. Limitations -------------------------------------------------------------------------
 
+# The wording the maintainer approved on 2026-12-22 (M9-09); each ends with a link to its source.
+APPROVED_LIMITS = [
+    "**Quotes are checked for presence, not meaning.** In claims mode the board checks that a "
+    "quoted sentence is on the fetched page, not that it says what the claim says, nor that a "
+    "fact-check rated this claim and not a similar one: that reading is the agent's. A rating is "
+    'read by its words: "missing context" counts as false although the facts named may be right, '
+    'and "mostly true" as true',
+    "**Text search depends on the agent's own search tool.** The skill queries no web search "
+    "engine itself: it records the pages the agent's search found, or search links for a person "
+    "to open. Without either, a claims run finds little and most claims stay unverified, and two "
+    "agents with different tools can find different pages",
+    "**One primary source is not enough.** A true claim whose only source is its primary source "
+    "(a court ruling, a statistics office's table) stays unverified by the rules, which ask for "
+    "two independent sources; in the open mode the agent can say so and give its own verdict "
+    "beside theirs",
+]
+
+
+@pytest.mark.parametrize("bullet", APPROVED_LIMITS, ids=["quotes", "search", "primary"])
+def test_ac4_the_new_limits_keep_the_approved_wording(bullet: str) -> None:
+    assert f"- {bullet} ([`" in _flat(_text(REPO_ROOT / "docs" / "LIMITATIONS.md"))
+
 
 @pytest.mark.parametrize(
-    "bullet",
-    [
-        "Influence-network lists are snapshots",
-        "Copies are found by shared wording only",
-        "Quotes are checked for presence, not meaning",
-        "Text search depends on the agent's own search tool",
-        "One primary source is not enough",
-    ],
+    "title", ["Influence-network lists are snapshots", "Copies are found by shared wording only"]
 )
-def test_ac4_the_limits_of_claims_mode_are_stated(bullet: str) -> None:
-    assert f"- **{bullet}.**" in _text(REPO_ROOT / "docs" / "LIMITATIONS.md")
+def test_ac4_the_limits_stated_before_are_kept(title: str) -> None:
+    assert f"- **{title}.**" in _text(REPO_ROOT / "docs" / "LIMITATIONS.md")
+
+
+# --- Review findings (M9-09) ----------------------------------------------------------------
+
+
+def test_every_fetch_of_imported_addresses_names_their_number() -> None:
+    """Without `--top` the pages after `fetch.DEFAULT_TOP` are left out silently."""
+    for path in (METHOD, SKILL_MD):
+        fetches = [ln for ln in claims_commands(path) if "--candidates" in ln]
+        assert len(fetches) == 2, path.name
+        for line in fetches:
+            assert "--top <n>" in line, (path.name, line)
+    step = _flat(_section(_text(METHOD), "Step 3: existing fact-checks"))
+    assert f"takes only the first {fetch.DEFAULT_TOP}" in step
+
+
+def test_the_method_does_not_invite_steering_the_verdict() -> None:
+    flat = _flat(_text(METHOD))
+    for phrase in (
+        "never by what can be verified",
+        "it does add weight to the score: never add one to reach a verdict",
+        "never raise a strength or split a source to reach a verdict",
+        "only when it is not the person's own browser or account",
+    ):
+        assert phrase in flat, phrase

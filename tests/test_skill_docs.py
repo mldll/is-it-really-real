@@ -60,6 +60,7 @@ PLACEHOLDERS = {
     "url": "https://example.org/a.jpg",
     "manifest.json": "detector.json",
     "text.txt": "post.txt",
+    "n": "12",
     "page.txt": "pages/1a2b3c4d.txt",
     "quote": "about 1,200 people had registered as evacuated",
     "claim reviewed": "About 1,200 people were evacuated from Riverton",
