@@ -103,11 +103,13 @@ def test_every_claims_limit_is_accepted(limit: str) -> None:
         (lambda d: d.update(kind="primary_source"), "kind primary_source"),
         (lambda d: d.update(kind="primary_source", sources=[SOURCE]), "expects SUPPORTED"),
         (lambda d: d.update(media=item("bench-held-0001", "AUTHENTIC")["media"]), "has none"),
+        (lambda d: d.update(media=[]), "has none"),
+        (lambda d: d.update(sources=[]), "kind primary_source"),
         (lambda d: d.pop("mode"), "not of a media item"),
     ],
     ids=["unverified", "media-verdict", "also-correct", "media-kind", "media-limit",
          "no-factcheck", "source-of-a-review", "no-source", "false-from-a-source", "media",
-         "no-mode"],
+         "empty-media", "empty-sources", "no-mode"],
 )  # fmt: skip
 def test_a_claims_item_takes_the_values_of_its_mode(change: Change, why: str) -> None:
     with pytest.raises(ValidationError, match=why):
@@ -224,6 +226,26 @@ def test_a_claims_and_a_media_run_folder_are_scored_in_one_call(
     assert res.modes == ["media", "claims"]
     assert res.totals["texts"]["claims"]["held"].rules.all.counts["pass"] == 1
     assert res.totals["texts"]["media"]["held"].rules.all.scored == 0
+
+
+@pytest.mark.slow
+def test_one_unlabelled_directory_of_strict_runs_keeps_the_modes_apart(
+    tmp_path: Path,
+    base_runs: dict[str, Path],  # noqa: F811 - module fixture
+    claims_runs: dict[str, Path],
+) -> None:
+    """The plainest call: `/3` as well, never `/1` with both modes in one total."""
+    set_path = build_set(tmp_path / "cases", [
+        item("bench-held-0001", "OUT_OF_CONTEXT"), claims_item("bench-held-0101")
+    ])  # fmt: skip
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    place(base_runs["ooc"], runs, "bench-held-0001")
+    place(claims_runs["contradicted"], runs, "bench-held-0101")
+    totals = v3(labelled(set_path, (None, runs))).totals["run"]
+    assert {m: t["held"].rules.all.counts["pass"] for m, t in totals.items()} == {
+        "media": 1, "claims": 1
+    }  # fmt: skip
 
 
 @pytest.mark.slow

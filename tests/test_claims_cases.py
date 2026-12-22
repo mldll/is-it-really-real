@@ -6,6 +6,7 @@ pages are the project's own (criterion 4), the fields of each mode, and `record_
 claims run.
 """
 
+import importlib
 import json
 import re
 import shutil
@@ -19,11 +20,17 @@ import record_case
 import run_case
 
 from tests.conftest import REPO_ROOT
-from tests.fixtures import case_claims_0001, case_claims_0002
 
 CONTRADICTED = REPO_ROOT / "cases" / "claims-0001"
 SUPPORTED = REPO_ROOT / "cases" / "claims-0002"
 BOTH = [CONTRADICTED, SUPPORTED]
+# Every claims case, a later one too: each needs a generator `tests/fixtures/case_<id>.py`.
+CLAIMS = sorted(
+    p.parent
+    for p in (REPO_ROOT / "cases").glob("*/case.json")
+    if not p.parent.name.startswith("bench-")
+    and json.loads(p.read_text("utf-8")).get("mode") == "claims"
+)
 RESERVED = ("example.org", "example.net", "example.com")
 RUN = run_case.RUN_ID
 Change = Callable[[dict[str, Any]], object]
@@ -134,7 +141,11 @@ def test_a_changed_claim_status_fails_its_checkpoint(tmp_path: Path) -> None:
 # --- 4. No third-party text -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("case", BOTH, ids=lambda p: p.name)
+def test_every_claims_case_is_checked() -> None:
+    assert set(BOTH) <= set(CLAIMS)
+
+
+@pytest.mark.parametrize("case", CLAIMS, ids=lambda p: p.name)
 def test_the_case_is_marked_as_written_for_the_project(case: Path) -> None:
     data = load(case)
     assert data["license"] == "MIT (project; synthetic text and pages written for the case)"
@@ -142,15 +153,13 @@ def test_the_case_is_marked_as_written_for_the_project(case: Path) -> None:
     assert "synthetic" in data["title"]
 
 
-@pytest.mark.parametrize(
-    ("case", "generator"),
-    [(CONTRADICTED, case_claims_0001), (SUPPORTED, case_claims_0002)],
-    ids=["claims-0001", "claims-0002"],
-)
-def test_every_recorded_answer_is_the_generators_own_page(case: Path, generator: Any) -> None:
+@pytest.mark.parametrize("case", CLAIMS, ids=lambda p: p.name)
+def test_every_recorded_answer_is_the_generators_own_page(case: Path) -> None:
     """Each recording is a page of the case's generator, byte for byte, or the absent robots
     file: nothing fetched from a real site is stored. An address outside the reserved domains
     (a rating counts only from a listed fact-checker) says on the page that it is synthetic."""
+    name = case.name.replace("-", "_")
+    generator: Any = importlib.import_module(f"tests.fixtures.case_{name}")
     routes = generator.web().routes
     answers = [
         json.loads(p.read_text("utf-8"))
@@ -164,14 +173,14 @@ def test_every_recorded_answer_is_the_generators_own_page(case: Path, generator:
             continue
         assert answer["body"] == routes[answer["url"]].content
         host = urlsplit(answer["url"]).hostname or ""
-        if not host.endswith(RESERVED):
+        if not any(host == name or host.endswith(f".{name}") for name in RESERVED):
             text = answer["body"].decode("utf-8")
             assert "<title>Synthetic test page" in text
             assert "No fact-checker published it" in text
     assert "synthetic" in (generator.__doc__ or "")
 
 
-@pytest.mark.parametrize("case", BOTH, ids=lambda p: p.name)
+@pytest.mark.parametrize("case", CLAIMS, ids=lambda p: p.name)
 def test_the_input_text_names_no_account_and_no_address(case: Path) -> None:
     text = (case / load(case)["input"]["text"]).read_text("utf-8")
     assert not re.search(r"@\w|https?://", text)
@@ -186,6 +195,7 @@ def test_the_input_text_names_no_account_and_no_address(case: Path) -> None:
         (lambda d: d.pop("input"), "needs input"),
         (lambda d: d["claims"][0].pop("span"), "a span for each claim"),
         (lambda d: d.update(media=[{"fixture": "camera", "license": "MIT"}]), "for a media case"),
+        (lambda d: d.update(media=[]), "for a media case"),
         (lambda d: d.update(claimed_context="x"), "for a media case"),
         (lambda d: d.update(search_skipped="declined"), "for a media case"),
         (lambda d: d["expected"].update(image="report/evidence.jpg"), "no evidence image"),
@@ -194,7 +204,7 @@ def test_the_input_text_names_no_account_and_no_address(case: Path) -> None:
         (lambda d: d.pop("mode"), "a media case needs media"),
         (lambda d: d.update(mode="text"), "mode"),
     ],
-    ids=["no-input", "no-span", "media", "context", "search-skipped", "image", "missing-text",
+    ids=["no-input", "no-span", "media", "empty-media", "context", "search-skipped", "image", "missing-text",
          "outside", "no-mode", "unknown-mode"],
 )  # fmt: skip
 def test_a_claims_case_takes_its_own_fields_only(
@@ -210,11 +220,12 @@ def test_a_claims_case_takes_its_own_fields_only(
     [
         lambda d: d.update(input={"text": "case.txt"}),
         lambda d: d.update(skips=[{"span": "old town", "reason": "other"}]),
+        lambda d: d.update(skips=[]),
         lambda d: d["claims"][0].update(span="old town"),
         lambda d: d["variants"][0]["claims"][0].update(span="old town"),
         lambda d: d.pop("claimed_context"),
     ],
-    ids=["input", "skips", "span", "variant-span", "no-context"],
+    ids=["input", "skips", "empty-skips", "span", "variant-span", "no-context"],
 )
 def test_a_media_case_takes_no_claims_field(tmp_path: Path, change: Change) -> None:
     case = edited(REPO_ROOT / "cases" / "ooc-0001", tmp_path, change)
@@ -262,8 +273,41 @@ def test_a_claims_run_becomes_an_equivalent_case_that_replays(
     assert (out / "input.txt").read_text("utf-8").split() == text.split()
     assert not {"media", "claimed_context", "search_skipped"} & set(made)
     pointers = {p["pointer"] for p in made["checkpoints"] if isinstance(p, dict)}
-    assert {"/result/claims", "/result/not_checked", "/result/verdict/sentence"} <= pointers
+    assert {"/result/input", "/result/claims", "/result/not_checked"} <= pointers
+    assert made["license"].startswith("not stated"), "a person states who wrote the text"
     assert problems(out) == [None]
+
+
+@pytest.mark.slow
+def test_a_text_or_an_input_changed_after_the_run_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The case would say that the run checked another text, or one typed out from a picture."""
+    run, log, out = kept_run(CONTRADICTED, tmp_path, monkeypatch)
+    board, text = run / "board.json", run / "input" / "text.txt"
+    as_run = board.read_text("utf-8")
+    data = json.loads(as_run)
+    data["result"]["input"]["transcribed"] = True
+    board.write_text(json.dumps(data), "utf-8")
+    assert record(run, log, out) == 1
+    assert "/result/input" in capsys.readouterr().err
+    board.write_text(as_run, "utf-8")
+    text.chmod(0o644)
+    text.write_text(text.read_text("utf-8") + "One more sentence.\n", "utf-8")
+    assert record(run, log, out) == 1
+    assert "/result/input" in capsys.readouterr().err
+    assert not (out / "case.json").exists()
+
+
+@pytest.mark.slow
+def test_force_leaves_no_text_of_the_replaced_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, log, out = kept_run(CONTRADICTED, tmp_path, monkeypatch)
+    shutil.copyfile(CONTRADICTED / "case.json", out / "case.json")
+    shutil.copyfile(CONTRADICTED / "post.txt", out / "post.txt")
+    assert record(run, log, out, "--force") == 0
+    assert sorted(p.name for p in out.glob("*.txt")) == ["input.txt"]
 
 
 @pytest.mark.slow

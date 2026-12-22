@@ -213,12 +213,12 @@ class BenchItem(_Model):
             raise ValueError(f"verdict {self.expected.verdict} is not of a {self.mode} item")
         if other := [limit for limit in self.known_limits if limit not in limits]:
             raise ValueError(f"known limit {other[0]} is not of a {self.mode} item")
-        if claims == bool(self.media):
+        if claims == bool(self.media) or (claims and "media" in self.model_fields_set):
             raise ValueError("a media item needs media, and a claims item has none")
         if claims and self.expected.also_correct:
             raise ValueError("a claims item has no also_correct")
         primary = self.kind == "primary_source"
-        if primary != bool(self.sources):
+        if primary != bool(self.sources) or (not primary and "sources" in self.model_fields_set):
             raise ValueError("sources are given exactly for an item of kind primary_source")
         if primary and self.expected.verdict != "SUPPORTED":
             raise ValueError("an item of kind primary_source expects SUPPORTED")

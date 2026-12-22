@@ -66,7 +66,8 @@ a media case may hold none of them. A case without `mode` is a media case.
 | `skips` | optional, each `{"span", "reason"}`: words that are no claim, passed to `board.py skip add` |
 
 The pipeline uses the claims scripts (`factcheck.py`, `search.py`, `fetch.py`, `textmatch.py`).
-The texts and pages are written for the case; none is a real post or article. A rating counts only
+The texts and pages are written for the case; none is a real post or article, and `license` says so
+(`record_case.py` leaves that line for a person to state). A rating counts only
 from a site of the bundled fact-checker list, so a synthetic review has to be recorded under such
 a site's address: its title and text then say that it is a test page which no fact-checker
 published.

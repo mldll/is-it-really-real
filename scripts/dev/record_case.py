@@ -28,8 +28,9 @@ command log (`--log`, the file `IRR_COMMAND_LOG` named while the session ran:
 
 A claims run (ADR-0036, M9-10) gives a claims case: `mode`, the checked text copied from the run
 to `input.txt` (`input`, with its address and `transcribed`), each claim's `span`, the words not
-checked (`skips`), and checkpoints on the claims, what was not checked and the listed networks in
-place of the searches and copies. It takes no `--fixture`. A run whose text was taken from a
+checked (`skips`), and checkpoints on the input, the claims, what was not checked and the listed
+networks in place of the searches and copies. Its `license` is left for a person to state: nothing
+in a run shows who wrote its text. It takes no `--fixture`. A run whose text was taken from a
 fetched page (`board.py input set`) is refused (exit 2): a case starts from a text.
 
 It refuses (exit 1) a run whose HTTP answers were not all replayed from `<out>/recorded/`: a
@@ -76,12 +77,15 @@ from irr_common.jsonpointer import resolve_pointer
 DROPPED_SCRIPTS = frozenset({"board.py", "evidence.py", "report.py", "doctor.py"})
 REPORT_POINTERS = ("/result/mode", "/result/verdict/sentence", "/result/missing",
                    "/result/searches", "/result/copies")  # fmt: skip
-CLAIMS_POINTERS = ("/result/mode", "/result/board_mode", "/result/verdict/sentence",
+CLAIMS_POINTERS = ("/result/mode", "/result/board_mode", "/result/input", "/result/verdict/sentence",
                    "/result/missing", "/result/claims", "/result/not_checked",
                    "/result/network_sources")  # fmt: skip
 INPUT_FILE = "input.txt"
 LEDGER = ".irr/outputs.jsonl"
 CASE_LICENSE = "MIT (project; synthetic media and pages written for the case)"
+# A fixture backs the line above; nothing shows who wrote a claims run's text, so a person states
+# it (`tests/test_claims_cases.py` refuses a committed claims case that does not).
+CLAIMS_LICENSE = "not stated: say here that the text and pages were written for the project"
 
 
 class RecordError(Exception):
@@ -420,7 +424,7 @@ def build_case(
         "id": out.name,
         "title": title,
         **({"mode": "claims"} if claims_mode else {}),
-        "license": CASE_LICENSE,
+        "license": CLAIMS_LICENSE if claims_mode else CASE_LICENSE,
         **checked,
         "settings": {"report": mode, **({"judgement": judgement} if judgement != "strict" else {})},
         "claims": claims,
@@ -475,8 +479,10 @@ def record(run: Path, log: Path, fixture: str | None, out: Path, title: str, *, 
             f"{len(missed)} answer(s) not replayed from {out / 'recorded'}, first: {missed[0]}"
         )
     case, extra = build_case(run, read_log(log), fixture, out, title)
+    old_text = read_json(target).get("input", {}).get("text") if target.exists() else None
     replay(case, extra, out)
-    for name in (run_case.DRAFT_FILE, run_case.NOTE_FILE, INPUT_FILE):
+    replaced = [old_text] if old_text in {p.name for p in out.glob("*.txt")} else []
+    for name in (run_case.DRAFT_FILE, run_case.NOTE_FILE, INPUT_FILE, *replaced):
         with contextlib.suppress(FileNotFoundError):
             (out / name).unlink()
     for name, source in extra.items():

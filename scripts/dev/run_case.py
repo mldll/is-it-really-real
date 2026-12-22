@@ -249,12 +249,14 @@ class Case(_Model):
         if self.mode == "media":
             if not self.media or self.claimed_context is None:
                 raise ValueError("a media case needs media and claimed_context")
-            if self.input is not None or self.skips or any(c.span is not None for c in claims):
+            if {"input", "skips"} & self.model_fields_set or any(
+                c.span is not None for c in claims
+            ):
                 raise ValueError("input, skips and a claim's span are for a claims case")
             return self
         if self.input is None or any(c.span is None for c in claims):
             raise ValueError("a claims case needs input, and a span for each claim")
-        if self.media or self.claimed_context is not None or self.search_skipped is not None:
+        if {"media", "claimed_context", "search_skipped"} & self.model_fields_set:
             raise ValueError("media, claimed_context and search_skipped are for a media case")
         if any(image is not None for image in images):
             raise ValueError("a claims case has no evidence image")
