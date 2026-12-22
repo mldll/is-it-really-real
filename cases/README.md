@@ -52,6 +52,26 @@ Synthetic cases serve their pages and images under RFC 2606 domains (`example.or
 `example.net`) and are under the project licence; their recordings are generated
 (`tests/fixtures/case_<id>.py`). A request without a recording fails the scenario (offline miss).
 
+## Claims cases (`"mode": "claims"`, M9-10)
+
+A claims case replays a run on a text (ADR-0036). It is an offline case with these fields in place
+of `media`, `claimed_context` and `search_skipped`, which it may not hold (nor `expected.image`);
+a media case may hold none of them. A case without `mode` is a media case.
+
+| Field | Meaning |
+|---|---|
+| `mode` | `claims` |
+| `input` | `{"text": "<name>.txt", "url": "https://...", "transcribed": false}`: the text to check, a file of the case directory, passed to `board.py init --mode claims --text`; optionally the address it came from (`--url`) and whether it was typed out from a screenshot (`--transcribed`) |
+| `claims` | as above, each also with `"span"`: the words of the input the claim rests on |
+| `skips` | optional, each `{"span", "reason"}`: words that are no claim, passed to `board.py skip add` |
+
+The pipeline uses the claims scripts (`factcheck.py`, `search.py`, `fetch.py`, `textmatch.py`).
+The texts and pages are written for the case; none is a real post or article, and `license` says so
+(`record_case.py` leaves that line for a person to state). A rating counts only
+from a site of the bundled fact-checker list, so a synthetic review has to be recorded under such
+a site's address: its title and text then say that it is a test page which no fact-checker
+published.
+
 ## Recorded dogfooding cases (M6-04)
 
 A case named `e2e-<NNNN>` was made by a Claude Code session that followed `SKILL.md` alone
@@ -70,6 +90,8 @@ those commands; it does not check that an agent would run the same commands agai
 | `ooc-0001` | a picture shared as new was archived on another site nine years earlier: `OUT_OF_CONTEXT` through `EARLIER_COPY` (medium); variant `claim-after-capture`: a claimed time 12 hours after the capture is `UNVERIFIED` |
 | `e2e-0001` | dogfooding, mode `agent`: a picture shared as yesterday's flood in Lausanne; the person's saved Bing page (placed in the run, `--from-page`) leads to a copy on `example.org` archived in 2016: `OUT_OF_CONTEXT` through `EARLIER_COPY` (medium) |
 | `e2e-0002` | dogfooding, mode `noted`: the SDXL-watermarked fixture shared as last night's storm in Sète; the person's Google Lens links lead to the gallery page that states it was generated with Stable Diffusion XL (archived 2023) and a repost whose page carries its creator's statement: `AI_GENERATED` through `WATERMARK_AI` and `ORIGIN_AI` (high); four variants (M6-10, ADR-0029) show the two-origin rule: the watermark alone is `OUT_OF_CONTEXT` (the earlier copy), with the gallery's `ORIGIN_AI`, a quote of the gallery page, or both, `AI_GENERATED` |
+| `claims-0001` | claims mode, `strict` report: a post says a town's tap water was cut off; a listed fact-checker's review rates that claim false: `CONTRADICTED` through `FACTCHECK_RATED` (medium), and a second claim with one source stays `UNVERIFIED` |
+| `claims-0002` | claims mode, `noted` report: a message says a bridge reopened; an agency story, its syndicated copy (merged by `textmatch.py`) and an independent report: `SUPPORTED` through `SOURCE_QUOTED` with two origins (medium); variant `copies-only`: the two copies are one origin, `UNVERIFIED` |
 | `e2e-0003` | dogfooding, mode `strict`: the camera fixture shared as "Geneva this afternoon"; the person declines the upload: `UNVERIFIED`, the skip notice (`declined`), metadata that agrees but decides nothing, weather recorded |
 
 ## Benchmark items (M7-01)
@@ -101,7 +123,8 @@ maintainer's machine. The example below is the synthetic `tests/fixtures/bench/e
 }
 ```
 
-Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`):
+Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`; a claims item differs,
+"Claims items" below):
 
 | Field | Meaning |
 |---|---|
@@ -119,6 +142,24 @@ Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`):
 The post's text and the prompt may hold no account handle (`@name`). The `media.url` and the
 post's address are stored as the fact-check links them, since a reader needs them to fetch the
 same file; an item whose only public address is a private individual's account is not eligible.
+
+### Claims items (M9-10)
+
+An item whose subject is a text has `"mode": "claims"` (`docs/BENCHMARK.md`, "Claims items";
+synthetic example: `tests/fixtures/bench/example-claims-case.json`). It takes the fields above
+except:
+
+| Field | Meaning |
+|---|---|
+| `mode` | `claims`; a media item has no `mode` |
+| `media` | not given |
+| `kind` | `fact_checked` (a published fact-check rates the claim) or `primary_source` (a true claim taken from a primary source) |
+| `factchecks` | at least one for `fact_checked`; may be `[]` for `primary_source` |
+| `sources` | `primary_source` only, at least one: `url`, `publisher`, `published` of the primary source |
+| `expected` | `verdict`: `CONTRADICTED` or `SUPPORTED` (`primary_source`: `SUPPORTED`); `also_correct` is `[]` |
+| `known_limits` | from `review-refuses-fetch`, `review-in-other-language`, `single-primary-source` |
+
+### The set
 
 `cases/bench-set.json` freezes the set before any run, in the PR that adds its items:
 

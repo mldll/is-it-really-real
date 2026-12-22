@@ -40,7 +40,14 @@ the number of distinct values: how far agents agree, not which is right.
 One unlabelled `--runs` holding no open run writes `irr.benchmark/1` exactly as before (set `v1`
 stays reproducible); any other input writes `irr.benchmark/2`.
 
-Output: `irr.benchmark/1` (or `/2`) JSON (`--out`, an envelope per `docs/SCRIPT-CONTRACT.md`
+**Claims items** (task M9-10, ADR-0036 section 9). A set may list items of both modes; a run must
+be of its item's mode, else it is `invalid`. A claims run has the same outcomes on its three
+verdicts, by the rules and, when open, by the agent (its nearest). A set that lists a claims item
+writes `irr.benchmark/3`: as `/2`, with each row's `mode` and `sources`, and the totals and misses
+of each mode apart, since a score on pictures and one on texts measure different things and are
+never added.
+
+Output: `irr.benchmark/1` (or `/2`, `/3`) JSON (`--out`, an envelope per `docs/SCRIPT-CONTRACT.md`
 with no run ID; its `created_at` is the newest scored verdict's, or the set's `frozen_at`, so
 equal inputs give equal bytes) and the Markdown tables of `docs/BENCHMARK.md` (`--markdown`).
 Development tooling: it imports from the skill folder, makes no network call and never
@@ -76,8 +83,10 @@ for _path in (SCRIPTS_DIR, DEV_DIR):
 
 import irr_common  # noqa: E402 - after the sys.path setup
 from bench_case import (  # noqa: E402 - after the sys.path setup
+    CLAIMS_KINDS,
     ITEM_ID_RE,
     KINDS,
+    MODES,
     SPLITS,
     BenchItem,
     UsageError,
@@ -96,18 +105,27 @@ from irr_common.envelope import (  # noqa: E402 - after the sys.path setup
     parse_json_bytes,
 )
 from irr_common.jsonio import atomic_write_text, canonical_dumps  # noqa: E402 - after the sys.path setup
+from irr_common.report_claims_model import (  # noqa: E402 - after the sys.path setup
+    ClaimsAgentVerdict,
+    ClaimsReportResult,
+)
 from irr_common.report_inputs import (  # noqa: E402 - after the sys.path setup
     CurrentVerdict,
     current_verdict,
     refuse_claims_mode,
 )
-from irr_common.report_model import REPORT_FILE, ReportResult  # noqa: E402 - after the sys.path setup
+from irr_common.report_model import (  # noqa: E402 - after the sys.path setup
+    REPORT_FILE,
+    AgentVerdict,
+    ReportResult,
+)
 from irr_common.report_model import SCHEMA as REPORT_SCHEMA  # noqa: E402 - after the sys.path setup
 from irr_common.rundir import RunDir  # noqa: E402 - after the sys.path setup
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError  # noqa: E402 - after the sys.path setup
 
 SCHEMA = "irr.benchmark/1"
 SCHEMA_V2 = "irr.benchmark/2"
+SCHEMA_V3 = "irr.benchmark/3"  # a set with claims items
 LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 UNLABELLED = "run"  # the label of the one directory given without one
 TOOL = "score_benchmark"
@@ -213,6 +231,14 @@ class ItemOutcome2(ItemOutcome):
     differs: bool | None
 
 
+class ItemOutcome3(ItemOutcome2):
+    """One item's outcome for one label (`irr.benchmark/3`): as `ItemOutcome2`, with the item's
+    `mode` and the primary `sources` of a claims item that has no fact-check."""
+
+    mode: Literal["media", "claims"]
+    sources: list[FactcheckLink]
+
+
 class ModeTotals(_Model):
     """A label's totals in one split: by the rules' verdict over every item, and by the agent's
     nearest over the label's open runs (empty when it made none)."""
@@ -269,7 +295,23 @@ class BenchmarkResult2(_Model):
     spread: list[SpreadRow]
 
 
-Scored = Envelope[BenchmarkResult] | Envelope[BenchmarkResult2]
+class BenchmarkResult3(_Model):
+    """A set with claims items: `totals` and `misses_by_limit` by label, then mode (`media`,
+    `claims`), then split. No number covers both modes."""
+
+    set: str
+    frozen_at: date
+    splits: list[str]
+    labels: list[str]
+    modes: list[str]
+    items: list[ItemOutcome3]
+    totals: dict[str, dict[str, dict[str, ModeTotals]]]
+    misses_by_limit: dict[str, dict[str, dict[str, ModeMisses]]]
+    disagreements: list[Disagreement]
+    spread: list[SpreadRow]
+
+
+Scored = Envelope[BenchmarkResult] | Envelope[BenchmarkResult2] | Envelope[BenchmarkResult3]
 
 
 @dataclass(frozen=True)
@@ -332,7 +374,7 @@ def totals(outcomes: Sequence[ItemOutcome]) -> Totals:
 
 
 def split_totals(outcomes: Sequence[ItemOutcome]) -> SplitTotals:
-    kinds = sorted({o.kind for o in outcomes}, key=KINDS.index)
+    kinds = sorted({o.kind for o in outcomes}, key=(*KINDS, *CLAIMS_KINDS).index)
     return SplitTotals(
         all=totals(outcomes),
         kinds={k: totals([o for o in outcomes if o.kind == k]) for k in kinds},
@@ -474,7 +516,10 @@ def score_item(
     warnings = [warning] if warning else []
     try:
         current = current_verdict(open_run(entry.path))
-        refuse_claims_mode(current.board, "the benchmark's items are pictures and videos")
+        if item.mode == "media":
+            refuse_claims_mode(current.board, "the item is a picture or a video")
+        elif current.board.mode != "claims":
+            raise ValueError("this is a media-mode run, and the item is a text (claims mode)")
     except (IrrError, OSError, ValueError) as err:
         reason = str(err)
         # the longer form first: a relative path is a substring of the absolute one
@@ -567,6 +612,20 @@ class AgentSide:
     differs: bool | None = None
 
 
+def _reported_verdict(
+    data: bytes, claims_mode: bool
+) -> tuple[str, AgentVerdict | ClaimsAgentVerdict | None]:
+    """The sha256 of the verdict a report was made from, and its agent verdict, by the run's
+    mode (the two modes' records share the schema name, not the shape)."""
+    raw = parse_json_bytes(data, REPORT_FILE)
+    result: ReportResult | ClaimsReportResult
+    if claims_mode:
+        result = Envelope[ClaimsReportResult].model_validate(raw).result
+    else:
+        result = Envelope[ReportResult].model_validate(raw).result
+    return result.run.verdict_sha256, result.agent_verdict
+
+
 def _agent_invalid(reason: str) -> AgentSide:
     return AgentSide("invalid", reason=reason)
 
@@ -591,14 +650,13 @@ def agent_side(item: BenchItem, path: Path, current: CurrentVerdict | None) -> A
     if record is None or (record.sha256, record.schema_) != recorded:
         return _agent_invalid(f"{REPORT_FILE} is not the file report.py last recorded")
     try:
-        doc = Envelope[ReportResult].model_validate(parse_json_bytes(data, REPORT_FILE))
+        made_from, agent = _reported_verdict(data, current.board.mode == "claims")
     except (IrrError, ValidationError, ValueError) as err:
         return _agent_invalid(f"{REPORT_FILE} cannot be read ({type(err).__name__})")
-    if doc.result.run.verdict_sha256 != current.ref.sha256:
+    if made_from != current.ref.sha256:
         return _agent_invalid(
             f"{REPORT_FILE} was made from another verdict than the current one: run report.py again"
         )
-    agent = doc.result.agent_verdict
     if agent is None:
         return _agent_invalid(f"{REPORT_FILE} records no agent verdict")
     return AgentSide(
@@ -690,6 +748,25 @@ def _spread(rows: Sequence[ItemOutcome2], labels: Sequence[str]) -> list[SpreadR
     return out
 
 
+def _by_split(
+    rows: Sequence[ItemOutcome2], label: str, splits: Sequence[str]
+) -> tuple[dict[str, ModeTotals], dict[str, ModeMisses]]:
+    """A label's totals and misses in each split, by the rules and by the agent."""
+    found: dict[str, ModeTotals] = {}
+    missed: dict[str, ModeMisses] = {}
+    for sp in splits:
+        mine = [r for r in rows if r.label == label and r.split == sp]
+        agent = _agent_view(mine)
+        found[sp] = ModeTotals(rules=split_totals(mine), agent=split_totals(agent))
+        missed[sp] = ModeMisses(rules=misses_by_limit(mine), agent=misses_by_limit(agent))
+    return found, missed
+
+
+def _with_mode(row: ItemOutcome2, item: BenchItem) -> ItemOutcome3:
+    sources = [{"publisher": s.publisher, "url": s.url} for s in item.sources]
+    return ItemOutcome3.model_validate({**row.model_dump(), "mode": item.mode, "sources": sources})
+
+
 def score_runs(
     set_path: Path,
     sources: Sequence[RunsSource],
@@ -698,8 +775,9 @@ def score_runs(
 ) -> Scored:
     """Score each source's runs against the set (items under `cases`, by default the set file's
     directory): `irr.benchmark/1` for one unlabelled source holding no open run, else
-    `irr.benchmark/2`. UsageError for a missing path or a bad label; SetCheckError listing the
-    set's problems when it fails its check."""
+    `irr.benchmark/2`; `irr.benchmark/3` when the set lists a claims item. UsageError for a
+    missing path or a bad label; SetCheckError listing the set's problems when it fails its
+    check."""
     if not set_path.is_file():
         raise UsageError(f"--set {set_path}: no such file")
     if not sources:
@@ -722,7 +800,8 @@ def score_runs(
         by_label.append((label, more))
         if stamp is not None:
             newest = stamp if newest is None or stamp > newest else newest
-    v1 = len(sources) == 1 and sources[0].label is None
+    v3 = any(items[it.id].mode == "claims" for it in bench.items)
+    v1 = not v3 and len(sources) == 1 and sources[0].label is None
     v1 = v1 and all(s.row2.judgement != "open" for s in all_scored)
     warnings = [w if v1 else f"{label}: {w}" for label, more in by_label for w in more]
     created = newest or datetime.combine(bench.frozen_at, time(0), tzinfo=UTC)
@@ -748,17 +827,6 @@ def score_runs(
             warnings=warnings, result=result,
         )  # fmt: skip
     rows2 = sorted((s.row2 for s in all_scored), key=lambda r: (r.id, labels.index(r.label)))
-    totals2: dict[str, dict[str, ModeTotals]] = {}
-    misses2: dict[str, dict[str, ModeMisses]] = {}
-    for label in labels:
-        totals2[label], misses2[label] = {}, {}
-        for sp in splits:
-            mine = [r for r in rows2 if r.label == label and r.split == sp]
-            agent = _agent_view(mine)
-            totals2[label][sp] = ModeTotals(rules=split_totals(mine), agent=split_totals(agent))
-            misses2[label][sp] = ModeMisses(
-                rules=misses_by_limit(mine), agent=misses_by_limit(agent)
-            )
     tags: list[JsonValue] = list(labels)
     disagreements = [
         Disagreement(
@@ -777,16 +845,44 @@ def score_runs(
         and r.agent_nearest is not None
         and r.agent_outcome is not None
     ]
+    spread = _spread(rows2, labels) if len(labels) >= 2 else []
+    if v3:
+        rows3 = [_with_mode(r, items[r.id]) for r in rows2]
+        modes = [m for m in MODES if any(r.mode == m for r in rows3)]
+        by_mode = {
+            label: {m: _by_split([r for r in rows3 if r.mode == m], label, splits) for m in modes}
+            for label in labels
+        }
+        result3 = BenchmarkResult3(
+            set=bench.set,
+            frozen_at=bench.frozen_at,
+            splits=splits,
+            labels=labels,
+            modes=modes,
+            items=rows3,
+            totals={lb: {m: t for m, (t, _) in got.items()} for lb, got in by_mode.items()},
+            misses_by_limit={
+                lb: {m: missed for m, (_, missed) in got.items()} for lb, got in by_mode.items()
+            },
+            disagreements=disagreements,
+            spread=spread,
+        )
+        return Envelope[BenchmarkResult3](
+            schema_=SCHEMA_V3, tool=TOOL, tool_version=irr_common.__version__, created_at=created,
+            run_id=None, inputs=[_set_input(set_path, set_sha)], params={**params, "labels": tags},
+            warnings=warnings, result=result3,
+        )  # fmt: skip
+    by_label2 = {label: _by_split(rows2, label, splits) for label in labels}
     result2 = BenchmarkResult2(
         set=bench.set,
         frozen_at=bench.frozen_at,
         splits=splits,
         labels=labels,
         items=rows2,
-        totals=totals2,
-        misses_by_limit=misses2,
+        totals={label: t for label, (t, _) in by_label2.items()},
+        misses_by_limit={label: missed for label, (_, missed) in by_label2.items()},
         disagreements=disagreements,
-        spread=_spread(rows2, labels) if len(labels) >= 2 else [],
+        spread=spread,
     )
     return Envelope[BenchmarkResult2](
         schema_=SCHEMA_V2, tool=TOOL, tool_version=irr_common.__version__, created_at=created,
@@ -816,23 +912,27 @@ def _counts(t: Totals) -> str:
 
 def summary_lines(doc: Scored) -> list[str]:
     """One line per split: `benchmark: held 12 items: 7 pass, 0 pass_also, ...`; with labels or
-    open runs one per label and split, the agent's counts after the rules'."""
+    open runs one per label and split, the agent's counts after the rules'; with claims items one
+    per label, mode and split."""
     res = doc.result
     if isinstance(res, BenchmarkResult):
         return [
             f"benchmark: {sp} {res.totals[sp].all.items} items: {_counts(res.totals[sp].all)}"
             for sp in res.splits
         ]
-    lines = []
+    parts: list[tuple[str, ModeTotals]] = []
     for label in res.labels:
-        for sp in res.splits:
-            t = res.totals[label][sp]
-            line = (
-                f"benchmark: {label} {sp} {t.rules.all.items} items: rules {_counts(t.rules.all)}"
-            )
-            if t.agent.all.items:
-                line += f"; agent ({t.agent.all.items} open) {_counts(t.agent.all)}"
-            lines.append(line)
+        if isinstance(res, BenchmarkResult3):
+            parts += [(f"{label} {mode} {sp}", res.totals[label][mode][sp])
+                      for mode in res.modes for sp in res.splits]  # fmt: skip
+        else:
+            parts += [(f"{label} {sp}", res.totals[label][sp]) for sp in res.splits]
+    lines = []
+    for name, t in parts:
+        line = f"benchmark: {name} {t.rules.all.items} items: rules {_counts(t.rules.all)}"
+        if t.agent.all.items:
+            line += f"; agent ({t.agent.all.items} open) {_counts(t.agent.all)}"
+        lines.append(line)
     if res.disagreements:
         lines.append(f"disagreements: {len(res.disagreements)}")
     return lines
@@ -865,19 +965,19 @@ def _totals_row(name: str, t: Totals) -> str:
 
 def render_markdown(doc: Scored) -> str:
     """The per-item, totals and misses tables of each split, as `docs/BENCHMARK.md` shows them;
-    with labels or open runs, those of each label, then "Disagreements" and "Spread"."""
+    with labels or open runs, those of each label, then "Disagreements" and "Spread"; with
+    claims items, one part per split and mode."""
     if isinstance(doc.result, BenchmarkResult):
-        return _markdown_v1(doc)
-    return _markdown_v2(doc)
+        return _markdown_v1(doc.result, doc.inputs[0].sha256)
+    return _markdown_labels(doc.result, doc.inputs[0].sha256)
 
 
-def _markdown_v1(doc: Envelope[BenchmarkResult]) -> str:
-    res = doc.result
+def _markdown_v1(res: BenchmarkResult, set_sha: str) -> str:
     commits = sorted({r.skill_commit for r in res.items if r.skill_commit is not None})
     named = ", ".join(f"`{c}`" for c in commits) or "not recorded"
     out = [
         f"Set `{res.set}` (frozen {res.frozen_at.isoformat()}, sha256 "
-        f"`{doc.inputs[0].sha256}`); skill commit(s): {named}."
+        f"`{set_sha}`); skill commit(s): {named}."
     ]
     for split in res.splits:
         rows = [r for r in res.items if r.split == split]
@@ -913,54 +1013,77 @@ def _misses_rows(groups: dict[str, list[str]], mode: str) -> list[str]:
     return rows or [f"| {mode} | - | 0 | - |"]
 
 
-def _markdown_v2(doc: Envelope[BenchmarkResult2]) -> str:
-    res = doc.result
+def _label_part(
+    label: str, rows: Sequence[ItemOutcome2], t: ModeTotals, m: ModeMisses, checked_by: str
+) -> list[str]:
+    """One label's tables: its items, its totals and its misses. `checked_by` heads the column
+    that links where the expected verdict comes from."""
+    out = ["", f"#### Label `{label}`", ""]
+    out += [
+        "| Item | Kind | Expected | Also correct | Judgement | Rules' verdict | Confidence "
+        "| Rules | Agent's verdict | Nearest | Agent confidence | Agent | Differs "
+        f"| Deciding gates | Known limits | {checked_by} |",
+        "|---" * 16 + "|",
+    ]
+    for r in rows:
+        links = [*r.factchecks, *(r.sources if isinstance(r, ItemOutcome3) else [])]
+        checks = ", ".join(f"[{_cell(f.publisher)}](<{f.url}>)" for f in links)
+        differs = "-" if r.differs is None else ("yes" if r.differs else "no")
+        out.append(
+            f"| {r.id} | {r.kind} | {r.expected} | {', '.join(r.also_correct) or '-'} "
+            f"| {r.judgement or '-'} | {r.verdict or '-'} | {r.confidence or '-'} "
+            f"| {r.outcome} | {r.agent_verdict or '-'} | {r.agent_nearest or '-'} "
+            f"| {r.agent_confidence or '-'} | {r.agent_outcome or '-'} | {differs} "
+            f"| {', '.join(r.deciding_gates) or '-'} "
+            f"| {', '.join(r.known_limits) or '-'} | {checks} |"
+        )
+    out += [
+        "",
+        "| Group | Scored by | Items | " + " | ".join(OUTCOMES) + " | Decided | Correct | Wrong |",
+        "|---" * (len(OUTCOMES) + 6) + "|",
+    ]
+    for judged, mt in (("rules", t.rules), ("agent", t.agent)):
+        if judged == "agent" and not mt.all.items:
+            continue
+        out.append(_totals_row(f"all | {judged}", mt.all))
+        out += [_totals_row(f"kind `{k}` | {judged}", kt) for k, kt in mt.kinds.items()]
+    out += ["", "| Scored by | Known limit | Misses | Items |", "|---|---|---|---|"]
+    out += _misses_rows(m.rules, "rules")
+    if t.agent.all.items:
+        out += _misses_rows(m.agent, "agent")
+    return out
+
+
+MODE_TITLES = {"media": "pictures and videos", "claims": "texts (claims mode)"}
+
+
+def _markdown_labels(res: BenchmarkResult2 | BenchmarkResult3, set_sha: str) -> str:
     commits = sorted({r.skill_commit for r in res.items if r.skill_commit is not None})
     named = ", ".join(f"`{c}`" for c in commits) or "not recorded"
     labels = ", ".join(f"`{label}`" for label in res.labels)
     out = [
         f"Set `{res.set}` (frozen {res.frozen_at.isoformat()}, sha256 "
-        f"`{doc.inputs[0].sha256}`); skill commit(s): {named}; labels: {labels}."
+        f"`{set_sha}`); skill commit(s): {named}; labels: {labels}."
     ]
     for split in res.splits:
-        out += ["", f"### {SPLIT_TITLES[split]} (`{split}`)"]
+        title = f"### {SPLIT_TITLES[split]} (`{split}`)"
+        if isinstance(res, BenchmarkResult3):
+            for mode in res.modes:
+                if not any((r.split, r.mode) == (split, mode) for r in res.items):
+                    continue
+                out += ["", f"{title}: {MODE_TITLES[mode]}"]
+                for label in res.labels:
+                    mine = [r for r in res.items
+                            if (r.split, r.label, r.mode) == (split, label, mode)]  # fmt: skip
+                    out += _label_part(label, mine, res.totals[label][mode][split],
+                                       res.misses_by_limit[label][mode][split],
+                                       "Fact-check or source")  # fmt: skip
+            continue
+        out += ["", title]
         for label in res.labels:
             rows = [r for r in res.items if r.split == split and r.label == label]
-            out += ["", f"#### Label `{label}`", ""]
-            out += [
-                "| Item | Kind | Expected | Also correct | Judgement | Rules' verdict | Confidence "
-                "| Rules | Agent's verdict | Nearest | Agent confidence | Agent | Differs "
-                "| Deciding gates | Known limits | Fact-check |",
-                "|---" * 16 + "|",
-            ]
-            for r in rows:
-                checks = ", ".join(f"[{_cell(f.publisher)}](<{f.url}>)" for f in r.factchecks)
-                differs = "-" if r.differs is None else ("yes" if r.differs else "no")
-                out.append(
-                    f"| {r.id} | {r.kind} | {r.expected} | {', '.join(r.also_correct) or '-'} "
-                    f"| {r.judgement or '-'} | {r.verdict or '-'} | {r.confidence or '-'} "
-                    f"| {r.outcome} | {r.agent_verdict or '-'} | {r.agent_nearest or '-'} "
-                    f"| {r.agent_confidence or '-'} | {r.agent_outcome or '-'} | {differs} "
-                    f"| {', '.join(r.deciding_gates) or '-'} "
-                    f"| {', '.join(r.known_limits) or '-'} | {checks} |"
-                )
-            t = res.totals[label][split]
-            out += [
-                "",
-                "| Group | Scored by | Items | " + " | ".join(OUTCOMES) + " | Decided | Correct "
-                "| Wrong |",
-                "|---" * (len(OUTCOMES) + 6) + "|",
-            ]
-            for mode, mt in (("rules", t.rules), ("agent", t.agent)):
-                if mode == "agent" and not mt.all.items:
-                    continue
-                out.append(_totals_row(f"all | {mode}", mt.all))
-                out += [_totals_row(f"kind `{k}` | {mode}", kt) for k, kt in mt.kinds.items()]
-            m = res.misses_by_limit[label][split]
-            out += ["", "| Scored by | Known limit | Misses | Items |", "|---|---|---|---|"]
-            out += _misses_rows(m.rules, "rules")
-            if t.agent.all.items:
-                out += _misses_rows(m.agent, "agent")
+            out += _label_part(label, rows, res.totals[label][split],
+                               res.misses_by_limit[label][split], "Fact-check")  # fmt: skip
     out += ["", "### Disagreements", ""]
     if res.disagreements:
         out += [
@@ -1013,7 +1136,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--split", choices=("held", "dev", "all"), default="all")
     parser.add_argument("--cases", type=Path, help="the items' directory (default: the set's)")
-    parser.add_argument("--out", type=Path, help="write the irr.benchmark/1 (or /2) JSON here")
+    parser.add_argument("--out", type=Path, help="write the irr.benchmark/1 (or /2, /3) JSON here")
     parser.add_argument("--markdown", type=Path, help="write the Markdown tables here")
     args = parser.parse_args(argv)
     try:

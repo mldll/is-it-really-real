@@ -1,0 +1,14 @@
+{
+  "bytes": 9,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "9"
+  },
+  "key": "00fd24e17717447b57cab22e6c18d970461b3a11ef99a840f84d80c5fd8b4acf",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:32Z",
+  "request_url": "https://harbour-news.example.org/robots.txt",
+  "sha256": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
+  "status": 404,
+  "url": "https://harbour-news.example.org/robots.txt"
+}

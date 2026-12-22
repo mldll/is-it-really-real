@@ -14,6 +14,12 @@ process through `run_main`, exactly as its entry point does, with `IRR_OFFLINE=1
 `IRR_HTTP_FIXTURES` pointing at the case's `recorded/` directory: nothing is fetched, and a
 request without a recording (an offline miss) fails the scenario, whatever the verdict.
 
+A claims case (`"mode": "claims"`, M9-10, ADR-0036) checks a text: its `input` (a file of the
+case, with the address it came from or `transcribed`) goes to `board.py init --mode claims
+--text`, each claim is added with its `span`, and `skips` are recorded with `board.py skip add`.
+It has no picture: `media`, `claimed_context`, `search_skipped` and `expected.image` are refused,
+as `input`, `skips` and a claim's `span` are in a media case.
+
 Checks: the verdict, its confidence (when given) and the deciding gate tags (`key_gates`, in
 order) against `expected`; the evidence image exists when `expected.image` names it; each
 machine checkpoint `{"file", "pointer", "equals"}` against the JSON value at `pointer` in that
@@ -70,6 +76,8 @@ import intake  # noqa: E402
 import match  # noqa: E402
 import report  # noqa: E402
 import revsearch  # noqa: E402
+import search  # noqa: E402
+import textmatch  # noqa: E402
 from irr_common import http  # noqa: E402
 from irr_common.cli import run_main  # noqa: E402
 from irr_common.jsonpointer import resolve_pointer  # noqa: E402
@@ -91,6 +99,8 @@ SCRIPTS: dict[str, Callable[[list[str] | None], int]] = {
     "match.py": match.main,
     "report.py": report.main,
     "revsearch.py": revsearch.main,
+    "search.py": search.main,
+    "textmatch.py": textmatch.main,
 }
 RUN_ID = "20260101T000000Z-0000000a"
 ENV = ("IRR_OFFLINE", "IRR_HTTP_FIXTURES")
@@ -126,6 +136,23 @@ class Claim(_Model):
     kind: str
     text: str
     value: Any = None
+    span: str | None = None  # a claims case only: the words of the input the claim rests on
+
+
+class Skip(_Model):
+    """Words of the input that are no claim (`board.py skip add`), in a claims case."""
+
+    span: str
+    reason: str
+
+
+class TextInput(_Model):
+    """The text a claims case checks: a file of the case directory, the address it came from
+    (when known) and whether it was typed out from a screenshot."""
+
+    text: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.txt$")]
+    url: str | None = None
+    transcribed: bool = False
 
 
 class EvidenceItem(_Model):
@@ -189,11 +216,14 @@ class Variant(_Model):
 class Case(_Model):
     id: str
     title: str
+    mode: Literal["media", "claims"] = "media"
     license: str | None = None
-    media: Annotated[list[Media], Field(min_length=1)]
-    claimed_context: str
+    media: list[Media] = []  # a media case: exactly one
+    claimed_context: str | None = None  # a media case only, required there
+    input: TextInput | None = None  # a claims case only, required there
     settings: Settings = Settings()
     claims: list[Claim] = []
+    skips: list[Skip] = []  # a claims case only
     files: list[PlacedFile] = []
     pipeline: list[Annotated[list[str], Field(min_length=1)]]
     search_skipped: Literal["declined", "no-provider", "failed", "chosen"] | None = None
@@ -209,6 +239,27 @@ class Case(_Model):
     def _why_with_chosen(self) -> Case:
         if (self.search_skipped_why is not None) != (self.search_skipped == "chosen"):
             raise ValueError("search_skipped_why is given exactly when search_skipped is chosen")
+        return self
+
+    @model_validator(mode="after")
+    def _fields_of_the_mode(self) -> Case:
+        """Each mode's own fields are required there and refused in the other."""
+        claims = [*self.claims, *(c for v in self.variants for c in v.claims or [])]
+        images = [e.image for e in (self.expected, *(v.expected for v in self.variants))]
+        if self.mode == "media":
+            if not self.media or self.claimed_context is None:
+                raise ValueError("a media case needs media and claimed_context")
+            if {"input", "skips"} & self.model_fields_set or any(
+                c.span is not None for c in claims
+            ):
+                raise ValueError("input, skips and a claim's span are for a claims case")
+            return self
+        if self.input is None or any(c.span is None for c in claims):
+            raise ValueError("a claims case needs input, and a span for each claim")
+        if {"media", "claimed_context", "search_skipped"} & self.model_fields_set:
+            raise ValueError("media, claimed_context and search_skipped are for a media case")
+        if any(image is not None for image in images):
+            raise ValueError("a claims case has no evidence image")
         return self
 
 
@@ -242,7 +293,10 @@ def load_case(case_dir: Path) -> Case:
         raise CaseError(f"{path}: {err}") from err
     if not case.offline:
         raise CaseError(f"{path}: not an offline case")
-    if len(case.media) != 1 or fixture_file(case.media[0].fixture) is False:
+    if case.input is not None:
+        if not (case_dir / case.input.text).is_file():
+            raise CaseError(f"{path}: input: no {case.input.text} in the case")
+    elif len(case.media) != 1 or fixture_file(case.media[0].fixture) is False:
         raise CaseError(f"{path}: an offline case needs one media entry naming a fixture")
     for placed in case.files:
         if not (case_dir / "recorded" / placed.source).is_file():
@@ -271,8 +325,11 @@ def fixture_file(name: str | None) -> Path | Literal[False] | None:
     return path if path.is_file() else False
 
 
-def subject_file(case: Case, media_dir: Path) -> Path:
-    """The case's subject, generated (or copied) into `media_dir`."""
+def subject_file(case: Case, case_dir: Path, media_dir: Path) -> Path:
+    """What the case checks: its input text, or its subject generated (or copied) into
+    `media_dir`."""
+    if case.input is not None:
+        return case_dir / case.input.text
     name = case.media[0].fixture or ""  # load_case checked it names a fixture
     committed = fixture_file(name)
     if isinstance(committed, Path):
@@ -412,21 +469,38 @@ def report_argv(case: Case, case_dir: Path, run: Path) -> list[str]:
     return argv
 
 
+def init_argv(case: Case, run: Path, subject: Path) -> list[str]:
+    """The `board.py init` call of the case, by its mode."""
+    argv = ["board.py", "init", "--run", str(run)]
+    if case.input is not None:
+        argv += ["--mode", "claims", "--text", str(subject)]
+        if case.input.url is not None:
+            argv += ["--url", case.input.url]
+        if case.input.transcribed:
+            argv += ["--transcribed"]
+    else:
+        argv += ["--subject", str(subject), "--context", case.claimed_context or ""]
+    return [*argv, "--report", case.settings.report, "--judgement", case.settings.judgement]
+
+
 def run_scenario(
     case: Case, case_dir: Path, scenario: Scenario, subject: Path, work: Path
 ) -> Outcome:
     run = work / scenario.id / RUN_ID
     values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
     try:
-        call(["board.py", "init", "--run", str(run), "--subject", str(subject),
-              "--context", case.claimed_context, "--report", case.settings.report,
-              "--judgement", case.settings.judgement])  # fmt: skip
+        call(init_argv(case, run, subject))
         for claim in scenario.claims:
             argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                     "--text", claim.text]  # fmt: skip
             if claim.value is not None:
                 argv += ["--value", json.dumps(claim.value)]
+            if claim.span is not None:
+                argv += ["--span", claim.span]
             call(argv)
+        for skip in case.skips:
+            call(["board.py", "skip", "add", "--run", str(run), "--span", skip.span,
+                  "--reason", skip.reason])  # fmt: skip
         for placed in case.files:
             target = run / placed.to
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -458,7 +532,7 @@ def run_case(case_dir: Path, keep: Path | None = None) -> list[Outcome]:
             keep if keep is not None else Path(stack.enter_context(tempfile.TemporaryDirectory()))
         )
         work.mkdir(parents=True, exist_ok=True)
-        subject = subject_file(case, work / "media")
+        subject = subject_file(case, case_dir, work / "media")
         stack.enter_context(offline_env(case_dir / "recorded"))
         return [run_scenario(case, case_dir, s, subject, work) for s in scenarios(case)]
 

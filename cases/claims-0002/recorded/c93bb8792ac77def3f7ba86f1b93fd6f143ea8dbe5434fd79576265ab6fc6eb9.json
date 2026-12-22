@@ -1,0 +1,15 @@
+{
+  "bytes": 903,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "903",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "c93bb8792ac77def3f7ba86f1b93fd6f143ea8dbe5434fd79576265ab6fc6eb9",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:34Z",
+  "request_url": "https://valley.example.com/regional/bridge-open-again",
+  "sha256": "32ee8042afc73fca7f8f362d3691d8d708dc1de505a6a2269ca6c28237eccf84",
+  "status": 200,
+  "url": "https://valley.example.com/regional/bridge-open-again"
+}

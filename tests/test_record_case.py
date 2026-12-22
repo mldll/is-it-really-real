@@ -227,7 +227,7 @@ def test_a_committed_fixture_file_can_be_the_subject(tmp_path: Path) -> None:
     case = copy_case(tmp_path, lambda d: d["media"][0].update(
         fixture="watermarks/sdxl-diffusers.png"))  # fmt: skip
     loaded = run_case.load_case(case)
-    subject = run_case.subject_file(loaded, tmp_path / "media")
+    subject = run_case.subject_file(loaded, case, tmp_path / "media")
     assert subject.name == "sdxl-diffusers.png"
     for bad in ("watermarks/../make_fixtures.py", "watermarks/none.png", "nothing"):
         bad_case = copy_case(tmp_path / bad.replace("/", "_"),

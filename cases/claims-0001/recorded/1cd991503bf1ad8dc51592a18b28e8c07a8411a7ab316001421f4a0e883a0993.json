@@ -1,0 +1,14 @@
+{
+  "bytes": 9,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "9"
+  },
+  "key": "1cd991503bf1ad8dc51592a18b28e8c07a8411a7ab316001421f4a0e883a0993",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:32Z",
+  "request_url": "https://www.factcheck.org/robots.txt",
+  "sha256": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
+  "status": 404,
+  "url": "https://www.factcheck.org/robots.txt"
+}

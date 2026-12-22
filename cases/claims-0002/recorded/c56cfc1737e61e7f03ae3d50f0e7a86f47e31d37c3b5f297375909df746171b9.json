@@ -1,0 +1,15 @@
+{
+  "bytes": 667,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "667",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "c56cfc1737e61e7f03ae3d50f0e7a86f47e31d37c3b5f297375909df746171b9",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:34Z",
+  "request_url": "https://riverton.example.net/2026/09/first-bus-over-the-bridge",
+  "sha256": "f18ef112f4b4a663e0e5151fa2a21b8ade383fbc61a34efeaa2d24bd178692f4",
+  "status": 200,
+  "url": "https://riverton.example.net/2026/09/first-bus-over-the-bridge"
+}

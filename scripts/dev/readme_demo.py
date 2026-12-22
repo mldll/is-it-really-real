@@ -100,7 +100,7 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
         raise run_case.CaseError(f"{case_dir}: the case draws no evidence image")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        subject = run_case.subject_file(case, work / "media")
+        subject = run_case.subject_file(case, case_dir, work / "media")
         run = work / "main" / run_case.RUN_ID
         values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
         shown = [(run, RUN_SHOWN), (subject, subject.name), (case_dir, f"cases/{case_dir.name}")]
@@ -132,10 +132,7 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
 
         with run_case.offline_env(case_dir / "recorded"), run_case.record_misses() as misses:
             try:
-                step(["board.py", "init", "--run", str(run), "--subject", str(subject),
-                      "--context", case.claimed_context,
-                      "--report", case.settings.report,
-                      "--judgement", case.settings.judgement])  # fmt: skip
+                step(run_case.init_argv(case, run, subject))
                 for claim in scenario.claims:
                     argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                             "--text", claim.text]  # fmt: skip

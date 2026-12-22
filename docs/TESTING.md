@@ -411,6 +411,14 @@ pipeline command, a case may place copies of `recorded/` files in the run before
 (`files`: a result page the person saved), and the subject may be a committed file under
 `tests/fixtures/` (`watermarks/sdxl-diffusers.png`) as well as a `make_fixtures.py` file.
 
+**Claims cases (M9-10).** A case with `"mode": "claims"` replays a run on a text: `board.py init
+--mode claims` with the case's `input` text, claims with their spans, `skip add`, then the claims
+scripts, the evidence and the report as above (`cases/README.md`, "Claims cases"). `record_case.py`
+takes a claims run without `--fixture` and copies its cleaned text to `input.txt`; a run whose text
+came from a fetched page (`board.py input set`) is refused. `tests/test_claims_cases.py` checks what
+the two cases show, and that each recorded answer is, byte for byte, a page of the case's
+generator, so no third-party text is stored.
+
 **Recorded agent sessions (M6-04).** With `IRR_COMMAND_LOG=<file>` set, `irr_common.cli.run_main`
 appends one canonical JSON line per script call: `script`, `argv` (the run directory as
 `{run}`, existing paths inside it as `{run}/<relative path>`, other existing paths absolute,
@@ -447,5 +455,8 @@ board's own scripts (`report.py` run again with another verdict or a new label, 
 verdict` run again, `report/report.json` deleted or changed), and compares one unlabelled
 directory of strict runs with the `irr.benchmark/1` output captured before the change
 (`tests/fixtures/bench/score-v1-golden.json` with its run-dependent values masked, and
-`score-v1-golden.md`). Both are development tooling: nothing
+`score-v1-golden.md`). Claims items (M9-10, `tests/test_score_benchmark_claims.py`) are scored from
+replays of the two claims cases beside a media run, against `score-claims-golden.json` and `.md`;
+`score-v2-golden.json` and `.md`, captured before that change, hold the output of a set without
+them. All are development tooling: nothing
 in `skills/` imports them, and the scorer makes no network call.

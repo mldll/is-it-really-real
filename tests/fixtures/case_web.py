@@ -51,12 +51,16 @@ ENTRY_FORMAT = "irr.http-entry/1"
 
 
 def page(title: str, paragraphs: list[str], *, published: str | None = None,
-         images: list[str] | None = None) -> httpx.Response:  # fmt: skip
-    """An HTML page with a title, paragraphs, optional publication date and pictures."""
+         images: list[str] | None = None,
+         reviews: list[dict[str, Any]] | None = None) -> httpx.Response:  # fmt: skip
+    """An HTML page with a title, paragraphs, optional publication date, pictures and
+    ClaimReview markup (one JSON-LD object per review)."""
     meta = f'<meta property="article:published_time" content="{published}">' if published else ""
     body = "".join(f"<p>{text}</p>" for text in paragraphs)
     pictures = "".join(f'<img src="{src}" alt="">' for src in images or [])
-    html = (f"<!doctype html><html><head><title>{title}</title>{meta}</head>"
+    markup = "".join(f'<script type="application/ld+json">{json.dumps(review)}</script>'
+                     for review in reviews or [])  # fmt: skip
+    html = (f"<!doctype html><html><head><title>{title}</title>{meta}{markup}</head>"
             f"<body><h1>{title}</h1>{pictures}{body}</body></html>")  # fmt: skip
     return httpx.Response(200, content=html.encode("utf-8"),
                           headers={"content-type": "text/html; charset=utf-8"})  # fmt: skip
@@ -182,12 +186,13 @@ def record_answers(case_dir: Path, web: FakeWeb, case: dict[str, Any],
         trial = work / case_dir.name
         trial.mkdir()
         Path(trial / "recorded").symlink_to(recorded, target_is_directory=True)
-        for name in (run_case.DRAFT_FILE, run_case.NOTE_FILE):
+        given = case.get("input", {}).get("text")  # a claims case's text
+        for name in (run_case.DRAFT_FILE, run_case.NOTE_FILE, *([given] if given else [])):
             if (case_dir / name).is_file():
                 (trial / name).write_bytes((case_dir / name).read_bytes())
         (trial / "case.json").write_text(json.dumps(case), "utf-8")
         loaded = run_case.load_case(trial)
-        subject = run_case.subject_file(loaded, work / "media")
+        subject = run_case.subject_file(loaded, trial, work / "media")
         main = run_case.scenarios(loaded)[0]
         with online(web, recorded, work / "cache"):
             outcome = run_case.run_scenario(loaded, trial, main, subject, work / "runs")

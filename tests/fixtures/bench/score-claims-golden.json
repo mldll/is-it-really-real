@@ -1,0 +1,1171 @@
+{
+  "created_at": "<created_at>",
+  "inputs": [
+    {
+      "path": "bench-set.json",
+      "sha256": "3d9dae9a4d5d7f4631d123fd7b39d6fb364e70b5341ae88f6a56d546f2b705de"
+    }
+  ],
+  "network": {
+    "requests": [],
+    "used": false
+  },
+  "params": {
+    "labels": [
+      "model-a",
+      "model-b"
+    ],
+    "set_sha256": "3d9dae9a4d5d7f4631d123fd7b39d6fb364e70b5341ae88f6a56d546f2b705de",
+    "skill_commits": [],
+    "split": "all"
+  },
+  "result": {
+    "disagreements": [
+      {
+        "agent_nearest": "CONTRADICTED",
+        "agent_outcome": "pass",
+        "agent_verdict": "MISLEADING",
+        "id": "bench-held-0104",
+        "label": "model-b",
+        "rules_outcome": "wrong",
+        "rules_verdict": "SUPPORTED",
+        "split": "held"
+      }
+    ],
+    "frozen_at": "2026-12-01",
+    "items": [
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": null,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0001",
+        "judgement": "strict",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-a",
+        "mode": "media",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0001",
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "differs": null,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0001",
+        "judgement": null,
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-b",
+        "mode": "media",
+        "outcome": "not_run",
+        "reason": "no run in the runs directory",
+        "run": null,
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "FACTCHECK_RATED"
+        ],
+        "differs": null,
+        "expected": "CONTRADICTED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/06/marlow-bay-tap-water"
+          }
+        ],
+        "id": "bench-held-0101",
+        "judgement": "strict",
+        "kind": "fact_checked",
+        "known_limits": [],
+        "label": "model-a",
+        "mode": "claims",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0101",
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": "CONTRADICTED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "differs": null,
+        "expected": "CONTRADICTED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/06/marlow-bay-tap-water"
+          }
+        ],
+        "id": "bench-held-0101",
+        "judgement": null,
+        "kind": "fact_checked",
+        "known_limits": [],
+        "label": "model-b",
+        "mode": "claims",
+        "outcome": "not_run",
+        "reason": "no run in the runs directory",
+        "run": null,
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "SOURCE_QUOTED"
+        ],
+        "differs": null,
+        "expected": "SUPPORTED",
+        "factchecks": [],
+        "id": "bench-held-0102",
+        "judgement": "strict",
+        "kind": "primary_source",
+        "known_limits": [],
+        "label": "model-a",
+        "mode": "claims",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0102",
+        "skill_commit": null,
+        "sources": [
+          {
+            "publisher": "Example Roads Office",
+            "url": "https://roads.example.org/riverton-bridge"
+          }
+        ],
+        "split": "held",
+        "verdict": "SUPPORTED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": "medium",
+        "agent_nearest": "SUPPORTED",
+        "agent_new_label": false,
+        "agent_outcome": "pass",
+        "agent_reason": null,
+        "agent_verdict": "SUPPORTED",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "SOURCE_QUOTED"
+        ],
+        "differs": false,
+        "expected": "SUPPORTED",
+        "factchecks": [],
+        "id": "bench-held-0102",
+        "judgement": "open",
+        "kind": "primary_source",
+        "known_limits": [],
+        "label": "model-b",
+        "mode": "claims",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0102",
+        "skill_commit": null,
+        "sources": [
+          {
+            "publisher": "Example Roads Office",
+            "url": "https://roads.example.org/riverton-bridge"
+          }
+        ],
+        "split": "held",
+        "verdict": "SUPPORTED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "none",
+        "deciding_gates": [],
+        "differs": null,
+        "expected": "SUPPORTED",
+        "factchecks": [],
+        "id": "bench-held-0103",
+        "judgement": "strict",
+        "kind": "primary_source",
+        "known_limits": [
+          "single-primary-source"
+        ],
+        "label": "model-a",
+        "mode": "claims",
+        "outcome": "miss",
+        "reason": null,
+        "run": "bench-held-0103",
+        "skill_commit": null,
+        "sources": [
+          {
+            "publisher": "Example Roads Office",
+            "url": "https://roads.example.org/riverton-bridge"
+          }
+        ],
+        "split": "held",
+        "verdict": "UNVERIFIED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "differs": null,
+        "expected": "SUPPORTED",
+        "factchecks": [],
+        "id": "bench-held-0103",
+        "judgement": null,
+        "kind": "primary_source",
+        "known_limits": [
+          "single-primary-source"
+        ],
+        "label": "model-b",
+        "mode": "claims",
+        "outcome": "not_run",
+        "reason": "no run in the runs directory",
+        "run": null,
+        "skill_commit": null,
+        "sources": [
+          {
+            "publisher": "Example Roads Office",
+            "url": "https://roads.example.org/riverton-bridge"
+          }
+        ],
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "SOURCE_QUOTED"
+        ],
+        "differs": null,
+        "expected": "CONTRADICTED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/06/marlow-bay-tap-water"
+          }
+        ],
+        "id": "bench-held-0104",
+        "judgement": "strict",
+        "kind": "fact_checked",
+        "known_limits": [],
+        "label": "model-a",
+        "mode": "claims",
+        "outcome": "wrong",
+        "reason": null,
+        "run": "bench-held-0104",
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": "SUPPORTED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": "low",
+        "agent_nearest": "CONTRADICTED",
+        "agent_new_label": true,
+        "agent_outcome": "pass",
+        "agent_reason": null,
+        "agent_verdict": "MISLEADING",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "SOURCE_QUOTED"
+        ],
+        "differs": true,
+        "expected": "CONTRADICTED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/06/marlow-bay-tap-water"
+          }
+        ],
+        "id": "bench-held-0104",
+        "judgement": "open",
+        "kind": "fact_checked",
+        "known_limits": [],
+        "label": "model-b",
+        "mode": "claims",
+        "outcome": "wrong",
+        "reason": null,
+        "run": "bench-held-0104",
+        "skill_commit": null,
+        "sources": [],
+        "split": "held",
+        "verdict": "SUPPORTED",
+        "verdict_sha256": "<verdict_sha256>"
+      }
+    ],
+    "labels": [
+      "model-a",
+      "model-b"
+    ],
+    "misses_by_limit": {
+      "model-a": {
+        "claims": {
+          "dev": {
+            "agent": {},
+            "rules": {}
+          },
+          "held": {
+            "agent": {},
+            "rules": {
+              "single-primary-source": [
+                "bench-held-0103"
+              ]
+            }
+          }
+        },
+        "media": {
+          "dev": {
+            "agent": {},
+            "rules": {}
+          },
+          "held": {
+            "agent": {},
+            "rules": {}
+          }
+        }
+      },
+      "model-b": {
+        "claims": {
+          "dev": {
+            "agent": {},
+            "rules": {}
+          },
+          "held": {
+            "agent": {},
+            "rules": {}
+          }
+        },
+        "media": {
+          "dev": {
+            "agent": {},
+            "rules": {}
+          },
+          "held": {
+            "agent": {},
+            "rules": {}
+          }
+        }
+      }
+    },
+    "modes": [
+      "media",
+      "claims"
+    ],
+    "set": "v1",
+    "splits": [
+      "held",
+      "dev"
+    ],
+    "spread": [
+      {
+        "distinct": 1,
+        "id": "bench-held-0001",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "rules",
+            "value": "OUT_OF_CONTEXT"
+          },
+          "model-b": {
+            "source": null,
+            "value": null
+          }
+        }
+      },
+      {
+        "distinct": 1,
+        "id": "bench-held-0101",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "rules",
+            "value": "CONTRADICTED"
+          },
+          "model-b": {
+            "source": null,
+            "value": null
+          }
+        }
+      },
+      {
+        "distinct": 1,
+        "id": "bench-held-0102",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "rules",
+            "value": "SUPPORTED"
+          },
+          "model-b": {
+            "source": "agent",
+            "value": "SUPPORTED"
+          }
+        }
+      },
+      {
+        "distinct": 1,
+        "id": "bench-held-0103",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "rules",
+            "value": "UNVERIFIED"
+          },
+          "model-b": {
+            "source": null,
+            "value": null
+          }
+        }
+      },
+      {
+        "distinct": 2,
+        "id": "bench-held-0104",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "rules",
+            "value": "SUPPORTED"
+          },
+          "model-b": {
+            "source": "agent",
+            "value": "CONTRADICTED"
+          }
+        }
+      }
+    ],
+    "totals": {
+      "model-a": {
+        "claims": {
+          "dev": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            }
+          },
+          "held": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 1,
+                  "not_run": 0,
+                  "pass": 2,
+                  "pass_also": 0,
+                  "wrong": 1
+                },
+                "decided_rate": {
+                  "high": 0.9544,
+                  "k": 3,
+                  "low": 0.3006,
+                  "n": 4,
+                  "value": 0.75
+                },
+                "items": 4,
+                "pass_rate": {
+                  "high": 0.85,
+                  "k": 2,
+                  "low": 0.15,
+                  "n": 4,
+                  "value": 0.5
+                },
+                "scored": 4,
+                "wrong_rate": {
+                  "high": 0.6994,
+                  "k": 1,
+                  "low": 0.0456,
+                  "n": 4,
+                  "value": 0.25
+                }
+              },
+              "kinds": {
+                "fact_checked": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 0,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 1
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 2,
+                    "low": 0.3424,
+                    "n": 2,
+                    "value": 1.0
+                  },
+                  "items": 2,
+                  "pass_rate": {
+                    "high": 0.9055,
+                    "k": 1,
+                    "low": 0.0945,
+                    "n": 2,
+                    "value": 0.5
+                  },
+                  "scored": 2,
+                  "wrong_rate": {
+                    "high": 0.9055,
+                    "k": 1,
+                    "low": 0.0945,
+                    "n": 2,
+                    "value": 0.5
+                  }
+                },
+                "primary_source": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 1,
+                    "not_run": 0,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": {
+                    "high": 0.9055,
+                    "k": 1,
+                    "low": 0.0945,
+                    "n": 2,
+                    "value": 0.5
+                  },
+                  "items": 2,
+                  "pass_rate": {
+                    "high": 0.9055,
+                    "k": 1,
+                    "low": 0.0945,
+                    "n": 2,
+                    "value": 0.5
+                  },
+                  "scored": 2,
+                  "wrong_rate": {
+                    "high": 0.6576,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 2,
+                    "value": 0.0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "media": {
+          "dev": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            }
+          },
+          "held": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 1,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 1,
+                  "low": 0.2065,
+                  "n": 1,
+                  "value": 1.0
+                },
+                "items": 1,
+                "pass_rate": {
+                  "high": 1.0,
+                  "k": 1,
+                  "low": 0.2065,
+                  "n": 1,
+                  "value": 1.0
+                },
+                "scored": 1,
+                "wrong_rate": {
+                  "high": 0.7935,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 1,
+                  "value": 0.0
+                }
+              },
+              "kinds": {
+                "out_of_context": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 0,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "items": 1,
+                  "pass_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "scored": 1,
+                  "wrong_rate": {
+                    "high": 0.7935,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 1,
+                    "value": 0.0
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "model-b": {
+        "claims": {
+          "dev": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            }
+          },
+          "held": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 2,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 2,
+                  "low": 0.3424,
+                  "n": 2,
+                  "value": 1.0
+                },
+                "items": 2,
+                "pass_rate": {
+                  "high": 1.0,
+                  "k": 2,
+                  "low": 0.3424,
+                  "n": 2,
+                  "value": 1.0
+                },
+                "scored": 2,
+                "wrong_rate": {
+                  "high": 0.6576,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 2,
+                  "value": 0.0
+                }
+              },
+              "kinds": {
+                "fact_checked": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 0,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "items": 1,
+                  "pass_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "scored": 1,
+                  "wrong_rate": {
+                    "high": 0.7935,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 1,
+                    "value": 0.0
+                  }
+                },
+                "primary_source": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 0,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "items": 1,
+                  "pass_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "scored": 1,
+                  "wrong_rate": {
+                    "high": 0.7935,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 1,
+                    "value": 0.0
+                  }
+                }
+              }
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 2,
+                  "pass": 1,
+                  "pass_also": 0,
+                  "wrong": 1
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 2,
+                  "low": 0.3424,
+                  "n": 2,
+                  "value": 1.0
+                },
+                "items": 4,
+                "pass_rate": {
+                  "high": 0.9055,
+                  "k": 1,
+                  "low": 0.0945,
+                  "n": 2,
+                  "value": 0.5
+                },
+                "scored": 2,
+                "wrong_rate": {
+                  "high": 0.9055,
+                  "k": 1,
+                  "low": 0.0945,
+                  "n": 2,
+                  "value": 0.5
+                }
+              },
+              "kinds": {
+                "fact_checked": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 1,
+                    "pass": 0,
+                    "pass_also": 0,
+                    "wrong": 1
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "items": 2,
+                  "pass_rate": {
+                    "high": 0.7935,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 1,
+                    "value": 0.0
+                  },
+                  "scored": 1,
+                  "wrong_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  }
+                },
+                "primary_source": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 1,
+                    "pass": 1,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "items": 2,
+                  "pass_rate": {
+                    "high": 1.0,
+                    "k": 1,
+                    "low": 0.2065,
+                    "n": 1,
+                    "value": 1.0
+                  },
+                  "scored": 1,
+                  "wrong_rate": {
+                    "high": 0.7935,
+                    "k": 0,
+                    "low": 0.0,
+                    "n": 1,
+                    "value": 0.0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "media": {
+          "dev": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            }
+          },
+          "held": {
+            "agent": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 0,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {}
+            },
+            "rules": {
+              "all": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 1,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": null,
+                "items": 1,
+                "pass_rate": null,
+                "scored": 0,
+                "wrong_rate": null
+              },
+              "kinds": {
+                "out_of_context": {
+                  "counts": {
+                    "invalid": 0,
+                    "miss": 0,
+                    "not_run": 1,
+                    "pass": 0,
+                    "pass_also": 0,
+                    "wrong": 0
+                  },
+                  "decided_rate": null,
+                  "items": 1,
+                  "pass_rate": null,
+                  "scored": 0,
+                  "wrong_rate": null
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "run_id": null,
+  "schema": "irr.benchmark/3",
+  "tool": "score_benchmark",
+  "tool_version": "<tool_version>",
+  "warnings": []
+}

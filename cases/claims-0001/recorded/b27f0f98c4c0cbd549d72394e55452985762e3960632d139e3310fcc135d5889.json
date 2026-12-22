@@ -1,0 +1,15 @@
+{
+  "bytes": 560,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "560",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "b27f0f98c4c0cbd549d72394e55452985762e3960632d139e3310fcc135d5889",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:32Z",
+  "request_url": "https://harbour-news.example.org/2026/06/water-points",
+  "sha256": "1b51ccf817be6236682b7077c904c8ee669bb716839dc6909065d0e7ae3c3d94",
+  "status": 200,
+  "url": "https://harbour-news.example.org/2026/06/water-points"
+}

@@ -1,0 +1,169 @@
+{
+  "id": "claims-0001",
+  "title": "A post says a town's tap water was cut off; a listed fact-checker's review rates it false (synthetic)",
+  "mode": "claims",
+  "license": "MIT (project; synthetic text and pages written for the case)",
+  "input": {
+    "text": "post.txt",
+    "url": "https://social.example.net/p/marlow-bay-water"
+  },
+  "settings": {
+    "report": "strict"
+  },
+  "claims": [
+    {
+      "kind": "event",
+      "text": "The council of Marlow Bay cut off the tap water in all 14,000 homes of the town in June 2026.",
+      "span": "cut off the tap water in all 14,000 homes"
+    },
+    {
+      "kind": "event",
+      "text": "The council of Marlow Bay opened three water points at the harbour in June 2026.",
+      "span": "opened three water points at the harbour"
+    }
+  ],
+  "skips": [
+    {
+      "span": "nobody up there cares about us",
+      "reason": "opinion"
+    }
+  ],
+  "pipeline": [
+    [
+      "factcheck.py",
+      "import",
+      "--run",
+      "{run}",
+      "--results",
+      "{recorded}/reviews.txt",
+      "--query",
+      "Marlow Bay tap water cut off",
+      "--out",
+      "factcheck/reviews.json"
+    ],
+    [
+      "fetch.py",
+      "--run",
+      "{run}",
+      "--candidates",
+      "factcheck/reviews.json",
+      "--top",
+      "1",
+      "--page-pictures",
+      "0",
+      "--out",
+      "pages/reviews.json"
+    ],
+    [
+      "search.py",
+      "import",
+      "--run",
+      "{run}",
+      "--results",
+      "{recorded}/results.txt",
+      "--query",
+      "Marlow Bay council water points harbour June 2026",
+      "--out",
+      "search/results.json"
+    ],
+    [
+      "fetch.py",
+      "--run",
+      "{run}",
+      "--candidates",
+      "search/results.json",
+      "--top",
+      "1",
+      "--page-pictures",
+      "0",
+      "--out",
+      "pages/results.json"
+    ],
+    [
+      "textmatch.py",
+      "--run",
+      "{run}",
+      "--fetch",
+      "pages/reviews.json",
+      "--fetch",
+      "pages/results.json"
+    ]
+  ],
+  "evidence": [
+    {
+      "target": "C1",
+      "direction": "contradicts",
+      "kind": "read",
+      "strength": 10,
+      "file": "pages/reviews.json",
+      "why": "A listed fact-checker's review of this claim rates it false",
+      "quote": "The council of Marlow Bay cut off the tap water in all 14,000 homes",
+      "pointer": "/result/items/0/claim_reviews/0"
+    },
+    {
+      "target": "C2",
+      "direction": "supports",
+      "kind": "read",
+      "strength": 5,
+      "file": "pages/1b51ccf817be6236682b7077c904c8ee669bb716839dc6909065d0e7ae3c3d94-fc36aaff.txt",
+      "why": "The local report states it",
+      "quote": "The council opened three water points at the harbour on Tuesday"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "confidence": "medium",
+    "key_gates": [
+      "FACTCHECK_RATED"
+    ]
+  },
+  "checkpoints": [
+    "The review decides C1; C2 has one source and stays open",
+    {
+      "file": "board.json",
+      "pointer": "/result/mode",
+      "equals": "claims"
+    },
+    {
+      "file": "board.json",
+      "pointer": "/result/evidence/0/origin",
+      "equals": "domain:factcheck.org"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/0/status",
+      "equals": "CONTRADICTED"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/0/origins_against",
+      "equals": [
+        "domain:factcheck.org"
+      ]
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/1/status",
+      "equals": "UNVERIFIED"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/1/origins_for",
+      "equals": [
+        "domain:example.org"
+      ]
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/input/origin",
+      "equals": "domain:example.net"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/not_checked/0/reason",
+      "equals": "opinion"
+    }
+  ],
+  "sources": [],
+  "offline": true
+}

@@ -1,0 +1,29 @@
+{
+  "id": "bench-held-0101",
+  "split": "held",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "social.example.net",
+    "date": "2026-06-02",
+    "language": "en",
+    "region": "GB",
+    "text": "[account] WARNING: the council of Marlow Bay has cut off the tap water in all 14,000 homes."
+  },
+  "prompt": "Is this true? It was posted on social.example.net on 2 June 2026: \"WARNING: the council of Marlow Bay has cut off the tap water in all 14,000 homes.\"",
+  "factchecks": [
+    {
+      "url": "https://factcheck.example.org/2026/06/marlow-bay-tap-water",
+      "publisher": "Example Fact Check",
+      "published": "2026-06-04",
+      "rating": "False"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The review found that the supply was never cut off."
+  },
+  "known_limits": [],
+  "notes": "Synthetic example under RFC 2606 domains; not a benchmark item."
+}

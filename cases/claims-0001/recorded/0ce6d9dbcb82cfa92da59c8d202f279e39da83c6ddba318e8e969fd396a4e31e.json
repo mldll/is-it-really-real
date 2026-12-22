@@ -1,0 +1,15 @@
+{
+  "bytes": 994,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "994",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "0ce6d9dbcb82cfa92da59c8d202f279e39da83c6ddba318e8e969fd396a4e31e",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:32Z",
+  "request_url": "https://www.factcheck.org/synthetic-test-page/marlow-bay-tap-water/",
+  "sha256": "7174759adf372b46d3ab70f19c3b6341483dc7ac6cdc139f8a97f1aba12fe763",
+  "status": 200,
+  "url": "https://www.factcheck.org/synthetic-test-page/marlow-bay-tap-water/"
+}
