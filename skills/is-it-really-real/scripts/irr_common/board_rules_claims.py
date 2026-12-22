@@ -214,10 +214,15 @@ class _Origins:
     `networks`: the items of a listed influence network, each with its listed domain when known
     (`NetworkSource`) or the network's id alone (an item stored as `network:<id>` that `check`
     did not trace to a listed domain). `own_input`: the supporting items whose counted origin is
-    the input's own, by origin. Neither is a gate item (`own_input` for `SUPPORTED` only)."""
+    the input's own, by origin. Neither is a gate item (`own_input` for `SUPPORTED` only).
+    `shared`: which of those facts (`network`, `input_origin`) an item has through a merge only,
+    its own site being neither on a list nor the input's: a page whose text a listed site or the
+    input shares, or that a recorded merge joins to one. It changes no count; the report must not
+    say of such a site that it is listed (M9-08)."""
 
     networks: Mapping[str, NetworkSource | str]
     own_input: Mapping[str, str]
+    shared: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # The rating class behind an item's FACTCHECK_RATED (`RunFacts.rating_classes`, M9-07).
     ratings: Mapping[str, str] = field(default_factory=dict)
 
@@ -305,6 +310,16 @@ def _input_keys(board: Board, view: _View, texts: TextFacts) -> frozenset[str]:
     return frozenset(keys)
 
 
+def _input_sites(board: Board) -> frozenset[str]:
+    """The input's own site alone, without copies or merges: the origins of its URL as given and
+    of the page its text was taken from, and their network's when the site is listed."""
+    claims_input = board.input
+    if claims_input is None:
+        return frozenset()
+    sites = {o for o in (claims_input.origin, domain_origin(claims_input.url)) if o is not None}
+    return frozenset(sites | {m.origin for o in sites if (m := network_origin(o)) is not None})
+
+
 def _merged_sets(canon: Mapping[str, str]) -> dict[str, list[str]]:
     merged: dict[str, list[str]] = {}
     for origin, root in sorted(canon.items()):  # each set in a stable order
@@ -337,7 +352,24 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
         hit = next((c for c in candidates if c in keys), None)
         if hit is not None:
             own_input[item.id] = counted if counted in keys else hit
-    return _Origins(networks=networks, own_input=own_input, ratings=dict(facts.rating_classes))
+    sites = _input_sites(board)
+    shared: dict[str, frozenset[str]] = {}
+    for item in view.evidence:
+        listed = network_origin(item.origin)
+        own = {item.origin} if listed is None else {item.origin, listed.origin}
+        through = set()
+        if item.id in networks and item.id not in known and _listed(item.origin, item.id) is None:
+            through.add("network")
+        if item.id in own_input and not own & sites:
+            through.add("input_origin")
+        if through:
+            shared[item.id] = frozenset(through)
+    return _Origins(
+        networks=networks,
+        own_input=own_input,
+        shared=shared,
+        ratings=dict(facts.rating_classes),
+    )
 
 
 def _weightless(view: _View, rules: _Origins) -> frozenset[str]:
@@ -497,7 +529,9 @@ class Uncounted:
     needs more than the note's words (the report, M9-08). `tag`: the tag that decides nothing
     (None for the two origin reasons, which take the whole item out); `network`: who lists the
     site when known; `origin`: the network's or the input's origin; `rating`: the rating's class,
-    None when unknown. It says how the rules count an item, never that its page is wrong."""
+    None when unknown; `shared`: an origin reason that comes through a merge only, the item's own
+    site being neither listed nor the input's (`_Origins.shared`). It says how the rules count an
+    item, never that its page is wrong."""
 
     item: Evidence
     reason: UncountedReason
@@ -505,6 +539,7 @@ class Uncounted:
     network: NetworkSource | None = None
     origin: str | None = None
     rating: str | None = None
+    shared: bool = False
 
 
 def _uncounted_tags(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted, str]]:
@@ -601,17 +636,20 @@ def _uncounted_origins(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted
                 f"{{ids}} {{carry}} origin {NETWORK_PREFIX}{network}, a listed influence "
                 "network, and {add} no weight and {count} for no gate"
             )
-        yield Uncounted(item, "network", network=source, origin=f"{NETWORK_PREFIX}{name}"), key
+        shared = "network" in rules.shared.get(item.id, ())
+        origin = f"{NETWORK_PREFIX}{name}"
+        yield Uncounted(item, "network", network=source, origin=origin, shared=shared), key
     for item in view.evidence:
-        origin = rules.own_input.get(item.id)
-        if origin is None:
+        own = rules.own_input.get(item.id)
+        if own is None:
             continue
         key = (
-            f"{{ids}} {{come}} from the input's own origin {origin}, which does not support its "
+            f"{{ids}} {{come}} from the input's own origin {own}, which does not support its "
             "own claims: {it} {add} no weight and {count} for no gate (an item of it that "
             "contradicts a claim still counts)"
         )
-        yield Uncounted(item, "input_origin", origin=origin), key
+        shared = "input_origin" in rules.shared.get(item.id, ())
+        yield Uncounted(item, "input_origin", origin=own, shared=shared), key
 
 
 def _origin_notes(view: _View, rules: _Origins) -> list[str]:

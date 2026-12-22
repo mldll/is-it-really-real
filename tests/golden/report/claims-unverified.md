@@ -11,7 +11,7 @@ Report mode: strict (every sentence from the board, the verdict, a cited file or
 
 The rules give: UNVERIFIED (not decided).
 
-Not decided: the evidence found neither supports every claim nor contradicts one by the rules (UNVERIFIED). This is no finding about whether the text is right.
+Not decided: the evidence cited does not meet the rules for any verdict yet (UNVERIFIED). This is no finding about whether the text is right.
 
 The verdict is about the claims listed below, by the evidence cited for them. It is no finding about the text as a whole, its author or any outlet.
 

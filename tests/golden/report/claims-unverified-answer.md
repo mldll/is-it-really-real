@@ -1,6 +1,6 @@
-The rules give: UNVERIFIED (not decided). Not decided: the evidence found neither supports every claim nor contradicts one by the rules (UNVERIFIED). This is no finding about whether the text is right.
+The rules give: UNVERIFIED (not decided). Not decided: the evidence cited does not meet the rules for any verdict yet (UNVERIFIED). This is no finding about whether the text is right.
 
-Claims:
+Claims (in the agent's words, each with its status by the rules):
 - C1 (number) UNVERIFIED: About 1,200 people were evacuated from Riverton.
 
 Not checked: 0 statement(s) of the text

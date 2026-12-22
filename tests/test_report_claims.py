@@ -20,10 +20,12 @@ from irr_common.report_claims_model import ClaimsReportResult
 from irr_common.report_text import CLAIMS_VERDICTS, load_verdict_terms
 from irr_common.rundir import RunDir
 
+from tests.conftest import record_fetch
 from tests.test_board_claims import (
     FIXED_NOW,
     SPAN_NUMBER,
     SPAN_OPINION,
+    SPAN_QUOTE,
     TEST_SCHEMA,
     URL,
     claim,
@@ -43,6 +45,7 @@ from tests.test_board_claims_networks import (
     tags_from_file,
 )
 from tests.test_report import check_golden
+from tests.textmatch_fixtures import SPAN_POST
 
 Capsys = pytest.CaptureFixture[str]
 LISTED = "https://pravda-fr.com/a"  # a VIGINUM entry
@@ -120,6 +123,12 @@ def draft(tmp_path: Path, text: str) -> str:
     return str(path)
 
 
+def undecided(tmp_path: Path) -> list[str]:
+    """The arguments of an open report whose agent leaves the claim undecided."""
+    text = draft(tmp_path, "Nothing here settles it (E1).\n")
+    return ["--text", text, "--verdict", "UNVERIFIED", "--verdict-sentence", "Nothing settles it."]
+
+
 # --- AC2: a snapshot per verdict, and every section when it has content ------------------------
 
 
@@ -190,12 +199,14 @@ def test_ac2_every_section_appears_in_order_when_it_has_content(
     run = strict_run(tmp_path, capsys)
     network_items(run, capsys)
     skip(run, capsys)
+    skip(run, capsys, SPAN_QUOTE, "private")
     result, markdown, _ = write_report(run, capsys)
     headings = re.findall(r"(?m)^## (.+)$", markdown)
     assert headings == ["Verdict", "Claims", "Not checked", "Sources on network lists", "Evidence",
                         "Why", "What is missing", "Credits and limits", "Run"]  # fmt: skip
     assert f"“{SPAN_OPINION}” (untrusted): opinion" in markdown
-    assert [n.reason for n in result.not_checked] == ["opinion"]
+    assert f"“{SPAN_QUOTE}” (untrusted): about a private person" in markdown
+    assert [n.reason for n in result.not_checked] == ["opinion", "private"]
 
 
 @pytest.mark.parametrize(
@@ -286,12 +297,101 @@ def test_ac3_a_network_source_is_attributed_and_nothing_else_is_said_of_it(
         assert word not in (markdown + answer).casefold()
 
 
+def test_ac3_a_site_merged_by_its_text_with_a_listed_one_is_not_called_listed(
+    claims: ClaimsRun, tmp_path: Path, capsys: Capsys
+) -> None:
+    """An outlet whose text a listed site also carries has no weight (11.5), but the report never
+    says that the outlet itself is on a list."""
+    body = page(body=f"{CLAIMED}. {BODIES[FALSE_URL]}")
+    for url in ("https://riverton-reporter.com/a", LISTED):
+        _, text = claims.fetch(url, body)
+        ok(claims.argv(text, CLAIMED), capsys)
+    claims.compare()
+    result, markdown, answer = write_report(claims.run, capsys, *undecided(tmp_path))
+    assert [(s.evidence, s.domain, s.shared) for s in result.network_sources] == [
+        ("E1", "pravda-fr.com", True), ("E2", "pravda-fr.com", False),
+    ]  # fmt: skip
+    for shown in (markdown, answer):
+        assert "- E1: its page counts as one source with a page of pravda-fr.com" in shown
+        assert "- E2: pravda-fr.com is listed by" in shown
+    [e1, e2] = [n.text for n in result.why.notes if n.kind == "not_counted"]
+    assert "its site is on a network list" not in e1
+    assert "Its own site is not the listed one." in e1
+    assert "its site is on a network list" in e2
+    reasons = [t.reason for e in result.evidence for t in e.tags]
+    assert reasons == [report_text.SHARED_SHORT["network"], report_text.UNCOUNTED_SHORT["network"]]
+
+
+def test_ac3_a_site_a_recorded_merge_joins_to_a_listed_one_is_not_called_listed(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    run = strict_run(tmp_path, capsys)
+    gate_item(run, capsys, ["SOURCE_QUOTED"], origin="domain:b-copy.org")
+    _, file = record_fetch(
+        run, "https://pravda-fr.com/story", "A copy.\n", requested_url="https://b-copy.org/story"
+    )
+    argv = ["origins", "merge", "--run", str(run.path), "--into", "domain:pravda-fr.com"]
+    argv += ["--from", "domain:b-copy.org", "--file", file, "--pointer", "/result/items/0"]
+    ok([*argv, "--why", "b-copy.org redirects to pravda-fr.com."], capsys)
+    result, markdown, _ = write_report(run, capsys)
+    assert [s.shared for s in result.network_sources] == [True]
+    assert "its site is on a network list" not in markdown
+
+
+def test_a_page_that_holds_the_pasted_text_is_not_called_its_source(
+    claims: ClaimsRun, tmp_path: Path, capsys: Capsys
+) -> None:
+    text = (claims.run.path / "input/text.txt").read_text(encoding="utf-8")
+    _, held = claims.fetch("https://innocent-paper.org/a", page(body=text))
+    ok(claims.argv(held, SPAN_POST), capsys)
+    claims.compare()
+    result, markdown, _ = write_report(claims.run, capsys, *undecided(tmp_path))
+    [note] = [n.text for n in result.why.notes if n.kind == "not_counted"]
+    assert "counts as one source with the checked text" in note
+    assert "the checked text's own source" not in markdown
+
+
 def test_the_section_is_absent_without_a_listed_site(tmp_path: Path, capsys: Capsys) -> None:
     run = strict_run(tmp_path, capsys)
     both_sides(run, capsys)
     result, markdown, answer = write_report(run, capsys)
     assert result.network_sources == []
     assert "network list" not in markdown + answer
+
+
+# --- The verdict sentences hold for every board they stand on -------------------------------------
+
+
+def test_contradicted_medium_with_a_high_ratio_states_no_false_reason(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """One rating decides and an item without a tag adds weight: two origins and a ratio of 400,
+    still medium (8.4 counts the deciding items' origins)."""
+    run = strict_run(tmp_path, capsys)
+    gate_item(run, capsys, ["FACTCHECK_RATED"], direction="contradicts", origin="domain:a.org")
+    gate_item(run, capsys, [], direction="contradicts", origin="domain:b.org")
+    result, _, _ = write_report(run, capsys)
+    assert (result.verdict.verdict, result.verdict.confidence) == ("CONTRADICTED", "medium")
+    assert "from one origin" not in result.verdict.sentence
+    assert "deciding evidence from two independent origins" in result.verdict.sentence
+
+
+def test_an_unverified_report_with_a_contradicted_claim_does_not_deny_it(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """With a predicate error the verdict waits although a claim's status is CONTRADICTED."""
+
+    def fails(ctx: object) -> frozenset[Any]:
+        raise KeyError("rating")
+
+    register_gate("irr.test/2", fails)
+    run = strict_run(tmp_path, capsys)
+    both_sides(run, capsys, "contradicts")
+    gate_item(run, capsys, [], origin="domain:c.org", schema="irr.test/2")
+    result, markdown, _ = write_report(run, capsys)
+    assert (result.verdict.verdict, result.claims[0].status) == ("UNVERIFIED", "CONTRADICTED")
+    assert "nor contradicts one" not in markdown
+    assert "does not meet the rules for any verdict yet" in result.verdict.sentence
 
 
 # --- AC4: refusals ------------------------------------------------------------------------------
@@ -309,6 +409,19 @@ def test_ac4_a_strict_report_stating_another_verdict_is_refused(
     text = draft(tmp_path, f"The text is {named}.\n")
     assert named in refuse_report(run, capsys, flag, text)
     write_report(run, capsys, flag, draft(tmp_path, "The text is SUPPORTED (E1, E2).\n"))
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["The post is contradicted by the evidence.", "The text is supported.",
+     "All claims are supported.", "All claims are false."],
+)  # fmt: skip
+def test_ac4_the_verdicts_own_words_in_lower_case_are_refused(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    run = claims_run(tmp_path, capsys, "--judgement", "strict", "--report", "agent")
+    claim(run, capsys)
+    refuse_report(run, capsys, "--text", draft(tmp_path, words))
 
 
 def test_ac4_an_open_label_without_nearest_is_refused(tmp_path: Path, capsys: Capsys) -> None:
@@ -439,17 +552,61 @@ def test_ac7_ratings_that_do_not_count_are_explained_in_plain_words(
     claims.review(FALSE_URL, "supports")
     claims.review(TRUE_URL, "contradicts")
     claims.compare()
-    text = draft(tmp_path, "Neither review settles it (E1, E2).\n")
-    result, _, _ = write_report(
-        claims.run, capsys, "--text", text, "--verdict", "UNVERIFIED",
-        "--verdict-sentence", "Neither review settles it.",
-    )  # fmt: skip
+    result, _, _ = write_report(claims.run, capsys, *undecided(tmp_path))
     notes = {n.text.split(" ", 1)[0]: n.text for n in result.why.notes if n.kind == "not_counted"}
     assert set(notes) == {"E1", "E2"}
     assert "gives a false rating" in notes["E1"]
     assert "does not support C1. It adds no weight." in notes["E1"]
     assert "gives a true rating, which does not contradict C1" in notes["E2"]
     assert "its weight stays in the score" in notes["E2"]
+    # AC6 on the same board: E1 adds nothing to `rank` and `show` either, E2 does.
+    path = str(claims.run.path)
+    score = verdict(claims.run, capsys).scores["C1"]
+    assert score == pytest.approx(-math.log(10))
+    [target] = json_of(["rank", "--run", path, "--json"], capsys)["targets"]
+    assert target["score"] == score
+    shown = ok(["show", "--run", path], capsys)
+    assert f"C1 {score:.3f}" in shown
+    [first] = [ln for ln in shown.splitlines() if ln.strip().startswith("E1 ")]
+    assert "(adds no weight)" in first
+
+
+def test_a_missing_comparison_is_the_only_thing_the_hints_ask_for(
+    claims: ClaimsRun, tmp_path: Path, capsys: Capsys
+) -> None:
+    """Two good sources and no textmatch run: the hints name textmatch.py, not more sources."""
+    for site, body in (("one-paper.com", FALSE_URL), ("other-paper.org", TRUE_URL)):
+        _, text = claims.fetch(f"https://{site}/a", page(body=f"{CLAIMED}. {BODIES[body]}"))
+        ok(claims.argv(text, CLAIMED), capsys)
+    result, _, _ = write_report(claims.run, capsys, *undecided(tmp_path))
+    assert result.missing
+    assert all(m.hint.startswith("Run textmatch.py") for m in result.missing), result.missing
+
+
+@pytest.mark.parametrize(
+    ("changes", "words"),
+    [
+        ({"reason": "weak_kind", "kind": "inferred"}, "it is inferred evidence"),
+        ({"reason": "weak_strength", "strength": 1.2}, "its strength 1.2 is below 1.5"),
+        ({"reason": "no_claim", "target": "C9"}, "C9 is not a claim on the board"),
+    ],
+)
+def test_ac7_the_other_reasons_in_plain_words(changes: dict[str, Any], words: str) -> None:
+    given: dict[str, Any] = {
+        "reason": "weak_kind", "tag": "SOURCE_QUOTED", "target": "C1", "direction": "supports",
+        "kind": "read", "strength": 5.0, "rating": None, "weighs": True, **changes,
+    }  # fmt: skip
+    line = report_text.uncounted_tag_line("E1", **given)
+    assert line.startswith("E1 was not counted")
+    assert words in line
+
+
+def test_a_rating_line_names_no_weight_an_item_does_not_have() -> None:
+    line = report_text.uncounted_tag_line(
+        "E1", "rating", tag="FACTCHECK_RATED", target="C1", direction="contradicts", kind="read",
+        strength=5.0, rating="true", weighs=False,
+    )  # fmt: skip
+    assert "weight" not in line
 
 
 @pytest.mark.parametrize("reason", sorted(get_args(UncountedReason)))
@@ -491,6 +648,11 @@ def _note_forms() -> list[str]:
     for text in sorted(texts):
         if text.startswith("missing: CONTRADICTED needs x, for claim"):
             forms += [text.replace("needs x", f"needs {g}") for g in gaps]
+        elif text.startswith("missing: SUPPORTED needs claim"):
+            forms += [text, *(text + g for g in gaps)]
+        elif text.startswith("open: "):
+            forms += [text, *(text.replace("SUPPORTED needs x", f"SUPPORTED needs {g}", 1)
+                              for g in gaps)]  # fmt: skip
         else:
             forms.append(text)
     assert len(gaps) >= 3
@@ -533,7 +695,37 @@ def test_a_claims_status_may_differ_from_the_verdict_when_its_claim_is_named() -
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
     check = report_text.claims_wording_violations
     assert check("C1 is SUPPORTED; C2 is CONTRADICTED.", "CONTRADICTED", statuses, TERMS) == []
-    assert check("The text is SUPPORTED.", "CONTRADICTED", statuses, TERMS) == ["SUPPORTED"]
+    assert check("The text is SUPPORTED.", "CONTRADICTED", statuses, TERMS) == [
+        '"is supported" (SUPPORTED)',
+        "SUPPORTED",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("| C1 | About 1,200 people were evacuated. They left at dawn. | SUPPORTED |", True),
+        ("| C2 | About 1,200 people were evacuated from Riverton. | SUPPORTED |", False),
+        ("SUPPORTED: C1. CONTRADICTED: C2.", True),
+        ("SUPPORTED: C1, C2.", False),
+        ("C1, the number of people who left Riverton on that night in the text, is supported.",
+         True),
+        ("As C1 holds, the whole post is true.", False),
+        ("Given C1, the text is SUPPORTED.", False),
+        ("The text is SUPPORTED: C1.", False),
+        ("C1 is a number.\n- SUPPORTED", False),
+        ("C2 is\nCONTRADICTED.", True),
+        ("C1 is SUPPORTED and C2 is CONTRADICTED.", True),
+        ("C1 is true and C2 is false.", True),
+        ("C1 is false and C2 is true.", False),
+        ("- C1 (number): SUPPORTED, two papers state it.\n- C2 (quote): CONTRADICTED.", True),
+        ("The number is not supported by a second source.", True),
+    ],
+)  # fmt: skip
+def test_a_status_is_read_by_what_it_is_said_of(text: str, passes: bool) -> None:
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    found = report_text.claims_wording_violations(text, "UNVERIFIED", statuses, TERMS)
+    assert (found == []) is passes, found
 
 
 def test_the_terms_hold_phrases_for_the_three_claims_verdicts() -> None:

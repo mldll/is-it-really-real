@@ -109,9 +109,14 @@
     "CONTRADICTED": {
       "canonical": "CONTRADICTED",
       "en": [
+        "are contradicted",
+        "are false",
+        "are not true",
+        "are wrong",
         "confirmed false",
         "has been debunked",
         "is a hoax",
+        "is contradicted",
         "is debunked",
         "is fake news",
         "is false",
@@ -132,6 +137,10 @@
       "canonical": "SUPPORTED",
       "en": [
         "all claims are true",
+        "are accurate",
+        "are supported",
+        "are true",
+        "claims are correct",
         "confirmed true",
         "is accurate",
         "is correct",
@@ -139,6 +148,7 @@
         "is factual",
         "is not a hoax",
         "is not false",
+        "is supported",
         "is true",
         "it's accurate",
         "it's correct",
@@ -152,9 +162,11 @@
     "UNVERIFIED": {
       "canonical": "UNVERIFIED",
       "en": [
+        "are unverified",
         "cannot be verified",
         "could not be verified",
         "is inconclusive",
+        "is not verified",
         "is unverified",
         "remains unverified"
       ]

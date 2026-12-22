@@ -90,17 +90,30 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   The plain words of a `not counted:` note are `report_text`'s; the note's own text in `verdict.json` is unchanged.
 - **D4. `rank` and `show` read the cited files in claims mode** (which site a page is on, its text, its rating, as the
   verdict does) and say so when `check` finds violations. Their scores include the text merges of M9-06, since
-  criterion 6 asks for the verdict's scores; EVIDENCE-RULES 11.5 said they did not, and its sentence is updated.
-- **D5. In a claims report a claim's status may be named** (`C2 is CONTRADICTED`) when it is that claim's, although the
-  verdict is another: the verdicts are also the claims' statuses. Without a claim ID before it in its sentence, a name
-  must be the verdict. A negation of another verdict is refused, as in media mode (stated cost).
+  criterion 6 asks for the verdict's scores and M9-06's D7 left the claims-mode weights of both to this task;
+  EVIDENCE-RULES 11.5 said they did not apply them, so its sentence and the test that held it are updated.
+- **D5. In a claims report a claim's status may be named** when it is that claim's, although the verdict is another: the
+  verdicts are also the claims' statuses. Read as said of a claim: every ID before it in its sentence (since the last
+  status named), its table row, or a list right after it (`SUPPORTED: C1, C3`), unless the text is the subject between
+  them (`Given C1, the text is SUPPORTED`). Otherwise a name must be the verdict. A strict run also refuses a denial of
+  the board's own verdict or status. Stated costs: a negation of another verdict, a status without its claim's ID and
+  another claim's ID beside it (`unlike C2, C1 is SUPPORTED`) are refused.
 - **D6. A new label may not be a verdict or integrity name of a media run** (`AUTHENTIC`, `MANIPULATED`, ...).
 - **D7. The answer gives the number of unchecked statements, not their words**: they may be about a private person.
 - **D8. Both settings tables are validated in every run**, so a typo in `[claims]` is exit 2 in a media run too (before,
   the table was ignored).
-- **D9. `SKILL.md`, "Settings":** the paragraph above the table is shortened by three lines, without a change of
-  meaning, to keep the file under its limit of 300 lines with the two new rows.
+- **D9. `SKILL.md`, "Settings":** the paragraph above the table is reworded and three lines shorter, to keep the file under its limit of 300 lines with the two new rows.
 - **D10. The credits** name the published network list with its licence and the reports a project-written entry cites.
+
+- **D11 (reviewer and evidence-auditor, blocking). A site joined to a listed one only by a merge** (a text a listed site also carries, a
+  recorded merge) has no weight by 11.5, but the report does not call it listed: `shared` in `network_sources`, and
+  wording of its own in the note, the tag column and the attribution line. The same for a page that holds the checked
+  text: it is not called the text's source.
+- **D12 (evidence-auditor).** An item that shows a network's origin without a listed domain in the verdict (a withdrawn
+  one) gets a line that names who lists the network (`network_origins`). The words of the text are quoted with their own
+  curly quotation marks shown straight, so they cannot close the quotation.
+- **D13.** `board.json` accepts either mode's variable as a setting's source: a claims run started before this task
+  recorded the media one.
 
 ## Outcome
 
@@ -110,12 +123,16 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
 - `irr_common/settings.py` reads `[claims]` and `IRR_CLAIMS_REPORT`/`IRR_CLAIMS_JUDGEMENT` for claims runs; `doctor.py`
   shows both tables.
 - `board.py rank` and `show` give a claims board's scores as the verdict weighs them.
-- Docs: `ARCHITECTURE.md`, `EVIDENCE-RULES.md` (11.5, 11.6: two descriptive sentences, no rule), `TESTING.md`,
+- Docs: `ARCHITECTURE.md`, `EVIDENCE-RULES.md` (11.5, 11.6: two descriptive sentences, no rule of the verdict), `TESTING.md`,
   `DEV-SETUP.md`, `SKILL.md`, `data/README.md`.
-- Tests: `tests/test_report_claims.py` with eight golden files; `test_settings.py`, `test_doctor.py`,
-  `test_board_claims.py`.
+- Tests: `tests/test_report_claims.py` with eight golden files, `tests/adversarial/test_board_m9_08_attacks.py`;
+  `test_settings.py`, `test_doctor.py`, `test_board_claims.py`.
 
 ## Follow-ups
 
+- The wording check of media mode has gaps the claims one no longer has: a denial of the board's own verdict (`not
+  OUT_OF_CONTEXT`), a verdict after a dash, and only the nearest claim ID read. In both modes a stated confidence other
+  than the board's and a new label that only resembles a verdict (`SUPPORTED_`) are not checked. To decide before M9's
+  close (evidence-auditor).
 - The claims report does not list the text searches run (`search/` records): the Interface has no such section. To
   decide with the procedure (M9-09).

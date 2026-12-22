@@ -21,7 +21,7 @@ from irr_common.board_gates import GateContext, GateTag, clear_gates_for_tests, 
 from irr_common.board_model import Board, ClaimsInput, FetchRef
 from irr_common.board_rules import VerdictReport, derive_verdict
 from irr_common.board_store import BOARD_FILE, load_board
-from irr_common.cli import run_main
+from irr_common.cli import BadInputError, run_main
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
@@ -1138,6 +1138,18 @@ def test_claims_init_reads_the_claims_settings_table(
     assert "irr.toml" in setting.source
     report_setting = load_board(run).settings["report"]
     assert (report_setting.value, report_setting.source) == ("agent", "default")
+
+
+def test_a_claims_board_from_before_its_own_variables_loads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A claims run started before M9-08 may have recorded a media variable as its source."""
+    run = claims_run(tmp_path, capsys, "--judgement", "strict")
+    edit_board(run, lambda b: b["settings"]["judgement"].update(source="env:IRR_JUDGEMENT"))
+    assert load_board(run).settings["judgement"].source == "env:IRR_JUDGEMENT"
+    edit_board(run, lambda b: b["settings"]["judgement"].update(source="env:IRR_REPORT"))
+    with pytest.raises(BadInputError):
+        load_board(run)
 
 
 def test_a_claims_conflict_is_refused_or_overridden_as_in_media_mode(

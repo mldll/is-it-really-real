@@ -36,6 +36,8 @@ __all__ = [
     "ClaimsReportResult",
     "ClaimsVerdictSection",
     "InputSection",
+    "NetworkOriginRow",
+    "NetworkRow",
     "NotCheckedRow",
 ]
 
@@ -64,6 +66,28 @@ class ClaimsVerdictSection(BaseModel):
     confidence: Confidence
     sentence: str
     not_meaning: str
+
+
+class NetworkRow(NetworkSource):
+    """A verdict's `NetworkSource`, with `shared`: the item's own site is not the listed one; its
+    page only counts as one source with a page of `domain` (near-identical text or a recorded
+    merge), so nothing is said to list the item's site."""
+
+    shared: bool
+
+
+class NetworkOriginRow(BaseModel):
+    """An item that shows a network's origin although the verdict names no listed domain for it:
+    a withdrawn one, or one whose page was not traced to a domain. `lists`: the published lists
+    of that network, so that its name never stands without them."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence: Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
+    withdrawn: bool
+    network: str
+    network_name: str
+    lists: list[str]
 
 
 class ClaimItem(BaseModel):
@@ -150,7 +174,8 @@ class ClaimsReportResult(BaseModel):
     agent_verdict: ClaimsAgentVerdict | None
     claims: list[ClaimsClaimRow]
     not_checked: list[NotCheckedRow]
-    network_sources: list[NetworkSource]
+    network_sources: list[NetworkRow]
+    network_origins: list[NetworkOriginRow]
     evidence: list[EvidenceRow]
     why: WhySection
     missing: list[MissingRow]

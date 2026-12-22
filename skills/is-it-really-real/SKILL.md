@@ -89,13 +89,13 @@ so it needs no "yes". Nothing is sent before the answer.
 
 ## Settings
 
-The person chooses the settings; a value comes from the first of five sources: (1) `board.py init
---report <mode>`: pass it when the person names a mode (in Claude Code also the argument of
-`/is-it-really-real <mode>`); (2) the environment variable; (3) the project file `irr.toml` in the
-working directory; (4) the user file `~/.config/is-it-really-real/config.toml` (`$XDG_CONFIG_HOME`
-when set, `%APPDATA%\is-it-really-real\config.toml` on Windows); (5) the default. Never change a
-setting the person did not ask for, and never write their settings files. No setting changes a
-rule: `judgement` chooses which verdict is the answer, never a rule, gate or the board's verdict.
+The first source that sets a value wins: (1) `board.py init --report <mode>`: pass it when the
+person names a mode (in Claude Code also the argument of `/is-it-really-real <mode>`); (2) the
+environment variable; (3) the project file `irr.toml` in the working directory; (4) the user file
+`~/.config/is-it-really-real/config.toml` (`$XDG_CONFIG_HOME` when set,
+`%APPDATA%\is-it-really-real\config.toml` on Windows); (5) the default. The run records it. Never
+change a setting the person did not ask for, and never write their settings files. `judgement`
+chooses which verdict is the answer, never a rule, gate or the board's verdict.
 
 | Setting | Values | Default | Variable | What it does |
 |---|---|---|---|---|

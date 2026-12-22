@@ -77,6 +77,7 @@ __all__ = [
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
     "REFUSED_LABELS",
+    "SHARED_SHORT",
     "SKIP_LINE",
     "SKIP_REASONS",
     "SKIP_WHY_LINE",
@@ -974,7 +975,7 @@ CLAIMS_VERDICT_SENTENCES: dict[tuple[ClaimsVerdict, Confidence], str] = {
     ("SUPPORTED", "medium"): (
         "Every claim is supported by the rules: for each one the cited evidence comes from at "
         "least two independent origins, with a likelihood ratio of at least 10 for the weakest "
-        "claim, below the 100 that high confidence needs (medium confidence)."
+        "claim (medium confidence; high needs a ratio of at least 100)."
     ),
     ("CONTRADICTED", "high"): (
         "At least one claim is contradicted by the rules: the cited evidence against it comes "
@@ -983,12 +984,12 @@ CLAIMS_VERDICT_SENTENCES: dict[tuple[ClaimsVerdict, Confidence], str] = {
     ),
     ("CONTRADICTED", "medium"): (
         "At least one claim is contradicted by the rules: the cited evidence against it has a "
-        "likelihood ratio of at least 10, from one origin or below the ratio of 100 that high "
-        "confidence needs (medium confidence)."
+        "likelihood ratio of at least 10 (medium confidence; high needs a ratio of at least 100 "
+        "and deciding evidence from two independent origins)."
     ),
     ("UNVERIFIED", "none"): (
-        "Not decided: the evidence found neither supports every claim nor contradicts one by "
-        "the rules (UNVERIFIED). This is no finding about whether the text is right."
+        "Not decided: the evidence cited does not meet the rules for any verdict yet "
+        "(UNVERIFIED). This is no finding about whether the text is right."
     ),
 }
 CLAIMS_NOT_MEANING = (
@@ -1021,6 +1022,15 @@ def claims_verdict_sentence(verdict: ClaimsVerdict, confidence: Confidence) -> s
     return CLAIMS_VERDICT_SENTENCES[(verdict, confidence)]
 
 
+# A note that lacks only the text comparison (`board_rules_claims.comparison_gap`, always the last
+# need listed): the sources are there, so its hint is not to find others.
+_COMPARISON = "(?:a text comparison|text comparisons) "
+_COMPARE_FOR = f"SUPPORTED needs {_COMPARISON}"
+_COMPARE_AGAINST = f"SUPPORTED needs .*; CONTRADICTED needs {_COMPARISON}"
+_COMPARE_HINT = (
+    "Run textmatch.py with every fetch output of the run, then board.py verdict again (the note "
+    "says when a page must be fetched again first): copies of one text count as one source."
+)
 # One row per form of `missing:` and `open:` note `board_rules_claims` writes; a test enumerates
 # the forms there and fails on one that matches no row or more than one.
 CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
@@ -1040,12 +1050,16 @@ CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
         "Cite stronger evidence against the claim, or evidence from another origin.",
     ),
     (
-        r"^missing: (?:CONTRADICTED|SUPPORTED) needs (?:a text comparison|text comparisons) ",
-        "Run textmatch.py with every fetch output of the run, then board.py verdict again: "
-        "copies of one text count as one source.",
+        rf"^missing: CONTRADICTED needs {_COMPARISON}",
+        _COMPARE_HINT,
     ),
     (
-        r"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: ",
+        rf"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: {_COMPARISON}",
+        _COMPARE_HINT,
+    ),
+    (
+        r"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: "
+        rf"(?!{_COMPARISON})",
         "Quote pages of two independent sources that state the claim (fetch.py, then textmatch.py "
         "over every fetch output); copies of one report, the text's own source and sites on a "
         "network list do not count.",
@@ -1055,7 +1069,12 @@ CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
         "No verdict's conditions are met by the cited evidence.",
     ),
     (
-        r"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: ",
+        rf"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: (?:{_COMPARE_FOR}|{_COMPARE_AGAINST})",
+        _COMPARE_HINT,
+    ),
+    (
+        r"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: "
+        rf"(?!{_COMPARE_FOR}|{_COMPARE_AGAINST})",
         "Two independent sources that state the claim, or that deny it, or a listed "
         "fact-checker's review of it would settle it.",
     ),
@@ -1069,14 +1088,23 @@ def claims_hint(note: str) -> str | None:
     return next((hint for pattern, hint in _CLAIMS_HINT_RES if pattern.search(note)), None)
 
 
-def network_lines(source: NetworkSource, project_lists: frozenset[str]) -> list[str]:
+def network_lines(
+    source: NetworkSource, project_lists: frozenset[str], *, shared: bool = False
+) -> list[str]:
     """Who places the item's site in the network, one sentence per kind of list (ADR-0036 section
     4 rule 1): a published list by its name, an entry of the project's own list
     (`project_lists`, the names of those) by the publishers of the reports it cites. The words
-    are the lists' and the publishers'; the skill adds none about the site."""
+    are the lists' and the publishers'; the skill adds none about the site. `shared`: the item's
+    own site is not the listed one (a merge joins their pages), and the line says so first."""
     published = [name for name in source.lists if name not in project_lists]
     publishers = list(dict.fromkeys(c.publisher for c in source.cited))
-    head = f"{source.evidence}: {source.domain} is"
+    joined = (
+        f" its page counts as one source with a page of {source.domain} (near-identical text or a "
+        "recorded merge);"
+        if shared
+        else ""
+    )
+    head = f"{source.evidence}:{joined} {source.domain} is"
     tail = f"as part of {source.network_name}."
     return [
         *([f"{head} listed by {' and '.join(published)} {tail}"] if published else []),
@@ -1084,16 +1112,44 @@ def network_lines(source: NetworkSource, project_lists: frozenset[str]) -> list[
     ]
 
 
+def network_origin_line(eid: str, name: str, lists: Sequence[str], withdrawn: bool) -> str:
+    """Who lists the network an item's origin names, when no listed domain is known for the item
+    (`report_claims_model.NetworkOriginRow`)."""
+    who = f"{eid} (withdrawn)" if withdrawn else eid
+    listed = f", a network listed by {' and '.join(lists)}" if lists else ""
+    return f"{who}: the board gives its origin as {name}{listed}."
+
+
 def uncounted_origin_line(
-    eid: str, reason: Literal["network", "input_origin"], origin: str | None, *, attributed: bool
+    eid: str,
+    reason: Literal["network", "input_origin"],
+    origin: str | None,
+    *,
+    attributed: bool,
+    shared: bool = False,
 ) -> str:
     """Why an item taken out by its origin (11.5) counts for nothing, in plain words. For a listed
-    network it names no site: section 4 of the report says who lists it (`attributed`)."""
+    network it names no site: the report's section on network lists says who lists it
+    (`attributed`). `shared`: the item's own site is not the listed one, or not the input's; only
+    a merge joins its page to one, and the line says that instead."""
     if reason == "network":
         where = "see the sources on network lists above" if attributed else f"origin {origin}"
+        if shared:
+            return (
+                f"{eid} was not counted: its page counts as one source with a page of a site on a "
+                f"network list, by near-identical text or a recorded merge ({where}). Its own site "
+                "is not the listed one. The item adds no weight and decides nothing, for or "
+                "against a claim."
+            )
         return (
             f"{eid} was not counted: its site is on a network list ({where}). Such an item adds "
             "no weight and decides nothing, for or against a claim."
+        )
+    if shared:
+        return (
+            f"{eid} was not counted: its page counts as one source with the checked text (it holds "
+            "the text or a near-identical one, or a recorded merge joins them), so it cannot "
+            "support the text's own claims. It adds no weight."
         )
     return (
         f"{eid} was not counted: it comes from the checked text's own source ({origin}), which "
@@ -1112,8 +1168,10 @@ def uncounted_tag_line(
     kind: str,
     strength: float,
     rating: str | None,
+    weighs: bool,
 ) -> str:  # fmt: skip
-    """Why a tag of an item decides nothing (8.0, 11.5), in plain words with the item's ID."""
+    """Why a tag of an item decides nothing (8.0, 11.5), in plain words with the item's ID.
+    `weighs`: the item still adds to its claim's score."""
     does = "support" if direction == "supports" else "contradict"
     if reason == "media_tag":
         return (
@@ -1134,7 +1192,8 @@ def uncounted_tag_line(
             gives = "gives a rating that is not known"
         return (
             f"{eid} does not count as a rating: the fact-check it cites {gives}, which does not "
-            f"{does} {target}. It cannot decide the claim; its weight stays in the score."
+            f"{does} {target}. It cannot decide the claim"
+            + ("; its weight stays in the score." if weighs else ".")
         )
     if reason == "weak_kind":
         return (
@@ -1161,12 +1220,82 @@ UNCOUNTED_SHORT: dict[str, str] = {
     "weak_strength": "strength below 1.5",
 }
 
+SHARED_SHORT: dict[str, str] = {
+    "network": "its page counts as one source with a listed site's",
+    "input_origin": "its page counts as one source with the checked text",
+}
+
 # "Verdict: supported", "the verdict is contradicted" (any case).
 _CLAIMS_VERDICT_LABEL = re.compile(
-    r"(?i)(?<![a-z0-9])verdict\s*(?:is\s+|:\s*|=\s*|-\s+)?"
+    r"(?i)(?<![a-z0-9])verdict\s*(?:\([^()\n]{0,40}\)\s*)?(?:is\s+|[:=\u2013\u2014-]\s*)?"
     r"(supported|contradicted|unverified)(?![a-z0-9])"
 )
 _STATUS_WORD = re.compile(r"(?<![A-Za-z0-9_])(?:SUPPORTED|CONTRADICTED|UNVERIFIED)(?![A-Za-z0-9_])")
+
+
+# Where one line of a draft ends for the reader: a blank line, or a list item, table row or
+# heading. A soft line break inside a paragraph does not end it.
+_BLOCK_BREAK = re.compile(r"\n(?=[ ]*(?:\n|[-+|#]|[0-9]+[.)] ))")
+_CLAIM_ID = re.compile(r"(?<![A-Za-z0-9_])[Cc]([1-9][0-9]*)(?![A-Za-z0-9_])")
+# "the text", "this whole post", ... with no comma or dash after it: what follows is said of the
+# text, not of a claim named earlier in the sentence.
+_OF_THE_TEXT = re.compile(
+    r"(?i)(?<![a-z])(?:the|this|that|its|whole|entire|overall)\s+(?:(?:whole|entire|overall|full)\s+)?"
+    r"(?:text|post|article|message|story|thread|tweet|statement|claims|verdict|rest)(?![a-z])"
+    r"[^,;|()\u2013\u2014]*$"
+)
+_IDS_AFTER = re.compile(
+    r"\s*:\s*(C[1-9][0-9]*(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)C[1-9][0-9]*)*)(?![A-Za-z0-9_])"
+)
+
+
+# "not SUPPORTED": what stands right before a name that is denied.
+_DENIED = re.compile(
+    r"(?i)(?:(?<![a-z])not|n['\u2019]t|(?<![a-z])never)\s+(?:yet\s+|been\s+|fully\s+)?$"
+)
+_DENIED_WORDS: tuple[tuple[ClaimsVerdict, str], ...] = (
+    ("SUPPORTED", "supported"),
+    ("CONTRADICTED", "contradicted"),
+)
+
+
+def _claims_mentions(block: str, terms: VerdictTerms) -> list[int]:
+    """Where each verdict name (any case) or listed phrase of `block` ends: a claim ID before one
+    belongs to that mention, not to a later one."""
+    lowered = block.lower()
+    ends = [m.end() for m in _STATUS_WORD.finditer(block.upper())]
+    ends += [
+        end
+        for name in CLAIMS_VERDICTS
+        for phrase in terms.claims[name]
+        for _, end in phrase_spans(lowered, phrase)
+    ]
+    return sorted(ends) if len(lowered) == len(block) == len(block.upper()) else []
+
+
+def _claims_tied(block: str, start: int, end: int, mentions: Sequence[int]) -> list[str]:
+    """The claims the name or phrase at `start`:`end` of one `block` of a draft is said of; empty
+    when it is said of the text or of nothing named. In a table row: the claims of its first cell
+    that names one. Else every claim ID before it in its sentence and after the status named
+    before it (`C2 and C1 are SUPPORTED`), unless the text is the subject since; without one,
+    the IDs of a list right after it (`SUPPORTED: C1, C3`)."""
+    if block.lstrip().startswith("|"):
+        cells = block[:start].split("|")
+        named = next((found for c in cells[:-1] if (found := _CLAIM_ID.findall(c))), [])
+        if named and not _OF_THE_TEXT.search(cells[-1]):
+            return [f"C{n}" for n in named]
+        return []
+    sentence = re.split(r"[.!?;]\s", block[:start])[-1]
+    offset = start - len(sentence)
+    since = max((m - offset for m in mentions if offset < m <= start), default=0)
+    before = sentence[since:]
+    if _OF_THE_TEXT.search(before):
+        return []
+    named = _CLAIM_ID.findall(before)
+    if not named and not _CLAIM_ID.search(sentence):
+        after = _IDS_AFTER.match(block, end)
+        named = _CLAIM_ID.findall(after.group(1)) if after is not None else []
+    return [f"C{n}" for n in named]
 
 
 def claims_wording_violations(
@@ -1180,18 +1309,22 @@ def claims_wording_violations(
 ) -> list[str]:
     """The words of `text` that name another claims-mode verdict or claim status than the board's
     (M9-08), on the text as a reader sees it, as `wording_violations` reads it. The verdicts are
-    also the claims' statuses here, so a name or phrase is read by what it is said of:
+    also the claims' statuses here, so a name or phrase is read by what it is said of
+    (`_claims_tied`):
 
-    - tied to a claim ID (`C1 is SUPPORTED`, `C2 is false`, at most `TIE_CHARS` characters after
-      the ID in the same sentence, with no other status name between), it must be that claim's
-      status;
-    - otherwise, and always after the word "verdict", it must be the verdict.
+    - said of a claim (`C1 is SUPPORTED`, `C2 is false`, the claim's table row, `SUPPORTED: C1`),
+      it must be that claim's status;
+    - otherwise (also `Given C1, the text is SUPPORTED`), and always after the word "verdict", it
+      must be the verdict.
 
     The names are matched case-sensitive as whole tokens, the phrases of
-    `data/report-verdict-terms.json` (`claims_verdicts`) on normalised text; a negation of
-    another verdict is refused too (stated cost). In an open run `also` is the second allowed
+    `data/report-verdict-terms.json` (`claims_verdicts`) on normalised text. Stated costs: a
+    negation of another verdict is refused too, and so are a claim's status without its ID
+    ("one claim is CONTRADICTED") and another claim's ID beside it ("unlike C2, C1 is
+    SUPPORTED"). In a strict run a denial of the board's own verdict or status ("C1 is not
+    SUPPORTED") is refused as well. In an open run `also` is the second allowed
     verdict (the rules' beside the agent's nearest), `label` the agent's new label, and a status
-    tied to a claim is not checked. A media-mode verdict name is not checked: the text may name
+    said of a claim is not checked. A media-mode verdict name is not checked: the text may name
     the result of the picture's own run (ADR-0036 section 1).
 
     Sorted and unique; empty when the text passes. A pass says the words match the verdict, not
@@ -1199,43 +1332,59 @@ def claims_wording_violations(
     allowed = frozenset({verdict} if also is None else {verdict, also})
     check_statuses = also is None and label is None
 
-    def passes(name: ClaimsVerdict, shown: str, at: int) -> bool:
-        claim = _tied_claim(shown, at)
-        if claim is None:
+    def passes(
+        name: ClaimsVerdict, block: str, start: int, end: int, mentions: Sequence[int]
+    ) -> bool:
+        claims = _claims_tied(block, start, end, mentions)
+        if not claims:
             return name in allowed
-        after_id = shown[max(0, at - TIE_CHARS) : at].casefold().rpartition(claim.casefold())[2]
-        if _STATUS_WORD.search(after_id.upper()):  # "C1 is SUPPORTED, so the text is SUPPORTED"
-            return name in allowed
-        return not check_statuses or statuses.get(claim) == name
+        return not check_statuses or all(statuses.get(claim) == name for claim in claims)
 
     text = _without_label(text, label)
     visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", seen_text(text)))
     names = _EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
-    for name in CLAIMS_VERDICTS:
-        for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
-            if not passes(name, names, match.start()):
-                found.add(name)
     for match in _CLAIMS_VERDICT_LABEL.finditer(names):
         named = match.group(1).upper()
         if named not in allowed:
             found.add(f'"{match.group(0).strip()}" ({named})')
-    normalised = normalize_text(visible.replace("_", ""))
-    for name in CLAIMS_VERDICTS:
-        longer = [
-            span
-            for other in CLAIMS_VERDICTS
-            if other != name
-            for phrase in terms.claims[other]
-            for span in phrase_spans(normalised, phrase)
-        ]
-        for phrase in terms.claims[name]:
-            for start, end in phrase_spans(normalised, phrase):
-                if any(s <= start and end <= e for s, e in longer):
-                    continue  # part of another verdict's longer phrase, which is read itself
-                if not passes(name, normalised, start):
-                    found.add(f'"{phrase}" ({name})')
+    for block in _BLOCK_BREAK.split(names):
+        mentions = _claims_mentions(block, terms)
+        for name in CLAIMS_VERDICTS:
+            for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", block):
+                if not passes(name, block, match.start(), match.end(), mentions):
+                    found.add(name)
+                elif check_statuses and _DENIED.search(block[: match.start()]):
+                    found.add(f'"not {name}" ({name})')
+        normalised = normalize_text(block.replace("_", ""))
+        mentions = _claims_mentions(normalised, terms)
+        for name, phrase, start, end in _claims_phrases(normalised, terms):
+            if not passes(name, normalised, start, end, mentions):
+                found.add(f'"{phrase}" ({name})')
+        for name, word in _DENIED_WORDS if check_statuses else ():
+            for match in re.finditer(rf"\b{word}\b", normalised):
+                denied = _DENIED.search(normalised[: match.start()])
+                if denied and passes(name, normalised, match.start(), match.end(), mentions):
+                    found.add(f'"not {word}" ({name})')
     return sorted(found)
+
+
+def _claims_phrases(
+    normalised: str, terms: VerdictTerms
+) -> list[tuple[ClaimsVerdict, str, int, int]]:
+    """Each listed phrase in `normalised` with the verdict it states and its place, less those
+    that are part of another verdict's longer phrase, which is read itself."""
+    spans = [
+        (name, phrase, start, end)
+        for name in CLAIMS_VERDICTS
+        for phrase in terms.claims[name]
+        for start, end in phrase_spans(normalised, phrase)
+    ]
+    return [
+        (name, phrase, start, end)
+        for name, phrase, start, end in spans
+        if not any(n != name and s <= start and end <= e for n, _, s, e in spans)
+    ]
 
 
 def _claims_rule_of(violation: str) -> str:
@@ -1247,6 +1396,8 @@ def _claims_rule_of(violation: str) -> str:
         )
     quoted, _, named = violation.rpartition(" (")
     named = named.rstrip(")")
+    if quoted.startswith('"not '):
+        return f"a denial of the board's own {named}"
     if quoted.strip('"').casefold().startswith("verdict"):
         return f"the word verdict followed by another verdict ({named})"
     return (

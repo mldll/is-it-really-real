@@ -1,6 +1,6 @@
 The rules give: CONTRADICTED (high). At least one claim is contradicted by the rules: the cited evidence against it comes from at least two independent origins, with a likelihood ratio of at least 100 (high confidence).
 
-Claims:
+Claims (in the agent's words, each with its status by the rules):
 - C1 (number) CONTRADICTED: About 1,200 people were evacuated from Riverton.
 
 Not checked: 0 statement(s) of the text

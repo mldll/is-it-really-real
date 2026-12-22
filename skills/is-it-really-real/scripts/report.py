@@ -787,7 +787,8 @@ def check_claims_wording(
             f"{flag}: the agent's text names a verdict other than {allowed}, or a claim's status "
             f"other than the board's; {len(found)} phrase(s) refused:\n"
             + "\n".join(f"  {flag} {f.text()}" for f in found),
-            hint="name the claim a status is about (C<n>), rephrase without those words (also a "
+            hint="name the claim a status is about (C<n>) before it in the same sentence, and no "
+            "other claim there; rephrase without those words (also a "
             "negation is refused), or cite the item with {{quote:E<n>}}",
             code=ExitCode.BAD_INPUT,
         )
@@ -848,7 +849,11 @@ def _run_claims(
     elif mode == "noted" and note is not None:
         raw = read_text_file(note, "--note", NOTE_CHARS)
         stored = agent(raw, NOTE_CHARS)
+        # The note is shown as one line; its paragraphs are checked apart too, so that a claim ID
+        # in one is not read with a status in the next.
         check(raw, lambda t: agent(t, NOTE_CHARS).text, "--note")
+        for part in re.split(r"\n\s*\n", raw.replace("\r\n", "\n")):
+            check(part, lambda t: agent(t, NOTE_CHARS).text, "--note")
         params["note_sha256"] = sha256_bytes(raw.encode("utf-8"))
     read: Sequence[InputRef]
     result, read = build_claims_report(

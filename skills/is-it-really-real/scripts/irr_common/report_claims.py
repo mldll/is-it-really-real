@@ -17,13 +17,14 @@ from typing import get_args
 
 import irr_common
 from irr_common import origin as origins
-from irr_common.board_model import CLAIMS_GATE_TAGS
+from irr_common.board_model import CLAIMS_GATE_TAGS, Evidence
 from irr_common.board_rules import ClaimsVerdict, VerdictReport
 from irr_common.board_rules_claims import ClaimsCounts, Uncounted, claims_counts
 from irr_common.board_store import BOARD_FILE
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef
 from irr_common.networks_model import PROJECT_LIST, NetworkSource
+from irr_common.origin import NETWORK_PREFIX
 from irr_common.report_build import (
     CLAIM_CHARS,
     NOTE_CHARS,
@@ -42,6 +43,8 @@ from irr_common.report_claims_model import (
     ClaimsReportResult,
     ClaimsVerdictSection,
     InputSection,
+    NetworkOriginRow,
+    NetworkRow,
     NotCheckedRow,
 )
 from irr_common.report_inputs import CurrentVerdict
@@ -78,6 +81,7 @@ from irr_common.report_text import (
     NOT_CHECKED_REASONS,
     NOTE_HEADING,
     OPEN_AGENT_LINE,
+    SHARED_SHORT,
     UNCOUNTED_SHORT,
     WITHDRAWN_HEADING,
     ReportMode,
@@ -86,6 +90,7 @@ from irr_common.report_text import (
     claims_verdict_sentence,
     mode_line,
     network_lines,
+    network_origin_line,
     uncounted_origin_line,
     uncounted_tag_line,
 )
@@ -162,12 +167,16 @@ def _claims(current: CurrentVerdict, counts: ClaimsCounts) -> list[ClaimsClaimRo
     ]
 
 
-def _plain(found: Uncounted) -> str:
+def _plain(found: Uncounted, weightless: frozenset[str]) -> str:
     """The plain words of one item the rules left out."""
     item = found.item
     if found.reason == "network" or found.reason == "input_origin":
         return uncounted_origin_line(
-            item.id, found.reason, found.origin, attributed=found.network is not None
+            item.id,
+            found.reason,
+            found.origin,
+            attributed=found.network is not None,
+            shared=found.shared,
         )
     return uncounted_tag_line(
         item.id,
@@ -178,6 +187,7 @@ def _plain(found: Uncounted) -> str:
         kind=item.kind,
         strength=item.strength,
         rating=found.rating,
+        weighs=item.id not in weightless,
     )
 
 
@@ -188,18 +198,21 @@ def _tag_reasons(uncounted: Sequence[Uncounted]) -> dict[tuple[str, str], str]:
     for found in uncounted:
         tags = [found.tag] if found.tag is not None else sorted(CLAIMS_GATE_TAGS)
         for tag in tags:
-            reasons.setdefault((found.item.id, str(tag)), UNCOUNTED_SHORT[found.reason])
+            words = SHARED_SHORT if found.shared else UNCOUNTED_SHORT
+            reasons.setdefault((found.item.id, str(tag)), words[found.reason])
     return reasons
 
 
 def _why(
-    report: VerdictReport, uncounted: Sequence[Uncounted]
+    report: VerdictReport, uncounted: Sequence[Uncounted], weightless: frozenset[str]
 ) -> tuple[WhySection, list[MissingRow]]:
     """The verdict's notes, with its `not counted:` notes in plain words (one per item and
     reason, where the first of them stands), and what is missing with a hint."""
     notes: list[Note] = []
     missing: list[MissingRow] = []
-    plain = [Note(kind="not_counted", text=_plain(u), untrusted=False) for u in uncounted]
+    plain = [
+        Note(kind="not_counted", text=_plain(u, weightless), untrusted=False) for u in uncounted
+    ]
     for raw in report.notes:
         kind = note_kind(raw)
         if kind == "not_counted":
@@ -214,14 +227,49 @@ def _why(
     return WhySection(deciding=report.deciding_gates, notes=notes, secondary=secondary), missing
 
 
-def _credits(sources: Sequence[NetworkSource]) -> list[Credit]:
-    """The published network lists that name a cited site (their licence asks for the credit) and
-    the reports the project's own entries cite."""
+def _network_origins(
+    evidence: Sequence[Evidence], sources: Sequence[NetworkSource]
+) -> list[NetworkOriginRow]:
+    """The items whose origin names a network but which `sources` (the verdict's) does not hold."""
+    named = {s.evidence for s in sources}
+    rows = []
+    for item in sorted(evidence, key=lambda e: _number(e.id)):
+        if item.id in named or not item.origin.startswith(NETWORK_PREFIX):
+            continue
+        found = origins.listed_network(item.origin.removeprefix(NETWORK_PREFIX))
+        if found is None:  # a network the installed lists no longer hold
+            continue
+        rows.append(
+            NetworkOriginRow(
+                evidence=item.id,
+                withdrawn=item.withdrawn is not None,
+                network=found.id,
+                network_name=found.name,
+                lists=[e.name for e in found.lists if e.id != PROJECT_LIST],
+            )
+        )
+    return rows
+
+
+def _network_credits(network: str, lists: Sequence[str]) -> list[Credit]:
+    """The credit of each of the network's published lists named in `lists` (its licence asks for
+    it)."""
+    found = origins.listed_network(network)
+    return [
+        Credit(text=f"{entry.attribution} ({entry.licence})", url=entry.url)
+        for entry in (() if found is None else found.lists)
+        if entry.name in lists and entry.attribution is not None and entry.url
+    ]
+
+
+def _credits(sources: Sequence[NetworkSource], other: Sequence[NetworkOriginRow]) -> list[Credit]:
+    """The published network lists the report names and the reports the project's own entries
+    cite."""
     found: list[Credit] = []
+    for row in other:
+        found += _network_credits(row.network, row.lists)
     for source in sources:
-        for entry in origins.network_lists(source.network):
-            if entry.name in source.lists and entry.attribution is not None and entry.url:
-                found.append(Credit(text=f"{entry.attribution} ({entry.licence})", url=entry.url))
+        found += _network_credits(source.network, source.lists)
         found += [
             Credit(text=f'{c.publisher}, "{c.title}", {c.date}', url=c.url) for c in source.cited
         ]
@@ -242,8 +290,10 @@ def build_claims_report(
     (it sets `judgement`)."""
     board, report = current.board, current.verdict.result
     counts = claims_counts(board, current.tags, current.check.run_facts)
+    shared = {u.item.id for u in counts.uncounted if u.reason == "network" and u.shared}
+    network_origins = _network_origins(board.evidence, report.network_sources)
     verdict = claims_verdict_of(report)
-    why, missing = _why(report, counts.uncounted)
+    why, missing = _why(report, counts.uncounted, counts.weightless)
     result = ClaimsReportResult(
         mode=mode,
         judgement="strict" if agent_verdict is None else "open",
@@ -260,13 +310,17 @@ def build_claims_report(
             NotCheckedRow(id=n.id, span=untrusted(n.span, SPAN_CHARS), reason=n.reason)
             for n in sorted(board.not_checked, key=lambda n: _number(n.id))
         ],
-        network_sources=report.network_sources,
+        network_sources=[
+            NetworkRow(**source.model_dump(), shared=source.evidence in shared)
+            for source in report.network_sources
+        ],
+        network_origins=network_origins,
         evidence=evidence_rows(
             current, _tag_reasons(counts.uncounted), CLAIMS_WITHDRAWN_TAG, {}, {}
         ),
         why=why,
         missing=missing,
-        credits=_credits(report.network_sources),
+        credits=_credits(report.network_sources, network_origins),
         limits=CLAIMS_LIMITS,
         run=RunSection(
             run_id=run.run_id,
@@ -345,7 +399,7 @@ def _claims_lines(r: ClaimsReportResult) -> list[str]:
         "Counted origins | Items |",
         "|---|---|---|---|---|---|---|",
         *(
-            f"| {c.id} | {c.kind} | {escape(c.text.text)} | “{escape(c.span.text)}” | "
+            f"| {c.id} | {c.kind} | {escape(c.text.text)} | {_quoted(c.span.text)} | "
             f"{c.status} | {escape(_origins(c))} | {_items(c)} |"
             for c in r.claims
         ),
@@ -355,9 +409,23 @@ def _claims_lines(r: ClaimsReportResult) -> list[str]:
 def _network_lines(r: ClaimsReportResult) -> list[str]:
     lines: list[str] = []
     for source in r.network_sources:
-        project = {e.name for e in origins.network_lists(source.network) if e.id == PROJECT_LIST}
-        lines += [f"- {escape(line)}" for line in network_lines(source, frozenset(project))]
+        network = origins.listed_network(source.network)
+        lists = () if network is None else network.lists
+        project = {e.name for e in lists if e.id == PROJECT_LIST}
+        lines += [
+            f"- {escape(line)}"
+            for line in network_lines(source, frozenset(project), shared=source.shared)
+        ]
+    for row in r.network_origins:
+        line = network_origin_line(row.evidence, row.network_name, row.lists, row.withdrawn)
+        lines.append(f"- {escape(line)}")
     return lines
+
+
+def _quoted(text: str) -> str:
+    """Untrusted words in quotation marks they cannot close: their own curly quotes are shown
+    straight (`report.json` keeps them)."""
+    return "“" + escape(text.replace("“", '"').replace("”", '"')) + "”"
 
 
 def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None) -> str:
@@ -372,12 +440,12 @@ def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None)
                 f"## {_NOT_CHECKED}",
                 "",
                 *(
-                    f"- “{escape(n.span.text)}” (untrusted): {NOT_CHECKED_REASONS[n.reason]}"
+                    f"- {_quoted(n.span.text)} (untrusted): {NOT_CHECKED_REASONS[n.reason]}"
                     for n in r.not_checked
                 ),
             ]
         )
-    if r.network_sources:
+    if r.network_sources or r.network_origins:
         sections.append([f"## {_NETWORKS}", "", *_network_lines(r)])
     sections += [
         evidence_lines(r.evidence, base, _EVIDENCE, CLAIMS_WITHDRAWN_SENTENCE),
@@ -419,13 +487,13 @@ def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str)
         lines.append(f"{rules_line(v.verdict, v.confidence, False)} {v.sentence}")
     lines += [
         "",
-        "Claims:",
+        "Claims (in the agent's words, each with its status by the rules):",
         *([f"- {c.id} ({c.kind}) {c.status}: {escape(c.text.text)}" for c in r.claims]
           or ["- none"]),
         "",
         f"Not checked: {len(r.not_checked)} statement(s) of the text",
     ]  # fmt: skip
-    if r.network_sources:
+    if r.network_sources or r.network_origins:
         lines += ["", "Sources on network lists:", *_network_lines(r)]
     lines += ["", f"Files: {code_span(report_md)}, run {code_span(run_dir)}"]
     return "\n".join(lines) + "\n"

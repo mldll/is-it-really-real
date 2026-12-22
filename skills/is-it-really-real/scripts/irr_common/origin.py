@@ -31,7 +31,7 @@ import tldextract
 from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
-from irr_common.networks_model import Citation, InfluenceNetworks, NetworkList, NetworkSource
+from irr_common.networks_model import Citation, InfluenceNetworks, Network, NetworkSource
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
@@ -512,10 +512,10 @@ def _networks() -> InfluenceNetworks:
         raise _broken(f"cannot be read: {err}") from err
 
 
-def network_lists(network: str) -> tuple[NetworkList, ...]:
-    """The source lists of the bundled network `network` (its id), in the file's order; empty for
-    a network no bundled list holds. For attribution and credits (the report, M9-08)."""
-    return next((tuple(n.lists) for n in _networks().networks if n.id == network), ())
+def listed_network(network: str) -> Network | None:
+    """The bundled network of the id `network` with its source lists, or None when no bundled list
+    holds one. For attribution and credits (the report, M9-08)."""
+    return next((n for n in _networks().networks if n.id == network), None)
 
 
 @functools.cache

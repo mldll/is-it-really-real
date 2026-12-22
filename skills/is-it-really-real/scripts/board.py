@@ -534,7 +534,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the board",
         description=(
             "Print the board (at most 25 lines; --json prints all of it). It does not check "
-            "cited files (see board.py check). In claims mode it also prints each claim's score "
+            "a media board's cited files (see board.py check). In claims mode it reads "
+            "them and prints each claim's score "
             "as the verdict weighs it and marks the items that add no weight (a site on a "
             "network list, support from the input's own source, a false rating cited as "
             "support); a score is not a verdict."
@@ -573,7 +574,8 @@ def build_parser() -> argparse.ArgumentParser:
             "its score and the groups it is made of, sorted by |score| descending, ties in "
             f"target order. A score is the sum of ln(strength) per group; T = ln(10) = {T:.3f}. "
             "A score is not a verdict and not a probability: statuses also need gate tags and "
-            "independent origins (board.py verdict). rank does not check cited files. In claims "
+            "independent origins (board.py verdict). rank does not check a media "
+            "board's cited files. In claims "
             "mode the scores are those of the verdict: an item of a site on a network list, "
             "support from the input's own source and a false rating cited as support add no "
             "weight. rank reads the cited files for that and says when check finds violations."
