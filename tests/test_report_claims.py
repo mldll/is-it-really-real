@@ -701,6 +701,15 @@ def test_a_claims_status_may_differ_from_the_verdict_when_its_claim_is_named() -
     ]
 
 
+def test_a_refused_note_names_the_line_of_the_note(tmp_path: Path, capsys: Capsys) -> None:
+    run = claims_run(tmp_path, capsys, "--judgement", "strict", "--report", "noted")
+    claim(run, capsys)
+    claim(run, capsys, kind="quote", span=SPAN_QUOTE, text="The mayor said it.")
+    both_sides(run, capsys)
+    err = refuse_report(run, capsys, "--note", draft(tmp_path, "On C1\n\n\nIt's true, all of it."))
+    assert "line 4" in err
+
+
 @pytest.mark.parametrize(
     ("text", "passes"),
     [
@@ -708,8 +717,9 @@ def test_a_claims_status_may_differ_from_the_verdict_when_its_claim_is_named() -
         ("| C2 | About 1,200 people were evacuated from Riverton. | SUPPORTED |", False),
         ("SUPPORTED: C1. CONTRADICTED: C2.", True),
         ("SUPPORTED: C1, C2.", False),
+        # Words between the claim's ID and its status: a stated cost.
         ("C1, the number of people who left Riverton on that night in the text, is supported.",
-         True),
+         False),
         ("As C1 holds, the whole post is true.", False),
         ("Given C1, the text is SUPPORTED.", False),
         ("The text is SUPPORTED: C1.", False),
@@ -718,8 +728,37 @@ def test_a_claims_status_may_differ_from_the_verdict_when_its_claim_is_named() -
         ("C1 is SUPPORTED and C2 is CONTRADICTED.", True),
         ("C1 is true and C2 is false.", True),
         ("C1 is false and C2 is true.", False),
+        ("Laut Stra\u00dfenamt ist C1 SUPPORTED und C2 CONTRADICTED.", True),
+        ("In \u0130zmir, C1 is SUPPORTED and C2 is CONTRADICTED.", True),
+        ("C1 as stated in the post is SUPPORTED.", False),
+        ("C1, the number in the text is supported by two papers.", False),
+        ("C1: the statement about evacuees is supported.", False),
+        ("C1 is in the post and the post is SUPPORTED.", False),
         ("- C1 (number): SUPPORTED, two papers state it.\n- C2 (quote): CONTRADICTED.", True),
         ("The number is not supported by a second source.", True),
+        ("C1 (the number of evacuees) is SUPPORTED: two papers state it (E1, E2).", True),
+        ("In short, claim C1 is supported by two papers, and claim 2 is contradicted.", True),
+        ("The rules find that C1 is SUPPORTED while C2 remains CONTRADICTED.", True),
+        ("The rules give UNVERIFIED: C1 is SUPPORTED, C2 is not decided.", True),
+        ("C1 is SUPPORTED, but the text is UNVERIFIED.", True),
+        ("C1 is SUPPORTED by sources that do not depend on the text.", True),
+        ("The text is UNVERIFIED, and so is C1.", False),
+        ("Both papers agree, so C1 is SUPPORTED.", True),
+        ("The text is UNVERIFIED because C1 is SUPPORTED but C2 is CONTRADICTED.", True),
+        ("> * C1\n> * SUPPORTED", False),
+        ("SUPPORTED claims: C1, C2", False),
+        ("C1 isn't true.", False),
+        ("The text and C1 are SUPPORTED.", False),
+        ("Neither the text nor C2 is SUPPORTED.", False),
+        ("All but C2 are SUPPORTED.", False),
+        ("C1 (like the text) is SUPPORTED.", False),
+        ("C1 is SUPPORTED. So is the text.", False),
+        ("C1 is SUPPORTED. So is C2.", False),
+        ("| The text | C1 | SUPPORTED |", False),
+        ("| C1 | the text is SUPPORTED |", False),
+        ("| C1, C2 | SUPPORTED |", False),
+        ("| C1 | is SUPPORTED by two papers |", True),
+        ("Claims 1 and 2 are SUPPORTED.", False),
     ],
 )  # fmt: skip
 def test_a_status_is_read_by_what_it_is_said_of(text: str, passes: bool) -> None:

@@ -83,6 +83,7 @@ from irr_common.report_text import (
     OPEN_AGENT_LINE,
     SHARED_SHORT,
     UNCOUNTED_SHORT,
+    UNLISTED_SHORT,
     WITHDRAWN_HEADING,
     ReportMode,
     VerdictTerms,
@@ -198,8 +199,10 @@ def _tag_reasons(uncounted: Sequence[Uncounted]) -> dict[tuple[str, str], str]:
     for found in uncounted:
         tags = [found.tag] if found.tag is not None else sorted(CLAIMS_GATE_TAGS)
         for tag in tags:
-            words = SHARED_SHORT if found.shared else UNCOUNTED_SHORT
-            reasons.setdefault((found.item.id, str(tag)), words[found.reason])
+            words = (SHARED_SHORT if found.shared else UNCOUNTED_SHORT)[found.reason]
+            if found.reason == "network" and found.network is None and not found.shared:
+                words = UNLISTED_SHORT
+            reasons.setdefault((found.item.id, str(tag)), words)
     return reasons
 
 

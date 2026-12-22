@@ -93,11 +93,14 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   criterion 6 asks for the verdict's scores and M9-06's D7 left the claims-mode weights of both to this task;
   EVIDENCE-RULES 11.5 said they did not apply them, so its sentence and the test that held it are updated.
 - **D5. In a claims report a claim's status may be named** when it is that claim's, although the verdict is another: the
-  verdicts are also the claims' statuses. Read as said of a claim: every ID before it in its sentence (since the last
-  status named), its table row, or a list right after it (`SUPPORTED: C1, C3`), unless the text is the subject between
-  them (`Given C1, the text is SUPPORTED`). Otherwise a name must be the verdict. A strict run also refuses a denial of
-  the board's own verdict or status. Stated costs: a negation of another verdict, a status without its claim's ID and
-  another claim's ID beside it (`unlike C2, C1 is SUPPORTED`) are refused.
+  verdicts are also the claims' statuses. The check lists the forms that are allowed, not those that are not (two
+  audits found gaps in the other way round): a name is a claim's status only right after its ID (`C1 is SUPPORTED`,
+  `C1 (number) and C2 are ...`, `C1-C3: ...`), in the claim's own table row, or before a list (`SUPPORTED: C1, C3`);
+  every claim named after it in the sentence must have that status too. Anything else must be the verdict, and said of
+  "the claims" without an ID also every claim's status. A strict run also refuses a denial of the board's own verdict or
+  status. Stated costs, each refused although it may be right: a negation of another verdict; a status without its
+  claim's ID (`one claim is ...`) or with words between (`C1, the number of people, is ...`); another claim after it
+  (`..., but not C2`). Stated limit: the lists of names and phrases are closed, so a paraphrase passes.
 - **D6. A new label may not be a verdict or integrity name of a media run** (`AUTHENTIC`, `MANIPULATED`, ...).
 - **D7. The answer gives the number of unchecked statements, not their words**: they may be about a private person.
 - **D8. Both settings tables are validated in every run**, so a typo in `[claims]` is exit 2 in a media run too (before,
@@ -113,7 +116,10 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   one) gets a line that names who lists the network (`network_origins`). The words of the text are quoted with their own
   curly quotation marks shown straight, so they cannot close the quotation.
 - **D13.** `board.json` accepts either mode's variable as a setting's source: a claims run started before this task
-  recorded the media one.
+  recorded the media one. The other way round (a media board edited by hand to a claims variable) is not refused: the
+  source changes no setting's value.
+- **D14 (evidence-auditor).** A `network:` origin that no bundled list holds is called the board's origin, not a listed
+  site; a page joined to the checked text's site is not said to hold the text.
 
 ## Outcome
 
@@ -130,8 +136,13 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
 
 ## Follow-ups
 
+- With several merges into one network, the report's line for an item can name a listed site its page does not resemble
+  itself (joined "directly or through other pages"), and the verdict's `open:` note gives such an item the listed
+  domain as its origin. Both come from the verdict's own fields (`network_sources`, notes). To decide before M9's close
+  (evidence-auditor).
 - The wording check of media mode has gaps the claims one no longer has: a denial of the board's own verdict (`not
-  OUT_OF_CONTEXT`), a verdict after a dash, and only the nearest claim ID read. In both modes a stated confidence other
+  OUT_OF_CONTEXT`), a verdict after a dash, only the nearest claim ID read, and a `*` list
+  item that is no block. In both modes a stated confidence other
   than the board's and a new label that only resembles a verdict (`SUPPORTED_`) are not checked. To decide before M9's
   close (evidence-auditor).
 - The claims report does not list the text searches run (`search/` records): the Interface has no such section. To

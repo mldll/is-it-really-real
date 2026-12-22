@@ -787,9 +787,9 @@ def check_claims_wording(
             f"{flag}: the agent's text names a verdict other than {allowed}, or a claim's status "
             f"other than the board's; {len(found)} phrase(s) refused:\n"
             + "\n".join(f"  {flag} {f.text()}" for f in found),
-            hint="name the claim a status is about (C<n>) before it in the same sentence, and no "
-            "other claim there; rephrase without those words (also a "
-            "negation is refused), or cite the item with {{quote:E<n>}}",
+            hint='write a claim\'s status as "C1 is <status>", "C1 and C2 are <status>" or in the '
+            "claim's own table row; rephrase without those words (also a negation is refused), or "
+            "cite the item with {{quote:E<n>}}",
             code=ExitCode.BAD_INPUT,
         )
 
@@ -852,8 +852,14 @@ def _run_claims(
         # The note is shown as one line; its paragraphs are checked apart too, so that a claim ID
         # in one is not read with a status in the next.
         check(raw, lambda t: agent(t, NOTE_CHARS).text, "--note")
-        for part in re.split(r"\n\s*\n", raw.replace("\r\n", "\n")):
+        whole = raw.replace("\r\n", "\n").replace("\r", "\n")
+        start = 0
+        for gap in (*re.finditer(r"\n\s*\n", whole), None):
+            end = len(whole) if gap is None else gap.start()
+            # Blank lines before the paragraph keep the line numbers of the refusal the note's.
+            part = "\n" * whole.count("\n", 0, start) + whole[start:end]
             check(part, lambda t: agent(t, NOTE_CHARS).text, "--note")
+            start = end if gap is None else gap.end()
         params["note_sha256"] = sha256_bytes(raw.encode("utf-8"))
     read: Sequence[InputRef]
     result, read = build_claims_report(

@@ -20,11 +20,13 @@ import report
 from irr_common.board_model import Board, GateTag
 from irr_common.board_rules import ClaimStatus, ClaimsVerdict, RunFacts, derive_verdict
 from irr_common.board_rules_claims import claims_counts
+from irr_common.board_store import load_board
 from irr_common.origin import network_origin
 from irr_common.report_text import claims_wording_violations, load_verdict_terms
 from irr_common.rundir import RunDir
 from irr_common.textmatch_model import TextFacts
 
+from tests.conftest import record_fetch
 from tests.test_board_claims import (
     SPAN_NUMBER,
     SPAN_QUOTE,
@@ -42,7 +44,7 @@ from tests.test_board_claims import (
     text_file,
     verdict,
 )
-from tests.test_board_claims_gates import CLAIMED, page
+from tests.test_board_claims_gates import CLAIMED, page, read_argv
 from tests.test_board_claims_gates import Run as ClaimsRun
 from tests.test_board_claims_networks import sourced_item
 from tests.test_report_claims import (
@@ -57,7 +59,8 @@ from tests.test_report_claims import (
     strict_run,
     write_report,
 )
-from tests.textmatch_fixtures import WIRE
+from tests.test_textmatch import compare, post_run
+from tests.textmatch_fixtures import SPAN_POST, WIRE
 
 Capsys = pytest.CaptureFixture[str]
 TERMS = load_verdict_terms()
@@ -265,6 +268,129 @@ def test_a_claims_run_starts_with_its_own_variables_set(
     code, out, err = cli(argv, capsys)
     assert code == 0, err
     assert f"{name.removeprefix('IRR_CLAIMS_').lower()} {value}" in out
+
+
+# Second audit (f3bc598): the rewritten wording check and the words for merged sites
+
+
+def draft_exit(run: RunDir, capsys: Capsys, tmp_path: Path, words: str) -> int:
+    """The exit code of a strict `agent` report whose draft holds these words."""
+    argv = ["--run", str(run.path), "--text", draft(tmp_path, words)]
+    return cli(argv, capsys, main=report.main)[0]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "The text, as C1 shows, is SUPPORTED.",
+        "The text (see C1) is SUPPORTED.",
+        "Given C1, the rules give SUPPORTED.",
+        "C1 is SUPPORTED, and so is the text.",
+        "All claims, C1 included, are SUPPORTED.",
+        "* C1 (two papers)\n* Overall: SUPPORTED",
+    ],
+)
+def test_a_verdict_beside_a_claim_id_is_still_a_verdict(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4: C1 is SUPPORTED, the verdict UNVERIFIED. The tie to C1 is dropped only when a listed
+    subject stands between C1 and the name without a comma or bracket; a `*` list item is no
+    block (its marker is removed as emphasis first), a `-` one is."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "C1 is SUPPORTED and so is C2.",
+        "C1 is SUPPORTED, as is C2.",
+        "SUPPORTED: C1 (E1), C2 (E2).",
+        "SUPPORTED: C1 & C2.",
+        "| C1 | SUPPORTED | C2 is SUPPORTED as well |",
+    ],
+)
+def test_the_other_claim_of_a_sentence_or_row_is_read_too(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6: C2 is UNVERIFIED. Read are the IDs before the name, else a list after it that
+    is joined by commas or `and` only; in a table row the first cell with an ID wins over the
+    cell's own."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize("words", ["C1-C3 are SUPPORTED.", "C1 to C3: SUPPORTED."])
+def test_a_range_of_claims_holds_those_between(words: str) -> None:
+    """AC4, 11.6: C2, inside the range, is UNVERIFIED."""
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "UNVERIFIED", "C3": "SUPPORTED"}
+    assert claims_wording_violations(words, "UNVERIFIED", statuses, TERMS)
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["Both claims are CONTRADICTED.", "All claims are false.", "Claim 1 is CONTRADICTED."],
+)
+def test_the_verdicts_name_is_not_every_claims_status(words: str) -> None:
+    """AC4, 11.6: one contradicted claim makes the verdict CONTRADICTED; C1 is SUPPORTED. Without
+    a `C<n>` the name is read as the verdict, although it is said of the claims."""
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    assert claims_wording_violations(words, "CONTRADICTED", statuses, TERMS)
+
+
+@pytest.mark.parametrize(
+    "words", ["Given C1, the rules give CONTRADICTED.", "The text, as C1 shows, is CONTRADICTED."]
+)
+def test_an_open_run_still_takes_no_third_verdict(words: str) -> None:
+    """ADR-0035 section 2: neither the agent's verdict (SUPPORTED) nor the rules' (UNVERIFIED)."""
+    statuses: dict[str, ClaimStatus] = {"C1": "UNVERIFIED"}
+    assert claims_wording_violations(words, "SUPPORTED", statuses, TERMS, also="UNVERIFIED")
+
+
+@pytest.mark.parametrize("words", ["C1 cannot be SUPPORTED.", "C1 is no longer SUPPORTED."])
+def test_other_denials_of_the_boards_own_status_are_refused(words: str) -> None:
+    """D5 ("a strict run also refuses a denial of the board's own verdict or status")."""
+    assert claims_wording_violations(words, "SUPPORTED", {"C1": "SUPPORTED"}, TERMS)
+
+
+@pytest.mark.parametrize("place", ["Gie\u00dfen", "Riverton"])
+def test_a_right_statement_passes_whatever_letters_it_holds(place: str) -> None:
+    """The other way round: a sharp s turns the reading of earlier names off
+    (`_claims_mentions`), so C1 is read with C2's status and a right sentence is refused."""
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "UNVERIFIED"}
+    words = f"In {place}, C1 is SUPPORTED and C2 is UNVERIFIED."
+    assert claims_wording_violations(words, "UNVERIFIED", statuses, TERMS) == []
+
+
+def test_a_page_in_no_cluster_with_the_text_is_not_said_to_hold_it(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5, D11: an outlet's story is near-identical to another page of the input's site, not to
+    the checked text, and no merge is recorded. It counts as the input's origin, but the report
+    says that "it holds the text or a near-identical one, or a recorded merge joins them"."""
+    run = post_run(tmp_path, capsys, "--url", "https://daily-post.com/post", "--judgement",
+                   "strict", "--report", "strict")  # fmt: skip
+    argv = ["claim", "add", "--run", str(run.path), "--kind", "number", "--text", f"{CLAIMED}."]
+    ok([*argv, "--span", SPAN_POST], capsys)
+    text, cited = record_fetch(run, "https://innocent-paper.org/a", WIRE)
+    _, other = record_fetch(run, "https://daily-post.com/other", WIRE)
+    ok(read_argv(run, text, CLAIMED), capsys)
+    found, _ = compare(run, capsys, [cited, other])
+    assert not any("INPUT" in cluster for cluster in found.result.clusters)
+    assert load_board(run).merges == []
+    result, _, _ = write_report(run, capsys)
+    [note] = [n.text for n in result.why.notes if n.kind == "not_counted"]
+    assert "it holds the text or a near-identical one, or a recorded merge" not in note
+
+
+def test_a_network_no_list_holds_is_not_called_listed(tmp_path: Path, capsys: Capsys) -> None:
+    """11.5: an origin `network:<id>` the agent typed, with an ID that no bundled list holds. The
+    report says "its site is on a network list" and names no list."""
+    run = strict_run(tmp_path, capsys)
+    gate_item(run, capsys, ["SOURCE_QUOTED"], origin="network:other-net")
+    result, markdown, _ = write_report(run, capsys)
+    assert result.network_sources == []
+    assert "its site is on a network list" not in markdown
 
 
 # --- Attacks that held -------------------------------------------------------------------------
