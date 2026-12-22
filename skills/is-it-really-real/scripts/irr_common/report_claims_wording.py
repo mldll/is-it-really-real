@@ -105,17 +105,20 @@ _ALONE = re.compile(
     r"\s*\b(?P<word>supported|true|correct|contradicted|false|wrong|incorrect|untrue|unverified)"
     r"(?=\s*(?:$|[.,;|)(!]))"
 )
-# The same with its reason after it ("- C2: supported by two papers"), or before its claims
-# ("Supported: C1, C2").
+# One of the three names with its reason after it ("- C2: supported since two papers print it",
+# "Overall: supported by E1"), or before its claims ("Supported: C1, C2").
+_REASON = r"(?=\s+(?:by|since|because|as)\b|\s*[:-])"
 _ALONE_BY = re.compile(
-    rf"(?:{_ID}){_KIND}\s*[:=-]\s*(?P<word>supported|contradicted|unverified)\b(?=\s+by\b)"
+    rf"(?:(?:{_ID}){_KIND}|\b(?:overall|result|answer|conclusion|verdict|status|text|post|claims))"
+    r"\s*[:=-]\s*(?P<word>supported|contradicted|unverified)\b"
 )
 _ALONE_FIRST = re.compile(
     r"\W*(?P<word>supported|true|correct|contradicted|false|wrong|incorrect|untrue|unverified)"
     rf"(?=\s*(?:claims?\s*)?[:=(|-]+\s*(?:{_ID}))"
 )
+_ALONE_OPENS = re.compile(rf"\W*(?P<word>supported|contradicted|unverified){_REASON}")
 _ALONE_UNDER = re.compile(
-    r"(?:^|[.!?]\s)\W*(?:status\W+)?(?P<word>supported|contradicted|unverified)(?=\s+by\b)"
+    rf"[.!?]\s+\W*(?:status\W+)?(?P<word>supported|contradicted|unverified){_REASON}"
 )
 _ALONE_LINE = re.compile(
     r"(?:^|[.!?]\s)\W*(?P<word>true|correct|false|wrong|incorrect|untrue)(?=\s*(?:$|[.!]))"
@@ -519,8 +522,8 @@ def _alone(
     if under or _ROW_CLAIM.match(normalised.lstrip(" >-+")):  # after the label of a claim
         patterns.append(_ALONE_UNDER)
     alone = [m for pattern in patterns for m in pattern.finditer(normalised)]
-    first = _ALONE_FIRST.match(normalised)
-    for match in alone if first is None else [*alone, first]:
+    first = (_ALONE_FIRST.match(normalised), _ALONE_OPENS.match(normalised))
+    for match in (*alone, *(m for m in first if m is not None)):
         start, end = match.span("word")
         if match[0].startswith("|") and not claims:
             continue

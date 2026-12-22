@@ -683,6 +683,28 @@ def test_the_hints_form_passes_after_a_plain_lead(
     assert draft_exit(run, capsys, tmp_path, words) == 0
 
 
+# Sixth audit (4bc6355): what D5 says against what the check does
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "**Overall:** Supported by two papers.",
+        "Text: supported by two papers.",
+        "## Overall\n\nSupported by two papers.",
+        "## Overall\n\nSupported: two papers print it.",
+    ],
+)
+def test_a_wrong_verdict_with_its_reason_after_it_is_refused(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, D5 (a new shape is a limit "unless one states a wrong verdict in plain listed words"):
+    the verdict is UNVERIFIED. `- C2: Supported by two papers` is refused (`_ALONE_BY`), the same
+    words said of the text are not."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
 # --- Attacks that held -------------------------------------------------------------------------
 
 

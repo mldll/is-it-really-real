@@ -97,22 +97,24 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   audits found gaps in the other way round): a name is a claim's status only right after its ID (`C1 is SUPPORTED`,
   `C1 (number) and C2 are ...`, `C1-C3: ...`), in the claim's own table row, or before a list (`SUPPORTED: C1, C3`);
   every claim named after it in the sentence must have that status too. Anything else must be the verdict, and
-  also the status of the claims it may mean: of every claim after "the claims", "both" or "they", and of a claim
-  named before it in the paragraph or table row, or in the heading, label or list item it stands under, unless the text
-  is named right before the name. A status in
-  small letters counts where it stands alone (`- C1: supported`, `| C1 | true |`, `Supported.`); a fact-check's own rating does not.
-  Tests run 35 sentence shapes and 15 whole layouts with every name. A strict run also refuses a denial of the board's own verdict or
-  status. Stated costs, each refused although it may be right: a negation of another verdict; a status without its
-  claim's ID (`one claim is ...`) or with words between (`C1, the number of people, is ...`); another claim after it
-  (`..., but not C2`); the right verdict in a paragraph that names a claim of another status before it, unless written as `the text is ...` (a closing
-  `Verdict: ...` below the last claim's heading is that claim's);
-  a status after another verb (`the board marks C1 as ...`); somebody's judgement in the agent's words (`Full Fact says
-  the claim is false`: cite it with `{{quote:E<n>}}`). Beside the capital names, English is read, and a few verbs and
-  conjunctions of other languages.
-  Stated limit: the lists of names, phrases and forms are closed, so a paraphrase, a hedge (`partly true`), a
-  claim named after the status in another form (`..., see C1`) or in a column's heading passes;
-  new shapes found later are accepted as limits unless one states a wrong verdict in plain listed words. The
-  report's own table of claims always shows the board's statuses beside the agent's words.
+  also the status of the claims it may mean: of every claim after "the claims", "both" or "they", and of a claim named
+  before it in the paragraph or table row since the last status, or in the heading, label or list item it stands under.
+  Two subjects right before the name are the text's: `the text is ...`, and `the verdict is ...` or `the rules give ...`
+  in a sentence that names no claim. A status in small letters counts where it stands alone (`- C1: supported`,
+  `| C1 | true |`, `Supported.`) or with its reason after a claim's ID, a label or the start of a line (`Overall:
+  supported by ...`); a fact-check's own rating does not. Tests run 35 sentence shapes and 15 whole layouts with every
+  name. A strict run also refuses a denial of the board's own verdict or status.
+  Stated costs, each refused although it may be right: a negation of another verdict; a status without its claim's ID
+  (`one claim is ...`) or with words between (`C1, the number of people, is ...`); another claim after it (`..., but
+  not C2`); the right verdict in another form than those two after a claim of another status; a `Verdict: ...` line
+  below a claim, unless it is both that claim's status and the verdict; a status after another verb (`the board marks
+  C1 as ...`); somebody's judgement in the agent's words (`Full Fact says the claim is false`: cite it with
+  `{{quote:E<n>}}`). Beside the capital names, English is read, and a few verbs and conjunctions of other languages.
+  Stated limits: the lists of names, phrases and forms are closed. A paraphrase, a hedge (`partly true`), a second status
+  given to a claim by a pronoun (`C1 is ... It is ...`), a claim named after the status in another form (`..., see C1`)
+  or in a column's heading, and a small-letter status with its reason in a table cell pass. New shapes found later are
+  accepted as limits unless a draft in the form of the hint states a wrong status or verdict. The report's own table of
+  claims always shows the board's statuses beside the agent's words.
 - **D6. A new label may not be a verdict or integrity name of a media run** (`AUTHENTIC`, `MANIPULATED`, ...).
 - **D7. The answer gives the number of unchecked statements, not their words**: they may be about a private person.
 - **D8. Both settings tables are validated in every run**, so a typo in `[claims]` is exit 2 in a media run too (before,
