@@ -36,13 +36,14 @@ _CLAIMS_VERDICT_LABEL = re.compile(
     r"(?i)(?<![a-z0-9])verdict\s*(?:\([^()\n]{0,40}\)\s*)?(?:is\s+|[:=\u2013\u2014-]\s*)?"
     r"(supported|contradicted|unverified)(?![a-z0-9])"
 )
-# A verdict's name: in capitals anywhere; in any case where a status stands alone, after a colon
-# or dash or at the start of a table cell, with nothing said after it ("C1: supported",
-# "| Supported |").
-_STATUS_WORD = re.compile(
-    r"(?<![A-Za-z0-9_])(?:SUPPORTED|CONTRADICTED|UNVERIFIED)(?![A-Za-z0-9_])"
-    r"|(?:(?<=[:|=\u2013\u2014])|(?<=[:|=\u2013\u2014] )|(?<= - ))"
-    r"(?i:supported|contradicted|unverified)(?=\s*(?:$|[.,;|)(\n]))"
+# A verdict's name in capitals, anywhere.
+_STATUS_WORD = re.compile(r"(?<![A-Za-z0-9_])(?:SUPPORTED|CONTRADICTED|UNVERIFIED)(?![A-Za-z0-9_])")
+# In any case, where a status stands alone: at the start of a line or sentence, after a colon, dash
+# or bracket, or at the start of a table cell, with nothing said after it ("C1: supported",
+# "| Supported |", "Supported. Two papers print it.").
+_STATUS_ALONE = re.compile(
+    r"(?:^[ >#+\n-]*(?:[0-9]+[.)] +)?|[:|=(\u2013\u2014]\s*| - |[.!?]\s+)"
+    r"(?P<word>(?i:supported|contradicted|unverified))(?=\s*(?:$|[.,;|)(\n]))"
 )
 
 
@@ -116,6 +117,9 @@ _ALONE_FIRST = re.compile(
 _ALONE_UNDER = re.compile(
     r"(?:^|[.!?]\s)\W*(?:status\W+)?(?P<word>supported|contradicted|unverified)(?=\s+by\b)"
 )
+_ALONE_LINE = re.compile(
+    r"(?:^|[.!?]\s)\W*(?P<word>true|correct|false|wrong|incorrect|untrue)(?=\s*(?:$|[.!]))"
+)
 _ALONE_NAMES: dict[str, ClaimsVerdict] = {
     **dict.fromkeys(("supported", "true", "correct"), "SUPPORTED"),
     **dict.fromkeys(("contradicted", "false", "wrong", "incorrect", "untrue"), "CONTRADICTED"),
@@ -134,7 +138,7 @@ _ENDS_WITH_TEXT = re.compile(rf"(?i){_THE_TEXT}\s*$")
 # What may stand right before the claim IDs, when something does.
 _LEAD_END = re.compile(
     r"(?i)(?:(?P<part>[,:(\u2013\u2014-]|\b(?:and|but|or|while|whereas|und|aber))"
-    r"|\b(?:that|because|since|although|though|so|only|ist|sind))\s*$"
+    r"|\b(?:that|because|since|although|though|so|only|if|therefore|thus|hence|yet|here|means?|says?|finds?|shows?|ist|sind))\s*$"
 )
 _ADVERBIAL = re.compile(
     r"(?i)\s*(?:in|at|on|by|for|from|with|after|according|here|thus|so|therefore|however|still|laut)\b"
@@ -165,6 +169,11 @@ _RULES_GIVE = re.compile(
 )
 _FOR_IDS = re.compile(rf"(?i)\bfor\s+({_ID_LIST})")
 _ONLY_STATUS = re.compile(rf"(?i)\W*(?:(?:the\s+)?status\b)?\s*(?:{_ONE_IS}|[:=\u2013\u2014-])?\s*")
+# "Result: ", "Verdict: " as a label below a claim's heading or list item.
+_RESULT_LABEL = re.compile(
+    r"(?i)\W*(?:the\s+)?(?:result|verdict|outcome|rating)\s*[:=\u2013\u2014-]\s*"
+)
+_CELL_ENDS_WITH_ID = re.compile(rf"(?i)(?P<words>[^()]*\w)\s*\(\s*{_ID_LIST}\s*\)\s*")
 _ROW_CLAIM = re.compile(
     rf"(?i)\s*(?P<ids>{_ID_LIST})\s*(?:$|[:.,\u2013\u2014-](?P<rest>.*)$)", re.S
 )
@@ -262,11 +271,20 @@ def _tied_matches(before: str) -> Iterator[re.Match[str]]:
             yield match
 
 
-def _row_claims(cell: str) -> re.Match[str] | None:
-    """The claims a table row is about: its first cell is their IDs, alone or with the claim's
-    words after them (`C1: 1,200 evacuated`)."""
+def _row_claims(cell: str) -> bool:
+    """Whether a table cell gives the claims its row is about: their IDs, alone, with the claim's
+    words after them (`C1: 1,200 evacuated`), or in brackets after the words (`The number (C1)`)."""
     match = _ROW_CLAIM.match(cell)
-    return None if match is None or _TEXT_SUBJECT.search(match.group("rest") or "") else match
+    if match is not None:
+        return _TEXT_SUBJECT.search(match.group("rest") or "") is None
+    words = _CELL_ENDS_WITH_ID.fullmatch(cell)
+    return words is not None and _ENDS_WITH_TEXT.search(words.group("words")) is None
+
+
+def _opens_with_status(before: str, cells: Sequence[str]) -> bool:
+    """Whether nothing but a label of the status stands before a name in its sentence."""
+    label = _ONLY_STATUS.fullmatch(before) or _RESULT_LABEL.fullmatch(before)
+    return not cells and label is not None
 
 
 def _verb(said: str) -> str:
@@ -330,7 +348,7 @@ def _read(
         ids = _claim_ids(tied.group("ids"))
     elif row:
         ids = row
-    elif not cells and _ONLY_STATUS.fullmatch(before) and first and (label or under):
+    elif first and _opens_with_status(before, cells) and (label or under):
         ids = _claim_ids(block[start:low]) or under  # "C1 (number). SUPPORTED by two papers"
     elif not re.search(r"\w", before) and re.match(
         rf"(?i)\s*(?:claims?\s*)?[:(]\s*(?:{_ID})", after
@@ -419,7 +437,7 @@ def claims_wording_violations(
       the block stands under.
 
     The names are matched as whole tokens in capitals; in any case, `true` and `false` included,
-    where a status stands alone (`_STATUS_WORD`, `_ALONE`); the phrases of
+    where a status stands alone (`_STATUS_ALONE`, `_ALONE`); the phrases of
     `data/report-verdict-terms.json` (`claims_verdicts`) on normalised text. Stated costs: refused
     too are a negation of another verdict, a claim's status without its ID ("one claim is
     CONTRADICTED"), one with words between that differs from the verdict ("C1, the number, is
@@ -455,7 +473,9 @@ def claims_wording_violations(
     for block, under in _headed_blocks(names):
         # Character by character, so that every place stays the block's (`İ` lowers to two).
         lowered = "".join(low if len(low := ch.lower()) == 1 else ch for ch in block)
-        spelled = [_Mention(_verdict(m[0]), *m.span()) for m in _STATUS_WORD.finditer(block)]
+        spans = {m.span() for m in _STATUS_WORD.finditer(block)}
+        spans |= {m.span("word") for m in _STATUS_ALONE.finditer(block)}
+        spelled = [_Mention(_verdict(block[a:b]), a, b) for a, b in sorted(spans)]
         mentions = sorted(
             {*spelled, *(m for _, m in _claims_phrases(lowered, terms))}, key=lambda m: m[1:]
         )
@@ -495,7 +515,7 @@ def _alone(
         for c in normalised.split("|")[1:]
     )
     found = []
-    patterns = [_ALONE, _ALONE_BY]
+    patterns = [_ALONE, _ALONE_BY, _ALONE_LINE]
     if under or _ROW_CLAIM.match(normalised.lstrip(" >-+")):  # after the label of a claim
         patterns.append(_ALONE_UNDER)
     alone = [m for pattern in patterns for m in pattern.finditer(normalised)]

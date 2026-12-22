@@ -623,6 +623,66 @@ def test_an_overall_line_after_the_last_claims_section_is_the_texts() -> None:
     assert claims_wording_violations(words, "CONTRADICTED", statuses, TERMS) == []
 
 
+# Fifth audit (543d634): whole drafts, each filled with every status in three letter cases
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "C1 is SUPPORTED. C2 is UNVERIFIED.\n\n## Overall\n\nSupported.",
+        "**Supported**\n\nTwo papers state both claims.",
+        "## C2: the quote\n\nSupported. Two papers print it.",
+        "### C2: the quote (Supported)\n\nTwo papers print it.",
+        "- C2 (Supported): two papers print it.",
+    ],
+)
+def test_a_status_that_is_a_whole_line_or_sentence_is_read_in_any_case(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, D5 ("a status in small letters counts where it stands alone"): C2 and the verdict are
+    UNVERIFIED. The name alone on its line, in its sentence or in brackets is not read unless it
+    is in capitals, so even another verdict passes."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "- C1: number\n  - Result: CONTRADICTED\n- C2: the quote\n  - Result: CONTRADICTED",
+        "- C1: 1,200 people left\n  - Verdict: CONTRADICTED",
+        "## C1: the number\n\n**Verdict:** CONTRADICTED\n\nE3 gives 300.",
+    ],
+)
+def test_a_result_line_under_a_claim_is_the_claims(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6, D5 (the status "of a claim named ... in the heading, label or list item it
+    stands under, unless the text is named right before"): C1 is SUPPORTED. `_RULES_GIVE` returns
+    without the claims the block stands under."""
+    run = supported_and_contradicted(tmp_path, capsys)
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "E1 and E2 are independent. Therefore C1 is SUPPORTED.",
+        "E1 and E2 are independent, which means C1 is SUPPORTED.",
+        "The board says C1 is SUPPORTED.",
+        "The text is UNVERIFIED, even if C1 is SUPPORTED.",
+        "| Claim | Status |\n|---|---|\n| The number (C1) | SUPPORTED |",
+    ],
+)
+def test_the_hints_form_passes_after_a_plain_lead(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """D5 and the hint ("C1 is <status>", "in the claim's own table row"): each draft is right and
+    already in that form, and the refusal tells the author to write what is there."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 0
+
+
 # --- Attacks that held -------------------------------------------------------------------------
 
 
