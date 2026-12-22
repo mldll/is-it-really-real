@@ -1,0 +1,15 @@
+{
+  "bytes": 789,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "789",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "17eb5f67fcd92f67b836e6eac05b2b853055fc721322bfd3eb6448ab1e9d2ca0",
+  "method": "GET",
+  "recorded_at": "2026-12-22T14:44:34Z",
+  "request_url": "https://www.example.org/news/riverton-bridge-reopens",
+  "sha256": "ef0a762c0cfde35c19a3c060c8adee9ae35f3a44b434f2b4803f5a227fe4b666",
+  "status": 200,
+  "url": "https://www.example.org/news/riverton-bridge-reopens"
+}

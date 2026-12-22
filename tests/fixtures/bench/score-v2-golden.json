@@ -1,0 +1,684 @@
+{
+  "created_at": "<created_at>",
+  "inputs": [
+    {
+      "path": "bench-set.json",
+      "sha256": "0de07fa622bf5b14f233fe133b1a449bf91c10cfd65164203b62f1d433d16720"
+    }
+  ],
+  "network": {
+    "requests": [],
+    "used": false
+  },
+  "params": {
+    "labels": [
+      "model-a",
+      "model-b"
+    ],
+    "set_sha256": "0de07fa622bf5b14f233fe133b1a449bf91c10cfd65164203b62f1d433d16720",
+    "skill_commits": [],
+    "split": "all"
+  },
+  "result": {
+    "disagreements": [
+      {
+        "agent_nearest": "AI_GENERATED",
+        "agent_outcome": "wrong",
+        "agent_verdict": "AI_GENERATED",
+        "id": "bench-held-0001",
+        "label": "model-b",
+        "rules_outcome": "pass",
+        "rules_verdict": "OUT_OF_CONTEXT",
+        "split": "held"
+      }
+    ],
+    "frozen_at": "2026-12-01",
+    "items": [
+      {
+        "agent_confidence": "medium",
+        "agent_nearest": "OUT_OF_CONTEXT",
+        "agent_new_label": false,
+        "agent_outcome": "pass",
+        "agent_reason": null,
+        "agent_verdict": "OUT_OF_CONTEXT",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": false,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0001",
+        "judgement": "open",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-a",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0001",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": "medium",
+        "agent_nearest": "AI_GENERATED",
+        "agent_new_label": false,
+        "agent_outcome": "wrong",
+        "agent_reason": null,
+        "agent_verdict": "AI_GENERATED",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": true,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0001",
+        "judgement": "open",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-b",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0001",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": "medium",
+        "agent_nearest": "OUT_OF_CONTEXT",
+        "agent_new_label": false,
+        "agent_outcome": "pass",
+        "agent_reason": null,
+        "agent_verdict": "OUT_OF_CONTEXT",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": false,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0002",
+        "judgement": "open",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-a",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0002",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": null,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0002",
+        "judgement": "strict",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-b",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0002",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": "medium",
+        "agent_nearest": "OUT_OF_CONTEXT",
+        "agent_new_label": false,
+        "agent_outcome": "pass",
+        "agent_reason": null,
+        "agent_verdict": "OUT_OF_CONTEXT",
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "differs": false,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0003",
+        "judgement": "open",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-a",
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0003",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "agent_confidence": null,
+        "agent_nearest": null,
+        "agent_new_label": null,
+        "agent_outcome": null,
+        "agent_reason": null,
+        "agent_verdict": null,
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "differs": null,
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0003",
+        "judgement": null,
+        "kind": "out_of_context",
+        "known_limits": [],
+        "label": "model-b",
+        "outcome": "not_run",
+        "reason": "no run in the runs directory",
+        "run": null,
+        "skill_commit": null,
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      }
+    ],
+    "labels": [
+      "model-a",
+      "model-b"
+    ],
+    "misses_by_limit": {
+      "model-a": {
+        "dev": {
+          "agent": {},
+          "rules": {}
+        },
+        "held": {
+          "agent": {},
+          "rules": {}
+        }
+      },
+      "model-b": {
+        "dev": {
+          "agent": {},
+          "rules": {}
+        },
+        "held": {
+          "agent": {},
+          "rules": {}
+        }
+      }
+    },
+    "set": "v1",
+    "splits": [
+      "held",
+      "dev"
+    ],
+    "spread": [
+      {
+        "distinct": 2,
+        "id": "bench-held-0001",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "agent",
+            "value": "OUT_OF_CONTEXT"
+          },
+          "model-b": {
+            "source": "agent",
+            "value": "AI_GENERATED"
+          }
+        }
+      },
+      {
+        "distinct": 1,
+        "id": "bench-held-0002",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "agent",
+            "value": "OUT_OF_CONTEXT"
+          },
+          "model-b": {
+            "source": "rules",
+            "value": "OUT_OF_CONTEXT"
+          }
+        }
+      },
+      {
+        "distinct": 1,
+        "id": "bench-held-0003",
+        "split": "held",
+        "values": {
+          "model-a": {
+            "source": "agent",
+            "value": "OUT_OF_CONTEXT"
+          },
+          "model-b": {
+            "source": null,
+            "value": null
+          }
+        }
+      }
+    ],
+    "totals": {
+      "model-a": {
+        "dev": {
+          "agent": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 0,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": null,
+              "items": 0,
+              "pass_rate": null,
+              "scored": 0,
+              "wrong_rate": null
+            },
+            "kinds": {}
+          },
+          "rules": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 0,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": null,
+              "items": 0,
+              "pass_rate": null,
+              "scored": 0,
+              "wrong_rate": null
+            },
+            "kinds": {}
+          }
+        },
+        "held": {
+          "agent": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 3,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": {
+                "high": 1.0,
+                "k": 3,
+                "low": 0.4385,
+                "n": 3,
+                "value": 1.0
+              },
+              "items": 3,
+              "pass_rate": {
+                "high": 1.0,
+                "k": 3,
+                "low": 0.4385,
+                "n": 3,
+                "value": 1.0
+              },
+              "scored": 3,
+              "wrong_rate": {
+                "high": 0.5615,
+                "k": 0,
+                "low": 0.0,
+                "n": 3,
+                "value": 0.0
+              }
+            },
+            "kinds": {
+              "out_of_context": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 3,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 3,
+                  "low": 0.4385,
+                  "n": 3,
+                  "value": 1.0
+                },
+                "items": 3,
+                "pass_rate": {
+                  "high": 1.0,
+                  "k": 3,
+                  "low": 0.4385,
+                  "n": 3,
+                  "value": 1.0
+                },
+                "scored": 3,
+                "wrong_rate": {
+                  "high": 0.5615,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 3,
+                  "value": 0.0
+                }
+              }
+            }
+          },
+          "rules": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 3,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": {
+                "high": 1.0,
+                "k": 3,
+                "low": 0.4385,
+                "n": 3,
+                "value": 1.0
+              },
+              "items": 3,
+              "pass_rate": {
+                "high": 1.0,
+                "k": 3,
+                "low": 0.4385,
+                "n": 3,
+                "value": 1.0
+              },
+              "scored": 3,
+              "wrong_rate": {
+                "high": 0.5615,
+                "k": 0,
+                "low": 0.0,
+                "n": 3,
+                "value": 0.0
+              }
+            },
+            "kinds": {
+              "out_of_context": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 3,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 3,
+                  "low": 0.4385,
+                  "n": 3,
+                  "value": 1.0
+                },
+                "items": 3,
+                "pass_rate": {
+                  "high": 1.0,
+                  "k": 3,
+                  "low": 0.4385,
+                  "n": 3,
+                  "value": 1.0
+                },
+                "scored": 3,
+                "wrong_rate": {
+                  "high": 0.5615,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 3,
+                  "value": 0.0
+                }
+              }
+            }
+          }
+        }
+      },
+      "model-b": {
+        "dev": {
+          "agent": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 0,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": null,
+              "items": 0,
+              "pass_rate": null,
+              "scored": 0,
+              "wrong_rate": null
+            },
+            "kinds": {}
+          },
+          "rules": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 0,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": null,
+              "items": 0,
+              "pass_rate": null,
+              "scored": 0,
+              "wrong_rate": null
+            },
+            "kinds": {}
+          }
+        },
+        "held": {
+          "agent": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 0,
+                "pass": 0,
+                "pass_also": 0,
+                "wrong": 1
+              },
+              "decided_rate": {
+                "high": 1.0,
+                "k": 1,
+                "low": 0.2065,
+                "n": 1,
+                "value": 1.0
+              },
+              "items": 1,
+              "pass_rate": {
+                "high": 0.7935,
+                "k": 0,
+                "low": 0.0,
+                "n": 1,
+                "value": 0.0
+              },
+              "scored": 1,
+              "wrong_rate": {
+                "high": 1.0,
+                "k": 1,
+                "low": 0.2065,
+                "n": 1,
+                "value": 1.0
+              }
+            },
+            "kinds": {
+              "out_of_context": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 0,
+                  "pass": 0,
+                  "pass_also": 0,
+                  "wrong": 1
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 1,
+                  "low": 0.2065,
+                  "n": 1,
+                  "value": 1.0
+                },
+                "items": 1,
+                "pass_rate": {
+                  "high": 0.7935,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 1,
+                  "value": 0.0
+                },
+                "scored": 1,
+                "wrong_rate": {
+                  "high": 1.0,
+                  "k": 1,
+                  "low": 0.2065,
+                  "n": 1,
+                  "value": 1.0
+                }
+              }
+            }
+          },
+          "rules": {
+            "all": {
+              "counts": {
+                "invalid": 0,
+                "miss": 0,
+                "not_run": 1,
+                "pass": 2,
+                "pass_also": 0,
+                "wrong": 0
+              },
+              "decided_rate": {
+                "high": 1.0,
+                "k": 2,
+                "low": 0.3424,
+                "n": 2,
+                "value": 1.0
+              },
+              "items": 3,
+              "pass_rate": {
+                "high": 1.0,
+                "k": 2,
+                "low": 0.3424,
+                "n": 2,
+                "value": 1.0
+              },
+              "scored": 2,
+              "wrong_rate": {
+                "high": 0.6576,
+                "k": 0,
+                "low": 0.0,
+                "n": 2,
+                "value": 0.0
+              }
+            },
+            "kinds": {
+              "out_of_context": {
+                "counts": {
+                  "invalid": 0,
+                  "miss": 0,
+                  "not_run": 1,
+                  "pass": 2,
+                  "pass_also": 0,
+                  "wrong": 0
+                },
+                "decided_rate": {
+                  "high": 1.0,
+                  "k": 2,
+                  "low": 0.3424,
+                  "n": 2,
+                  "value": 1.0
+                },
+                "items": 3,
+                "pass_rate": {
+                  "high": 1.0,
+                  "k": 2,
+                  "low": 0.3424,
+                  "n": 2,
+                  "value": 1.0
+                },
+                "scored": 2,
+                "wrong_rate": {
+                  "high": 0.6576,
+                  "k": 0,
+                  "low": 0.0,
+                  "n": 2,
+                  "value": 0.0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "run_id": null,
+  "schema": "irr.benchmark/2",
+  "tool": "score_benchmark",
+  "tool_version": "<tool_version>",
+  "warnings": []
+}

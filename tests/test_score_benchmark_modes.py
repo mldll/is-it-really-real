@@ -21,7 +21,6 @@ import run_case
 import score_benchmark
 from bench_case import UsageError
 from irr_common import envelope, outputs
-from irr_common.envelope import Envelope
 from score_benchmark import BenchmarkResult, BenchmarkResult2, RunsSource
 
 from tests.conftest import REPO_ROOT
@@ -38,6 +37,8 @@ from tests.test_score_benchmark import (
 
 GOLDEN_JSON = REPO_ROOT / "tests" / "fixtures" / "bench" / "score-v1-golden.json"
 GOLDEN_MD = REPO_ROOT / "tests" / "fixtures" / "bench" / "score-v1-golden.md"
+GOLDEN_V2_JSON = REPO_ROOT / "tests" / "fixtures" / "bench" / "score-v2-golden.json"
+GOLDEN_V2_MD = REPO_ROOT / "tests" / "fixtures" / "bench" / "score-v2-golden.md"
 BENCHMARK_MD = REPO_ROOT / "docs" / "BENCHMARK.md"
 RESULTS_SHA256 = "81173b21aaf2675cc809162f54affbd3287fb82da4b6602adcc2e6520d8542f2"  # before M8-05
 REPORT_JSON = "report/report.json"
@@ -124,19 +125,19 @@ def staged(source: Path, runs: Path, name: str, change: Callable[[Path], object]
 
 def labelled(
     set_path: Path, *sources: tuple[str | None, Path], split: str = "all"
-) -> Envelope[BenchmarkResult] | Envelope[BenchmarkResult2]:
+) -> score_benchmark.Scored:
     return score_benchmark.score_runs(
         set_path, [RunsSource(label, path) for label, path in sources], split
     )
 
 
-def v2(doc: Envelope[BenchmarkResult] | Envelope[BenchmarkResult2]) -> BenchmarkResult2:
+def v2(doc: score_benchmark.Scored) -> BenchmarkResult2:
     assert doc.schema_ == score_benchmark.SCHEMA_V2
     assert isinstance(doc.result, BenchmarkResult2)
     return doc.result
 
 
-def normalised(doc: Envelope[BenchmarkResult]) -> dict[str, Any]:
+def normalised(doc: score_benchmark.Scored) -> dict[str, Any]:
     """The JSON with the values that change between runs replaced (as in the golden file)."""
     data: dict[str, Any] = json.loads(score_benchmark.dumps(doc))
     data["created_at"] = "<created_at>"
@@ -432,6 +433,17 @@ def test_the_two_label_markdown_and_summary(
                     "### Spread"):  # fmt: skip
         assert heading in text
     assert "(rules)" in text
+
+
+@pytest.mark.slow
+def test_a_media_set_gives_the_v2_bytes_of_before_claims_items(
+    two_labels: tuple[Path, Path, Path],
+) -> None:
+    """M9-10: the goldens were written by the scorer before it knew claims items."""
+    set_path, a, b = two_labels
+    doc = labelled(set_path, ("model-a", a), ("model-b", b))
+    assert normalised(doc) == json.loads(GOLDEN_V2_JSON.read_text("utf-8"))
+    assert score_benchmark.render_markdown(doc) == GOLDEN_V2_MD.read_text("utf-8")
 
 
 @pytest.mark.slow

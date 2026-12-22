@@ -3,8 +3,10 @@
 A benchmark item is `cases/bench-<split>-<NNNN>/case.json` (split `held` or `dev`): the
 circulating media by URL and SHA-256, the public post, the prompt a run starts from, the
 fact-checks and the verdict their rating gives (`cases/README.md`, "Benchmark items"). No media,
-page or recording is stored with an item. `cases/bench-set.json` freezes the set: each item's ID
-with the SHA-256 of its `case.json` bytes, so an item is never edited after its run.
+page or recording is stored with an item. A claims item (`"mode": "claims"`, M9-10, ADR-0036
+section 9) has no media: the post's text is what a run checks, and a true claim may name its
+primary source (`sources`) instead of a fact-check. `cases/bench-set.json` freezes the set: each
+item's ID with the SHA-256 of its `case.json` bytes, so an item is never edited after its run.
 
 `check` validates every `cases/bench-*` directory (a valid `case.json` whose `id` is the
 directory's name, and no file but `case.json` and an optional `README.md`) and, when a set file
@@ -39,9 +41,12 @@ from pydantic import (
 )
 
 __all__ = [
+    "CLAIMS_KINDS",
+    "CLAIMS_KNOWN_LIMITS",
     "ITEM_ID_RE",
     "KINDS",
     "KNOWN_LIMITS",
+    "MODES",
     "SPLITS",
     "BenchItem",
     "BenchSet",
@@ -60,8 +65,13 @@ ITEM_ID_RE = r"^bench-(held|dev)-[0-9]{4}$"
 EDITED_HINT = "an item is never edited after its run; add a new item"
 
 Split = Literal["held", "dev"]
+Mode = Literal["media", "claims"]
 Kind = Literal["out_of_context", "ai_generated", "edited", "video", "genuine"]
+# How a claims item's expected verdict is known: a fact-check's rating, or the primary source
+# that states a true claim (ADR-0036 section 9).
+ClaimsKind = Literal["fact_checked", "primary_source"]
 DecidedVerdict = Literal["AUTHENTIC", "OUT_OF_CONTEXT", "MANIPULATED", "AI_GENERATED"]
+DecidedClaimsVerdict = Literal["SUPPORTED", "CONTRADICTED"]
 # Declared before a run, never after (ADR-0033 section 2). A miss is grouped under each limit
 # its item declares, so a known gap is measured rather than hidden.
 KnownLimit = Literal[
@@ -72,9 +82,18 @@ KnownLimit = Literal[
     "no-earlier-copy-online",  # no earlier copy of the file is known to be online
     "review-in-other-language",  # the review is in another language than the post
 ]
+# The limits a claims item may declare.
+ClaimsKnownLimit = Literal[
+    "review-refuses-fetch",
+    "review-in-other-language",
+    "single-primary-source",  # only the primary source states the claim: SUPPORTED needs two
+]
 KNOWN_LIMITS: tuple[str, ...] = get_args(KnownLimit)
+CLAIMS_KNOWN_LIMITS: tuple[str, ...] = get_args(ClaimsKnownLimit)
 SPLITS: tuple[str, ...] = get_args(Split)
+MODES: tuple[str, ...] = get_args(Mode)
 KINDS: tuple[str, ...] = get_args(Kind)
+CLAIMS_KINDS: tuple[str, ...] = get_args(ClaimsKind)
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
@@ -129,11 +148,21 @@ class BenchFactcheck(_Model):
     rating: Text  # as the review shows it
 
 
-class BenchExpected(_Model):
-    """The verdict the fact-check's rating gives (ADR-0033 section 2), never the skill's own
-    result. `also_correct` lists other decided verdicts the review supports."""
+class BenchSource(_Model):
+    """The primary source that states a claims item's true claim (an office's table, a
+    transcript): where the expected verdict comes from when no fact-check rated the claim."""
 
-    verdict: DecidedVerdict
+    url: Url
+    publisher: Text
+    published: date
+
+
+class BenchExpected(_Model):
+    """The verdict the fact-check's rating gives (ADR-0033 section 2), or a claims item's
+    primary source, never the skill's own result. `also_correct` lists other decided verdicts
+    the review supports (a media item only: a claims item has two, one the denial of the other)."""
+
+    verdict: DecidedVerdict | DecidedClaimsVerdict
     also_correct: Annotated[list[DecidedVerdict], AfterValidator(_unique)]
     rationale: Text
 
@@ -145,17 +174,20 @@ class BenchExpected(_Model):
 
 
 class BenchItem(_Model):
-    """One benchmark item (`cases/bench-<split>-<NNNN>/case.json`). Every field is required."""
+    """One benchmark item (`cases/bench-<split>-<NNNN>/case.json`). Every field of the item's
+    mode is required; `mode` is left out of a media item (the frozen items have none)."""
 
     id: Annotated[str, StringConstraints(pattern=ITEM_ID_RE)]
     split: Split
-    kind: Kind
-    media: Annotated[list[BenchMedia], Field(min_length=1)]
+    mode: Mode = "media"
+    kind: Kind | ClaimsKind
+    media: list[BenchMedia] = []  # a media item only: at least one
     post: BenchPost
     prompt: PublicText
-    factchecks: Annotated[list[BenchFactcheck], Field(min_length=1)]
+    factchecks: list[BenchFactcheck]  # at least one, except for kind `primary_source`
+    sources: list[BenchSource] = []  # kind `primary_source` only: at least one
     expected: BenchExpected
-    known_limits: Annotated[list[KnownLimit], AfterValidator(_unique)]
+    known_limits: Annotated[list[KnownLimit | ClaimsKnownLimit], AfterValidator(_unique)]
     notes: str
 
     @model_validator(mode="after")
@@ -164,6 +196,34 @@ class BenchItem(_Model):
             raise ValueError(f"id {self.id} does not name split {self.split}")
         if self.kind == "video" and not any(m.type == "video" for m in self.media):
             raise ValueError("an item of kind video needs a media entry of type video")
+        return self
+
+    @model_validator(mode="after")
+    def _values_of_the_mode(self) -> BenchItem:
+        """The kind, the verdicts, the limits and the fields are those of the item's mode."""
+        claims = self.mode == "claims"
+        kinds, verdicts, limits = (
+            (CLAIMS_KINDS, get_args(DecidedClaimsVerdict), CLAIMS_KNOWN_LIMITS)
+            if claims
+            else (KINDS, get_args(DecidedVerdict), KNOWN_LIMITS)
+        )
+        if self.kind not in kinds:
+            raise ValueError(f"kind {self.kind} is not of a {self.mode} item")
+        if self.expected.verdict not in verdicts:
+            raise ValueError(f"verdict {self.expected.verdict} is not of a {self.mode} item")
+        if other := [limit for limit in self.known_limits if limit not in limits]:
+            raise ValueError(f"known limit {other[0]} is not of a {self.mode} item")
+        if claims == bool(self.media):
+            raise ValueError("a media item needs media, and a claims item has none")
+        if claims and self.expected.also_correct:
+            raise ValueError("a claims item has no also_correct")
+        primary = self.kind == "primary_source"
+        if primary != bool(self.sources):
+            raise ValueError("sources are given exactly for an item of kind primary_source")
+        if primary and self.expected.verdict != "SUPPORTED":
+            raise ValueError("an item of kind primary_source expects SUPPORTED")
+        if not primary and not self.factchecks:
+            raise ValueError("the item needs at least one fact-check")
         return self
 
 

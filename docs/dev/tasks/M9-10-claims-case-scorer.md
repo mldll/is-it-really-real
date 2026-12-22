@@ -1,6 +1,6 @@
 # M9-10: A claims-mode regression case and the scorer for claims runs
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M9-09
 - Read first: `docs/decisions/0036-claims-mode.md` (section 9), ADR-0033, `docs/BENCHMARK.md`, `cases/README.md`,
@@ -53,6 +53,36 @@ Real claims and their runs (M9-11, the maintainer's machine).
 
 ## Decisions
 
+- **D1. The fact-checker's page is synthetic, under a real listed address.** `FACTCHECK_RATED` needs a site of the
+  bundled list, which holds no reserved domain, so `claims-0001` serves its review under `factcheck.org` (as the tests
+  of M9-07 do). The page's title and text say that it is a test page which no fact-checker published, and a test
+  checks it. Every other address is an RFC 2606 domain (`cases/README.md`, "Claims cases").
+- **D2. A variant shows that the merge matters.** `claims-0002` has three supporting pages with two origins; its variant
+  `copies-only` cites the two copies alone and is `UNVERIFIED`.
+- **D3. Both cases are strict runs.** `run_case.py` does not replay an open run's agent flags, for media either
+  (B-355). The scorer's tests make an open claims run from `claims-0002`.
+- **D4. `record_case.py` refuses a text taken from a fetched page** (`board.py input set`): the case's `input` is a
+  text file, and replaying the fetch as the input's source would need a second form of `input`.
+- **D5. `irr.benchmark/3` for a set with a claims item, whatever the split.** Totals and misses are by label, mode, split;
+  `disagreements` and `spread` are per item and need no mode. `/1` and `/2` are unchanged: `/2` is compared with a
+  golden written by the scorer before this change.
+- **D6. Claims item kinds** `fact_checked` and `primary_source` (ADR-0036 section 9: half rated by fact-checks, half true
+  claims from primary sources). `also_correct` stays empty: with two decided verdicts, listing the other would
+  leave no `wrong` outcome.
+- **D7. One new known limit, `single-primary-source`,** for claims items only: `SUPPORTED` needs two origins, so a true
+  claim that only its primary source states is a miss by design (`docs/LIMITATIONS.md`). Three limits apply to
+  claims items; the media list is unchanged.
+
 ## Outcome
 
+- `cases/claims-0001` (`CONTRADICTED`) and `cases/claims-0002` (`SUPPORTED`, variant `UNVERIFIED`), with generators
+  `tests/fixtures/case_claims_0001.py` and `case_claims_0002.py`.
+- `run_case.py` and `record_case.py` replay and record claims runs; each mode's fields are refused in the other.
+- `bench_case.py` takes claims items; `score_benchmark.py` scores them beside media items, per mode, judgement and
+  label.
+- Docs: `docs/BENCHMARK.md` ("Claims items"), `cases/README.md`, `docs/TESTING.md`. No skill code changed.
+
 ## Follow-ups
+
+- The pilot (M9-11) needs a set file of its own that lists its items: `cases/bench-set.json` (`v1`) is frozen.
+- `record_case.py` cannot record a claims run that started from a link (D4) - by: when such a run is worth a case.

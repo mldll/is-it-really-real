@@ -161,6 +161,29 @@ tables of "Results" below, unchanged. Any other input gives `irr.benchmark/2`:
 The Markdown gives one table per label and split, the totals with a "Scored by" column, and the
 sections "Disagreements" and "Spread".
 
+### Claims items
+
+An item can also be a text (claims mode, [ADR-0036](decisions/0036-claims-mode.md) section 9): its
+`case.json` says `"mode": "claims"`, holds no media, and a run starts from the item's `prompt` alone
+(format: `cases/README.md`, "Claims items"). No claims item is in set `v1`, and none has been run
+for a published result.
+
+- **The expected verdict** is `CONTRADICTED` or `SUPPORTED`, never `UNVERIFIED`. For kind
+  `fact_checked` it comes from the fact-check's rating of the claim; for kind `primary_source`, a
+  true claim taken from a primary source, it is `SUPPORTED`, and the item names that source. There
+  is no `also_correct`: each of the two verdicts denies the other.
+- **The outcomes** are those above on the three claims verdicts: `pass`, `miss` for `UNVERIFIED`,
+  `wrong` for the opposite verdict. An open run is scored twice, the agent's own label (such as
+  `MISLEADING`) by its nearest verdict.
+- **A run must be of its item's mode.** A media run of a claims item, or the reverse, is `invalid`.
+- **Never added together.** A set may list items of both modes, and one call scores them. The output
+  is then `irr.benchmark/3`: as `irr.benchmark/2`, with each row's `mode` and `sources`, and the
+  totals and misses of each mode apart. `disagreements` and `spread` are per item and cover both. A
+  set without claims items gives the output it gave before.
+
+A `SUPPORTED` that passes says that independent sources state the claims as the fact-check or the
+primary source does; it does not say that the text as a whole is fair or complete.
+
 ## Known limits
 
 An item may declare limits from a closed list before it is run, never after. Misses are reported
@@ -175,6 +198,10 @@ gap is measured rather than hidden. A declared limit does not change the expecte
 | `colour-shifted-original` | the earlier original is known only in shifted colours |
 | `no-earlier-copy-online` | no earlier copy of the file is known to be online |
 | `review-in-other-language` | the review is in another language than the post |
+| `single-primary-source` | claims items only: no source but the primary one is known to state the claim, and `SUPPORTED` needs two independent origins |
+
+A claims item may declare `review-refuses-fetch`, `review-in-other-language` and
+`single-primary-source`; the other limits are about pictures and videos.
 
 ## What is published
 

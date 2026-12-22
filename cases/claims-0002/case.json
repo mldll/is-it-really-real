@@ -1,0 +1,176 @@
+{
+  "id": "claims-0002",
+  "title": "A message says a bridge reopened; two independent pages and one syndicated copy support it (synthetic)",
+  "mode": "claims",
+  "license": "MIT (project; synthetic text and pages written for the case)",
+  "input": {
+    "text": "post.txt",
+    "transcribed": true
+  },
+  "settings": {
+    "report": "noted"
+  },
+  "claims": [
+    {
+      "kind": "event",
+      "text": "The bridge at Riverton reopened on 4 September 2026.",
+      "span": "the Riverton bridge reopened on 4 September 2026"
+    }
+  ],
+  "skips": [
+    {
+      "span": "About time, if you ask me",
+      "reason": "opinion"
+    }
+  ],
+  "pipeline": [
+    [
+      "search.py",
+      "import",
+      "--run",
+      "{run}",
+      "--results",
+      "{recorded}/results.txt",
+      "--query",
+      "Riverton bridge reopened September 2026",
+      "--out",
+      "search/results.json"
+    ],
+    [
+      "fetch.py",
+      "--run",
+      "{run}",
+      "--candidates",
+      "search/results.json",
+      "--top",
+      "3",
+      "--page-pictures",
+      "0",
+      "--out",
+      "pages/results.json"
+    ],
+    [
+      "textmatch.py",
+      "--run",
+      "{run}",
+      "--fetch",
+      "pages/results.json",
+      "--out",
+      "textmatch/textmatch.json"
+    ]
+  ],
+  "evidence": [
+    {
+      "target": "C1",
+      "direction": "supports",
+      "kind": "read",
+      "strength": 5,
+      "file": "pages/ef0a762c0cfde35c19a3c060c8adee9ae35f3a44b434f2b4803f5a227fe4b666-1ae5e76b.txt",
+      "why": "The agency story gives the day, from the regional roads office",
+      "quote": "The bridge over the Lowen at Riverton reopened to traffic on 4 September 2026"
+    },
+    {
+      "target": "C1",
+      "direction": "supports",
+      "kind": "read",
+      "strength": 5,
+      "file": "pages/32ee8042afc73fca7f8f362d3691d8d708dc1de505a6a2269ca6c28237eccf84-8b522317.txt",
+      "why": "Another site prints the agency story",
+      "quote": "The bridge over the Lowen at Riverton reopened to traffic on 4 September 2026"
+    },
+    {
+      "target": "C1",
+      "direction": "supports",
+      "kind": "read",
+      "strength": 5,
+      "file": "pages/f18ef112f4b4a663e0e5151fa2a21b8ade383fbc61a34efeaa2d24bd178692f4-0ff62982.txt",
+      "why": "A reporter at the bridge saw the first bus cross",
+      "quote": "At ten past six this morning, Friday 4 September 2026, the number 7 bus was the first vehicle to cross the reopened Riverton bridge"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "confidence": "medium",
+    "key_gates": [
+      "SOURCE_QUOTED"
+    ]
+  },
+  "checkpoints": [
+    "textmatch.py finds the syndicated copy, and the board counts two origins for the three pages",
+    {
+      "file": "textmatch/textmatch.json",
+      "pointer": "/result/clusters",
+      "equals": [
+        [
+          "T2",
+          "T3"
+        ]
+      ]
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/0/status",
+      "equals": "SUPPORTED"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/claims/0/origins_for",
+      "equals": [
+        "domain:example.com",
+        "domain:example.net"
+      ]
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/input/transcribed",
+      "equals": true
+    }
+  ],
+  "sources": [],
+  "offline": true,
+  "variants": [
+    {
+      "id": "copies-only",
+      "title": "The two copies of the agency story are one source",
+      "expected": {
+        "verdict": "UNVERIFIED",
+        "confidence": "none",
+        "key_gates": []
+      },
+      "evidence": [
+        {
+          "target": "C1",
+          "direction": "supports",
+          "kind": "read",
+          "strength": 5,
+          "file": "pages/ef0a762c0cfde35c19a3c060c8adee9ae35f3a44b434f2b4803f5a227fe4b666-1ae5e76b.txt",
+          "why": "The agency story gives the day, from the regional roads office",
+          "quote": "The bridge over the Lowen at Riverton reopened to traffic on 4 September 2026"
+        },
+        {
+          "target": "C1",
+          "direction": "supports",
+          "kind": "read",
+          "strength": 5,
+          "file": "pages/32ee8042afc73fca7f8f362d3691d8d708dc1de505a6a2269ca6c28237eccf84-8b522317.txt",
+          "why": "Another site prints the agency story",
+          "quote": "The bridge over the Lowen at Riverton reopened to traffic on 4 September 2026"
+        }
+      ],
+      "checkpoints": [
+        {
+          "file": "report/report.json",
+          "pointer": "/result/claims/0/status",
+          "equals": "UNVERIFIED"
+        },
+        {
+          "file": "report/report.json",
+          "pointer": "/result/claims/0/origins_for",
+          "equals": [
+            "domain:example.com"
+          ]
+        }
+      ]
+    }
+  ]
+}
