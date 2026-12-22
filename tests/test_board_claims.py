@@ -15,7 +15,6 @@ from typing import Any
 
 import board
 import pytest
-import report
 from irr_common import envelope
 from irr_common.board_check import check_board
 from irr_common.board_gates import GateContext, GateTag, clear_gates_for_tests, register_gate
@@ -958,19 +957,6 @@ def test_verdict_report_refuses_values_of_the_other_mode() -> None:
             VerdictReport.model_validate({**base, **fields})
 
 
-# Out of scope until M9-08: report.py refuses a claims run
-
-
-def test_report_refuses_a_claims_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = built_run(tmp_path, capsys)
-    ok(["verdict", "--run", str(run.path)], capsys)
-    before = snapshot(run.path)
-    code, out, err = cli(["--run", str(run.path)], capsys, main=report.main)
-    assert code == 2, out + err
-    assert "claims-mode run" in err
-    assert snapshot(run.path) == before
-
-
 def test_check_reports_a_claims_kind_on_a_media_board(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1122,19 +1108,22 @@ def test_evidence_refuses_a_claims_run(tmp_path: Path, capsys: pytest.CaptureFix
     before = snapshot(run.path)
     code, out, err = cli(["--run", str(run.path)], capsys, main=evidence.main)
     assert code == 2, out + err
-    assert "claims-mode run" in err
+    assert "claims-mode run, which has no picture" in err
     assert snapshot(run.path) == before
 
 
-def test_claims_init_reads_the_media_settings_table(
+def test_claims_init_reads_the_claims_settings_table(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Until M9-08 a claims run resolves its settings as a media run does (`[media]`)."""
+    """A claims run resolves its settings from `[claims]`, never from `[media]` (M9-08)."""
     from irr_common import settings as irr_settings
 
     cwd = tmp_path / "cwd"
     cwd.mkdir()
-    (cwd / "irr.toml").write_text('[media]\njudgement = "strict"\n', encoding="utf-8")
+    (cwd / "irr.toml").write_text(
+        '[media]\nreport = "noted"\njudgement = "strict"\n[claims]\njudgement = "strict"\n',
+        encoding="utf-8",
+    )
     sandbox = irr_settings.default_context()
     monkeypatch.setattr(
         irr_settings,
@@ -1147,3 +1136,26 @@ def test_claims_init_reads_the_media_settings_table(
     setting = load_board(run).settings["judgement"]
     assert setting.value == "strict"
     assert "irr.toml" in setting.source
+    report_setting = load_board(run).settings["report"]
+    assert (report_setting.value, report_setting.source) == ("agent", "default")
+
+
+def test_a_claims_conflict_is_refused_or_overridden_as_in_media_mode(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M9-08, AC1: `open` with `noted` (ADR-0035 section 1), here from `IRR_CLAIMS_REPORT`; a media
+    run does not read that variable."""
+    monkeypatch.setenv("IRR_CLAIMS_REPORT", "noted")
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path)))
+    err = refused(argv, capsys)
+    assert "IRR_CLAIMS_REPORT" in err
+    assert "judgement" in err
+    assert not (tmp_path / "irr-runs").exists()
+    refused([*argv, "--judgement", "open", "--report", "noted"], capsys)
+    settings = load_board(run_of(ok([*argv, "--judgement", "open"], capsys))).settings
+    assert (settings["report"].value, settings["report"].source) == (
+        "agent",
+        "run (judgement open)",
+    )
+    media = load_board(media_run(tmp_path, capsys)).settings
+    assert (media["report"].value, media["report"].source) == ("agent", "default")

@@ -96,7 +96,11 @@ from irr_common.envelope import (  # noqa: E402 - after the sys.path setup
     parse_json_bytes,
 )
 from irr_common.jsonio import atomic_write_text, canonical_dumps  # noqa: E402 - after the sys.path setup
-from irr_common.report_inputs import CurrentVerdict, current_verdict  # noqa: E402 - after the sys.path setup
+from irr_common.report_inputs import (  # noqa: E402 - after the sys.path setup
+    CurrentVerdict,
+    current_verdict,
+    refuse_claims_mode,
+)
 from irr_common.report_model import REPORT_FILE, ReportResult  # noqa: E402 - after the sys.path setup
 from irr_common.report_model import SCHEMA as REPORT_SCHEMA  # noqa: E402 - after the sys.path setup
 from irr_common.rundir import RunDir  # noqa: E402 - after the sys.path setup
@@ -470,6 +474,7 @@ def score_item(
     warnings = [warning] if warning else []
     try:
         current = current_verdict(open_run(entry.path))
+        refuse_claims_mode(current.board, "the benchmark's items are pictures and videos")
     except (IrrError, OSError, ValueError) as err:
         reason = str(err)
         # the longer form first: a relative path is a substring of the absolute one

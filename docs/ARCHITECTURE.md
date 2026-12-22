@@ -48,7 +48,14 @@ one origin and withholds `SUPPORTED` and `CONTRADICTED` until one comparison hol
 claim's items of that direction count.
 Media runs refuse it and ignore its records. Scripts that measure
 a picture (`intake.py`, `match.py`, `forensics.py`, the reverse searches, ...) refuse a claims
-run, and `report.py` and `evidence.py` refuse it until M9-08.
+run, and so does `evidence.py`: it draws a picture's evidence. `report.py` writes a claims run's
+own report (M9-08: `irr_common/report_claims.py`, `report_claims_model.py`): the settings and
+input, the verdict, each claim with its words of the text, status and counted origins, what was
+not checked and why, who lists a cited site as part of a network (attributed to the list, never
+said of the site by the template), then evidence, why and what is missing. `report.json` keeps the
+schema `irr.report/1` with another `result`, marked `board_mode: "claims"`. The counted origins and
+the reasons an item was left out come from `board_rules_claims.claims_counts`, the code the verdict
+runs, which `board.py show` and `rank` use for a claims run's scores too.
 
 ## Verdict model (media mode)
 
@@ -350,14 +357,15 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   `open`, the default, where the agent states its own verdict beside the board's, or `strict`,
   where the board's verdict is the answer; M8-02) are resolved by `irr_common/settings.py`
   per setting, first found wins: the run (`board.py init --report`, `--judgement`), the
-  setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
+  setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`, for a claims run `IRR_CLAIMS_REPORT`,
+  `IRR_CLAIMS_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
   `settings.json`), the project file
   `irr.toml` in the working directory (parents are not searched), the user file
   (`$XDG_CONFIG_HOME/is-it-really-real/config.toml` when that variable is an absolute path, else
   `~/.config/is-it-really-real/config.toml`; `%APPDATA%\is-it-really-real\config.toml` on
-  Windows), else the default. The files are TOML with one table per mode (`[media]`; `[claims]`
-  accepted and not read until M9). Every source is validated, also below the one that wins: a
-  file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
+  Windows), else the default. The files are TOML with one table per mode (`[media]`, `[claims]`:
+  a run reads its own mode's table and variables only, M9-08; both tables are validated).
+  Every source is validated, also below the one that wins: a file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
   outside the allowed set (in a file or the variable), or a key named like a secret (`*_key`,
   `*token*`, `*secret*`, `*password*`: API keys stay environment variables) is exit 2 naming the
   file (and line) or variable, the key and the allowed values, and `init` writes nothing; an
@@ -379,8 +387,9 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   nothing is written. Later scripts read the run's values only
   (`board_store.run_setting`), so a run keeps one behaviour; `board.py show` prints them and
   `doctor.py` shows what a new run would record (`settings:<name>`) and which files it looked
-  for (an invalid source is the failed check `settings`, exit 1; conflicting settings are the
-  warning `settings conflict`, which leaves the exit code unchanged: the agent asks the person,
+  for, for a claims run as `settings:claims.<name>` (an invalid source is the failed check
+  `settings`, exit 1; conflicting settings are the warning `settings conflict`, or
+  `settings:claims conflict`, which leaves the exit code unchanged: the agent asks the person,
   then passes `--judgement`). Without a home directory only
   the project file is read. No setting changes a rule, cap, gate, tag or verdict: no
   board rule module reads one (`tests/test_settings.py`). A later setting is added as a row of

@@ -513,7 +513,8 @@ def test_init_help_describes_the_judgement_like_the_report(
     text = " ".join(capsys.readouterr().out.split())
     assert "--judgement {strict,open}" in text
     assert (
-        "(default: IRR_JUDGEMENT, then irr.toml in the working directory, then the user's "
+        "(default: IRR_JUDGEMENT, in claims mode IRR_CLAIMS_JUDGEMENT, then irr.toml in the "
+        "working directory, then the user's "
         "config.toml, then open); recorded in the board with its source"
     ) in text
     assert "chooses which verdict is the answer, never a rule, gate or the board's verdict" in text

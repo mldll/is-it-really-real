@@ -80,6 +80,42 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
 
 ## Decisions
 
+- **D1. `report.json` names the run's mode `board_mode`.** The Interface asks for `mode`, but `irr.report/1` already
+  has a `mode`: the report mode (`agent`, `noted`, `strict`), in media reports too. Both kinds keep it, and a claims
+  report adds `board_mode: "claims"`; a media report is unchanged, so a reader takes a report without `board_mode` as
+  a media one. A claims report has its own result model (`irr_common/report_claims_model.py`).
+- **D2. A wording refusal is exit 2 in claims mode** (acceptance criterion 4 says so); in media mode it stays exit 1.
+- **D3. Counts are not read back from notes.** `board_rules_claims.claims_counts` gives the scores, the counted origins
+  and why an item was left out, from the same read of the board as the verdict; `rank`, `show` and the report use it.
+  The plain words of a `not counted:` note are `report_text`'s; the note's own text in `verdict.json` is unchanged.
+- **D4. `rank` and `show` read the cited files in claims mode** (which site a page is on, its text, its rating, as the
+  verdict does) and say so when `check` finds violations. Their scores include the text merges of M9-06, since
+  criterion 6 asks for the verdict's scores; EVIDENCE-RULES 11.5 said they did not, and its sentence is updated.
+- **D5. In a claims report a claim's status may be named** (`C2 is CONTRADICTED`) when it is that claim's, although the
+  verdict is another: the verdicts are also the claims' statuses. Without a claim ID before it in its sentence, a name
+  must be the verdict. A negation of another verdict is refused, as in media mode (stated cost).
+- **D6. A new label may not be a verdict or integrity name of a media run** (`AUTHENTIC`, `MANIPULATED`, ...).
+- **D7. The answer gives the number of unchecked statements, not their words**: they may be about a private person.
+- **D8. Both settings tables are validated in every run**, so a typo in `[claims]` is exit 2 in a media run too (before,
+  the table was ignored).
+- **D9. `SKILL.md`, "Settings":** the paragraph above the table is shortened by three lines, without a change of
+  meaning, to keep the file under its limit of 300 lines with the two new rows.
+- **D10. The credits** name the published network list with its licence and the reports a project-written entry cites.
+
 ## Outcome
 
+- `report.py` writes `report.md`, `report.json` and `answer.md` for a claims run in both judgement modes
+  (`irr_common/report_claims.py`, `report_claims_model.py`; fixed sentences, hints and the wording check in
+  `report_text.py`; phrases in `data/report-verdict-terms.json`). `evidence.py` still refuses one: no picture.
+- `irr_common/settings.py` reads `[claims]` and `IRR_CLAIMS_REPORT`/`IRR_CLAIMS_JUDGEMENT` for claims runs; `doctor.py`
+  shows both tables.
+- `board.py rank` and `show` give a claims board's scores as the verdict weighs them.
+- Docs: `ARCHITECTURE.md`, `EVIDENCE-RULES.md` (11.5, 11.6: two descriptive sentences, no rule), `TESTING.md`,
+  `DEV-SETUP.md`, `SKILL.md`, `data/README.md`.
+- Tests: `tests/test_report_claims.py` with eight golden files; `test_settings.py`, `test_doctor.py`,
+  `test_board_claims.py`.
+
 ## Follow-ups
+
+- The claims report does not list the text searches run (`search/` records): the Interface has no such section. To
+  decide with the procedure (M9-09).

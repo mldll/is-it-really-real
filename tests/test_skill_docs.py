@@ -382,7 +382,8 @@ def test_the_settings_section_copies_the_settings_table() -> None:
     assert "| Setting | Values | Default | Variable | What it does |" in lines
     for row in settings.documentation_rows():
         assert row in lines, row
-    assert len([ln for ln in lines if ln.startswith("| `")]) == len(settings.SETTINGS)
+    rows = [ln for ln in lines if ln.startswith("| `")]
+    assert rows == settings.documentation_rows()
     flat = _flat(section)
     for source in ("board.py init --report <mode>", "/is-it-really-real <mode>",
                    "environment variable", settings.PROJECT_FILE,

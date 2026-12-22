@@ -89,20 +89,20 @@ so it needs no "yes". Nothing is sent before the answer.
 
 ## Settings
 
-The person chooses how the report is written. A value comes from the first of five sources:
-(1) the run's own choice: pass `board.py init --report <mode>` when the person names a mode in
-the conversation (in Claude Code also the argument of `/is-it-really-real <mode>`); (2) the
-environment variable; (3) the project file `irr.toml` in the working directory; (4) the user
-file `~/.config/is-it-really-real/config.toml` (`$XDG_CONFIG_HOME` when set,
-`%APPDATA%\is-it-really-real\config.toml` on Windows); (5) the default. `board.py init` records
-the value and its source in the run. Never change a setting the person did not ask for, and
-never write their settings files. No setting changes a rule, gate or verdict. `judgement`
-chooses which verdict is the answer, never a rule, gate or the board's verdict.
+The person chooses the settings; a value comes from the first of five sources: (1) `board.py init
+--report <mode>`: pass it when the person names a mode (in Claude Code also the argument of
+`/is-it-really-real <mode>`); (2) the environment variable; (3) the project file `irr.toml` in the
+working directory; (4) the user file `~/.config/is-it-really-real/config.toml` (`$XDG_CONFIG_HOME`
+when set, `%APPDATA%\is-it-really-real\config.toml` on Windows); (5) the default. Never change a
+setting the person did not ask for, and never write their settings files. No setting changes a
+rule: `judgement` chooses which verdict is the answer, never a rule, gate or the board's verdict.
 
 | Setting | Values | Default | Variable | What it does |
 |---|---|---|---|---|
 | `report` (`[media]`) | `agent`, `noted`, `strict` | `agent` | `IRR_REPORT` | How `report.md` is written: `agent` (the agent's own text under the board's fixed header, with the template sections as an appendix), `noted` (the template report with a short agent's note), `strict` (the template report only: every sentence from a fixed template, the board, the verdict or a cited file). |
 | `judgement` (`[media]`) | `strict`, `open` | `open` | `IRR_JUDGEMENT` | Which verdict is the answer: `open` (the agent states its own verdict, with the rules' verdict shown beside it; needs `report` `agent`) or `strict` (the board's verdict, as in v0.1.0). Asked at the start when nothing sets it. |
+| `report` (`[claims]`) | `agent`, `noted`, `strict` | `agent` | `IRR_CLAIMS_REPORT` | The same as `report` (`[media]`), for a run that checks a text (claims mode). |
+| `judgement` (`[claims]`) | `strict`, `open` | `open` | `IRR_CLAIMS_JUDGEMENT` | The same as `judgement` (`[media]`), for a run that checks a text (claims mode). |
 
 ## Procedure
 

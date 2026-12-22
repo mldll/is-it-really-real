@@ -3,10 +3,13 @@
 A setting chooses presentation or procedure: the report mode (`report`) and which verdict is the
 answer (`judgement`, ADR-0035 section 1). Its value comes from the
 first source that sets it: the run's own choice (`board.py init --report`), the setting's
-environment variable, the project file `irr.toml` in the working directory, the user file
+environment variable for the run's mode (`SettingDef.env_for`), the project file `irr.toml` in
+the working directory, the user file
 (`$XDG_CONFIG_HOME/is-it-really-real/config.toml`, else `~/.config/...`; on Windows
 `%APPDATA%\\is-it-really-real\\config.toml`), else the default. `board.py init` records the
-result in the board; later scripts read the run's values, never these sources again. The open
+result in the board; later scripts read the run's values, never these sources again. A run reads
+the table and the variables of its own mode only: `[media]` and `IRR_*` for a media run,
+`[claims]` and `IRR_CLAIMS_*` for a claims run (ADR-0036 section 7, M9-08). The open
 judgement needs report `agent`: `judgement_conflict` and `apply_judgement` settle the two
 (never silently: a conflict the run did not settle is refused).
 
@@ -34,8 +37,6 @@ PROJECT_FILE = "irr.toml"
 USER_FILE = "config.toml"
 MAX_FILE_BYTES = 64 * 1024
 TABLES = ("media", "claims")
-# Reserved for claims mode (M9): accepted and not read until a setting is added to it.
-IGNORED_TABLES = frozenset({"claims"})
 DEFAULT_SOURCE = "default"
 RUN_SOURCE = "run"
 PRE_SETTINGS_SOURCE = "default (board written before settings)"
@@ -57,7 +58,8 @@ SourceKind = Literal["run", "env", "project", "user", "default"]
 @dataclass(frozen=True)
 class SettingDef:
     """One user setting: its name (the key in the file's tables), the allowed values, the
-    default, its environment variable and the documentation line `SKILL.md` copies.
+    default, its environment variable per mode (`env` for media runs, `claims_env` for claims
+    runs) and the documentation line `SKILL.md` copies.
 
     `before` is the value a board written before the setting existed is read with (None: the
     default), so an older run keeps its behaviour."""
@@ -66,9 +68,13 @@ class SettingDef:
     allowed: tuple[str, ...]
     default: str
     env: str
+    claims_env: str
     doc: str
-    tables: tuple[str, ...] = ("media",)
     before: str | None = None
+
+    def env_for(self, mode: str) -> str:
+        """The environment variable a run of `mode` (`media` or `claims`) reads."""
+        return self.claims_env if mode == "claims" else self.env
 
     @property
     def before_value(self) -> str:
@@ -82,6 +88,7 @@ SETTINGS: tuple[SettingDef, ...] = (
         allowed=("agent", "noted", "strict"),
         default="agent",
         env="IRR_REPORT",
+        claims_env="IRR_CLAIMS_REPORT",
         doc=(
             "How `report.md` is written: `agent` (the agent's own text under the board's fixed "
             "header, with the template sections as an appendix), `noted` (the template report "
@@ -94,6 +101,7 @@ SETTINGS: tuple[SettingDef, ...] = (
         allowed=("strict", "open"),
         default="open",
         env="IRR_JUDGEMENT",
+        claims_env="IRR_CLAIMS_JUDGEMENT",
         before="strict",
         doc=(
             "Which verdict is the answer: `open` (the agent states its own verdict, with the "
@@ -103,6 +111,8 @@ SETTINGS: tuple[SettingDef, ...] = (
     ),
 )
 SETTINGS_BY_NAME: dict[str, SettingDef] = {s.name: s for s in SETTINGS}
+# The `[claims]` rows of `SKILL.md`'s table: the same setting, read for a claims run.
+CLAIMS_DOC = "The same as `{name}` (`[media]`), for a run that checks a text (claims mode)."
 
 
 @dataclass(frozen=True)
@@ -350,12 +360,15 @@ def _shown_value(value: object) -> str:
     return text if len(text) <= _VALUE_SHOWN_MAX else text[: _VALUE_SHOWN_MAX - 3] + "..."
 
 
-def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict[str, str]:
-    """Check a parsed settings file and return the `[media]` values by setting name.
+def validate_settings_doc(
+    doc: dict[str, object], shown: str, text: str
+) -> dict[str, dict[str, str]]:
+    """Check a parsed settings file and return its values by table, then by setting name.
 
     Raises SettingsError (exit 2) for a key named like a secret (anywhere), a table other than
-    `[media]` or `[claims]`, a key outside a table, an unknown key in `[media]`, or a value
-    outside the allowed set. `[claims]` is accepted and not read (M9). `text` is the file's
+    `[media]` or `[claims]`, a key outside a table, an unknown key in either table, or a value
+    outside the allowed set. Both tables are checked whatever the run's mode, so a typo is never
+    silently ignored; a run uses the values of its own mode's table only. `text` is the file's
     text, used only to name the line.
     """
     lines = text.splitlines()
@@ -368,7 +381,8 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
             hint=SECRET_HINT,
         )
     tables = ", ".join(f"[{t}]" for t in TABLES)
-    values: dict[str, str] = {}
+    known = ", ".join(s.name for s in SETTINGS)
+    values: dict[str, dict[str, str]] = {table: {} for table in TABLES}
     for key in sorted(doc):
         node = doc[key]
         where = f"settings file {shown}{_line_of_table(lines, key)}"
@@ -380,42 +394,39 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
             )
         if not isinstance(node, dict):
             raise SettingsError(f"{where}: {key} must be a table ([{key}]); allowed: {tables}")
-        if key in IGNORED_TABLES:
-            continue
-        known = [s.name for s in SETTINGS if key in s.tables]
         for name in sorted(node):
             value = node[name]
             at = f"settings file {shown}{_line_of_key(lines, name)}"
             setting = SETTINGS_BY_NAME.get(name)
-            if setting is None or key not in setting.tables:
+            if setting is None:
                 raise SettingsError(
-                    f"{at}: unknown key {key}.{shown_key(name)}; allowed keys in [{key}]: "
-                    f"{', '.join(known) or '(none)'}"
+                    f"{at}: unknown key {key}.{shown_key(name)}; allowed keys in [{key}]: {known}"
                 )
             if not isinstance(value, str) or value not in setting.allowed:
                 raise SettingsError(
                     f"{at}: {key}.{name} = {_shown_value(value)} is not allowed; "
                     f"allowed values: {', '.join(setting.allowed)}"
                 )
-            values[name] = value
+            values[key][name] = value
     return values
 
 
-def _load_file(path: Path, shown: str) -> dict[str, str] | None:
+def _load_file(path: Path, shown: str) -> dict[str, dict[str, str]] | None:
     read = read_settings_file(path, shown)
     return None if read is None else validate_settings_doc(read[0], shown, read[1])
 
 
-def _env_value(setting: SettingDef, environ: Mapping[str, str]) -> str | None:
-    """The variable's value; None when it is unset or empty (an empty variable is unset)."""
-    value = environ.get(setting.env)
+def _env_value(name: str, setting: SettingDef, environ: Mapping[str, str]) -> str | None:
+    """The value of variable `name` for `setting`; None when it is unset or empty (an empty
+    variable is unset)."""
+    value = environ.get(name)
     if value is None or value == "":
         return None
     if value not in setting.allowed:
         raise SettingsError(
-            f"environment variable {setting.env}={_shown_value(value)} is not an allowed value "
+            f"environment variable {name}={_shown_value(value)} is not an allowed value "
             f"of {setting.name}; allowed values: {', '.join(setting.allowed)}",
-            hint=f"set {setting.env} to one of the allowed values, or unset it",
+            hint=f"set {name} to one of the allowed values, or unset it",
         )
     return value
 
@@ -426,8 +437,9 @@ def resolve_settings(
     """Resolve every setting for a board of `mode`: first found of run, environment, project
     file, user file, default.
 
-    Every source is read and validated, also below the one that wins, so a typo in any of them
-    is an error (SettingsError, exit 2) and never silently ignored. `run_values` holds the run's
+    Every source of the mode is read and validated, also below the one that wins, so a typo in
+    any of them is an error (SettingsError, exit 2) and never silently ignored (the files whole;
+    the other mode's variables are not read). `run_values` holds the run's
     own choices (None: not given). The result says where each value came from; it does not say
     the value suits the item being checked.
     """
@@ -438,10 +450,11 @@ def resolve_settings(
         loaded = _load_file(path, shown)
         files.append(FileStatus(kind=kind, shown=shown, found=loaded is not None))
         if loaded is not None:
-            file_values.append((f"{kind}:{shown}", loaded))
+            file_values.append((f"{kind}:{shown}", loaded[mode]))
     values: dict[str, Resolved] = {}
     for setting in SETTINGS:
-        env = _env_value(setting, ctx.environ)
+        variable = setting.env_for(mode)
+        env = _env_value(variable, setting, ctx.environ)
         run = run_values.get(setting.name)
         if run is not None and run not in setting.allowed:
             raise SettingsError(
@@ -451,13 +464,13 @@ def resolve_settings(
         if run is not None:
             values[setting.name] = Resolved(run, RUN_SOURCE)
         elif env is not None:
-            values[setting.name] = Resolved(env, f"env:{setting.env}")
+            values[setting.name] = Resolved(env, f"env:{variable}")
         else:
             from_file = next(
                 (
                     Resolved(found[setting.name], source)
                     for source, found in file_values
-                    if mode in setting.tables and setting.name in found
+                    if setting.name in found
                 ),
                 None,
             )
@@ -555,11 +568,16 @@ def shown_source(source: str) -> str:
 
 
 def documentation_rows() -> list[str]:
-    """The Markdown table rows of the settings for `SKILL.md` (copied there by M6-01): setting,
-    allowed values, default, environment variable, what it does. The header is not included."""
+    """The Markdown table rows of the settings for `SKILL.md` (copied there by M6-01): setting
+    and table, allowed values, default, environment variable, what it does; the `[media]` rows,
+    then the `[claims]` rows. The header is not included."""
     rows: list[str] = []
-    for s in SETTINGS:
-        allowed = ", ".join(f"`{v}`" for v in s.allowed)
-        tables = ", ".join(f"`[{t}]`" for t in s.tables)
-        rows.append(f"| `{s.name}` ({tables}) | {allowed} | `{s.default}` | `{s.env}` | {s.doc} |")
+    for table in TABLES:
+        for s in SETTINGS:
+            allowed = ", ".join(f"`{v}`" for v in s.allowed)
+            doc = s.doc if table == "media" else CLAIMS_DOC.format(name=s.name)
+            rows.append(
+                f"| `{s.name}` (`[{table}]`) | {allowed} | `{s.default}` | "
+                f"`{s.env_for(table)}` | {doc} |"
+            )
     return rows

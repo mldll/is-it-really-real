@@ -1,0 +1,167 @@
+"""Result model of `report.py` for a claims-mode run (`irr.report/1`, task M9-08; ADR-0036).
+
+A media-mode record (`report_model.ReportResult`) names a picture's integrity, copies and
+searches, which a run on a text does not have, so a claims-mode record has its own `result` under
+the same schema. A reader tells them apart by `board_mode` (`claims`), which a media-mode record
+does not hold: `mode` was already the report mode (`agent`, `noted`, `strict`) in both. The
+sections both share (evidence, why, missing, credits, run) are `report_model`'s.
+
+Like it, a claims report is a board output, never evidence: it repeats what the board, the
+verdict and the cited files say and adds no finding. Text from outside is marked `untrusted`,
+the agent's words `agent`. Pydantic and the pydantic-only `irr_common` models only.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from irr_common.board_model import Direction, NotCheckedReason
+from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Confidence
+from irr_common.envelope import InputRef, UntrustedText
+from irr_common.networks_model import NetworkSource
+from irr_common.report_model import (
+    AgentText,
+    Credit,
+    EvidenceRow,
+    MissingRow,
+    RunSection,
+    WhySection,
+)
+from irr_common.report_text import CLAIMS_VERDICTS, ReportMode
+
+__all__ = [
+    "ClaimItem",
+    "ClaimsAgentVerdict",
+    "ClaimsClaimRow",
+    "ClaimsReportResult",
+    "ClaimsVerdictSection",
+    "InputSection",
+    "NotCheckedRow",
+]
+
+
+class InputSection(BaseModel):
+    """The checked text: where it came from (`url` as given, untrusted, with its `origin`; None
+    for a pasted text without one), whether it was `fetched` from that URL or `transcribed` from a
+    screenshot, and the cleaned file it was checked as."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    url: UntrustedText | None
+    origin: str | None
+    fetched: bool
+    transcribed: bool
+    text: InputRef
+
+
+class ClaimsVerdictSection(BaseModel):
+    """The rules' verdict and confidence from `verdict.json`, with the template sentence for them
+    and what the verdict is not about."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    verdict: ClaimsVerdict
+    confidence: Confidence
+    sentence: str
+    not_meaning: str
+
+
+class ClaimItem(BaseModel):
+    """An evidence item that cites a claim: its direction, and whether the agent withdrew it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
+    direction: Direction
+    withdrawn: bool
+
+
+class ClaimsClaimRow(BaseModel):
+    """One claim: its words (the agent's), its span of the checked text (untrusted), its status by
+    the rules, the origins that count for and against it (independent sources after merges, less
+    those the rules leave out; a status needs two, or one fact-checker's rating against it) and
+    the items that cite it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    kind: str
+    text: AgentText
+    span: UntrustedText
+    status: ClaimStatus
+    origins_for: list[str]
+    origins_against: list[str]
+    items: list[ClaimItem]
+
+
+class NotCheckedRow(BaseModel):
+    """Words of the text the agent made no claim of, and why: a choice, never a finding."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    span: UntrustedText
+    reason: NotCheckedReason
+
+
+class ClaimsAgentVerdict(BaseModel):
+    """The agent's own verdict in an open claims run (ADR-0035 section 2, ADR-0036 section 3), as
+    `report_model.AgentVerdict` for a media run: one of the three verdicts, or a new label (such
+    as `MISLEADING`) with its `nearest` and why none of the three fits. The agent's judgement of
+    the evidence; the board did not derive it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{2,39}$")]
+    nearest: ClaimsVerdict
+    new_label: bool
+    why_new: AgentText | None
+    confidence: Literal["low", "medium", "high"] | None
+    sentence: AgentText
+    cited: list[Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]]
+    differs: bool
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ClaimsAgentVerdict:
+        """The fields agree, as `AgentVerdict`'s do."""
+        if self.new_label:
+            if self.value in CLAIMS_VERDICTS or self.why_new is None or not self.differs:
+                raise ValueError("a new label is not a verdict value, has why_new and differs")
+        elif self.nearest != self.value or self.why_new is not None:
+            raise ValueError("a verdict value is its own nearest and has no why_new")
+        if (self.confidence is None) != (self.nearest == "UNVERIFIED"):
+            raise ValueError("confidence is set exactly when the nearest verdict is decided")
+        return self
+
+
+class ClaimsReportResult(BaseModel):
+    """The report on a text (ADR-0036, M9-08): `mode` is the report mode, `board_mode` says the
+    run is a claims run. `network_sources` are the verdict's: who lists a cited site as part of an
+    influence network, never a finding about one page. `agent_verdict` is set exactly when
+    `judgement` is `open`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: ReportMode
+    board_mode: Literal["claims"] = "claims"
+    judgement: Literal["strict", "open"]
+    input: InputSection
+    verdict: ClaimsVerdictSection
+    agent_verdict: ClaimsAgentVerdict | None
+    claims: list[ClaimsClaimRow]
+    not_checked: list[NotCheckedRow]
+    network_sources: list[NetworkSource]
+    evidence: list[EvidenceRow]
+    why: WhySection
+    missing: list[MissingRow]
+    credits: list[Credit]
+    limits: str
+    run: RunSection
+    agent_text: AgentText | None
+    tools: dict[str, Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
+
+    @model_validator(mode="after")
+    def _agent_verdict_when_open(self) -> ClaimsReportResult:
+        if (self.judgement == "open") != (self.agent_verdict is not None):
+            raise ValueError("agent_verdict is set exactly when the judgement is open")
+        return self

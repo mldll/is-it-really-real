@@ -8,8 +8,9 @@
 Commands:
     init          create a run (or use an empty one), copy the subject files into `input/` and
                   write `board.json` (`irr.board/1`, revision 1) with the run's settings
-                  (`--report` and `--judgement`, else IRR_REPORT and IRR_JUDGEMENT, irr.toml,
-                  the user's config.toml, the default); `--judgement open` makes the report
+                  (`--report` and `--judgement`, else IRR_REPORT and IRR_JUDGEMENT, in claims
+                  mode IRR_CLAIMS_REPORT and IRR_CLAIMS_JUDGEMENT, then irr.toml, the user's
+                  config.toml, the default); `--judgement open` makes the report
                   `agent`, and a conflict of the two the run did not settle is refused;
                   `--mode claims` checks a text instead: `--text FILE` (copied, cleaned, to
                   `input/text.txt`) and/or `--url URL` (alone: the input is pending until
@@ -77,6 +78,7 @@ import json
 import re
 import sys
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
 
@@ -125,6 +127,7 @@ from irr_common.board_rules import (
     derive_verdict,
     rank_targets,
 )
+from irr_common.board_rules_claims import ClaimsCounts, claims_counts
 from irr_common.board_store import (
     BOARD_FILE,
     BOARD_TOOL,
@@ -243,7 +246,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--report",
         choices=list(report.allowed),
         default=None,
-        help=f"report mode of this run (default: {report.env}, then irr.toml in the working "
+        help=f"report mode of this run (default: {report.env}, in claims mode "
+        f"{report.claims_env}, then irr.toml in the working "
         f"directory, then the user's config.toml, then {report.default}); recorded in the "
         "board with its source, so the run keeps it. It changes how the report is written, "
         "never the verdict",
@@ -253,7 +257,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--judgement",
         choices=list(judgement.allowed),
         default=None,
-        help=f"judgement mode of this run (default: {judgement.env}, then irr.toml in the "
+        help=f"judgement mode of this run (default: {judgement.env}, in claims mode "
+        f"{judgement.claims_env}, then irr.toml in the "
         f"working directory, then the user's config.toml, then {judgement.default}); recorded "
         "in the board with its source, so the run keeps it. It chooses which verdict is the "
         "answer, never a rule, gate or the board's verdict. open needs report agent: given "
@@ -529,7 +534,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the board",
         description=(
             "Print the board (at most 25 lines; --json prints all of it). It does not check "
-            "cited files (see board.py check)."
+            "cited files (see board.py check). In claims mode it also prints each claim's score "
+            "as the verdict weighs it and marks the items that add no weight (a site on a "
+            "network list, support from the input's own source, a false rating cited as "
+            "support); a score is not a verdict."
         ),
     )
     show.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
@@ -565,7 +573,10 @@ def build_parser() -> argparse.ArgumentParser:
             "its score and the groups it is made of, sorted by |score| descending, ties in "
             f"target order. A score is the sum of ln(strength) per group; T = ln(10) = {T:.3f}. "
             "A score is not a verdict and not a probability: statuses also need gate tags and "
-            "independent origins (board.py verdict). rank does not check cited files."
+            "independent origins (board.py verdict). rank does not check cited files. In claims "
+            "mode the scores are those of the verdict: an item of a site on a network list, "
+            "support from the input's own source and a false rating cited as support add no "
+            "weight. rank reads the cited files for that and says when check finds violations."
         ),
     )
     rank.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
@@ -660,9 +671,10 @@ def resolved_settings(args: argparse.Namespace) -> tuple[dict[str, RecordedSetti
     open` overrode the report (None otherwise). Nothing is written: an invalid settings source
     or a conflict the run did not settle is refused (exit 2) before the run exists."""
     run_values = {"report": args.report, "judgement": args.judgement}
-    # M9-04: a claims run resolves its settings as a media run does (the `[media]` table) until
-    # the `[claims]` settings come with M9-08.
-    resolved = user_settings.resolve_settings("media", run_values, user_settings.default_context())
+    # A run reads the settings of its own mode: `[media]` or `[claims]` (ADR-0036 section 7).
+    resolved = user_settings.resolve_settings(
+        args.mode, run_values, user_settings.default_context()
+    )
     # ADR-0035 section 1: a conflict the run did not settle writes nothing (exit 2).
     conflict = user_settings.judgement_conflict(resolved, run_values)
     if conflict is not None:
@@ -1099,7 +1111,8 @@ def not_checked_lines(board: Board) -> list[str]:
     ]
 
 
-def describe_evidence(item: Evidence) -> str:
+def describe_evidence(item: Evidence, *, weightless: bool = False) -> str:
+    """One line per item. `weightless`: a claims-mode item the rules give no weight (11.5)."""
     requested = (
         f" (requested {item.strength_requested:g})" if item.strength_requested is not None else ""
     )
@@ -1113,6 +1126,7 @@ def describe_evidence(item: Evidence) -> str:
     return (
         f"{item.id} {item.direction} {item.target} {item.kind} {item.strength:g}{requested} "
         f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}{gates}{withdrawn}"
+        + (" (adds no weight)" if weightless else "")
     )
 
 
@@ -1142,16 +1156,51 @@ def subject_lines(board: Board, run: RunDir) -> list[str]:
     ]
 
 
+def counted_board(board: Board, run: RunDir) -> tuple[CheckResult, ClaimsCounts] | None:
+    """What `rank` and `show` need to weigh a claims-mode board as the verdict does (EVIDENCE-RULES
+    11.5): the result of `check`, which reads the cited files, and the counts. None for a media
+    board, whose scores need no file."""
+    if board.mode != "claims":
+        return None
+    result, tags = check_board(board, run)
+    return result, claims_counts(board, tags, result.run_facts)
+
+
+def violations_line(result: CheckResult) -> list[str]:
+    """A line saying that the counts may be incomplete, when `check` finds violations."""
+    if not result.violations:
+        return []
+    return [
+        f"{len(result.violations)} check violation(s): these scores may differ once they are "
+        "fixed (board.py check)"
+    ]
+
+
 def show_lines(board: Board, run: RunDir) -> list[str]:
+    counted = counted_board(board, run)
+    scores: list[str] = []
+    weightless: frozenset[str] = frozenset()
+    if counted is not None:
+        result, counts = counted
+        weightless = counts.weightless
+        scores = [
+            "scores (as the verdict weighs them; not a verdict): "
+            + (", ".join(f"{t} {s.score:.3f}" for t, s in counts.scores.items()) or "no claim"),
+            *violations_line(result),
+        ]
     return [
         f"board: {board_path(run).as_posix()} (revision {board.revision}, mode {board.mode})",
         *subject_lines(board, run),
         *settings_lines(board),
         f"claims: {len(board.claims)}",
         *(f"  {describe_claim(claim)}" for claim in board.claims),
+        *scores,
         *not_checked_lines(board),
         f"evidence: {len(board.evidence)} items",
-        *(f"  {describe_evidence(item)}" for item in board.evidence),
+        *(
+            f"  {describe_evidence(item, weightless=item.id in weightless)}"
+            for item in board.evidence
+        ),
         f"origin merges: {len(board.merges)}",
         *(f"  {describe_merge(merge)}" for merge in board.merges),
     ]
@@ -1166,7 +1215,13 @@ def check_counts(result: CheckResult) -> str:
     return f"{len(result.violations)} violation(s), {len(result.warnings)} warning(s)"
 
 
-def print_envelope(schema: str, run: RunDir, inputs: list[InputRef], result: object) -> None:
+def print_envelope(
+    schema: str,
+    run: RunDir,
+    inputs: list[InputRef],
+    result: object,
+    warnings: Sequence[str] = (),
+) -> None:
     doc = Envelope[object](
         schema_=schema,
         tool=BOARD_TOOL,
@@ -1175,7 +1230,7 @@ def print_envelope(schema: str, run: RunDir, inputs: list[InputRef], result: obj
         run_id=run.run_id,
         inputs=inputs,
         params={},
-        warnings=[],
+        warnings=list(warnings),
         result=result,
     )
     sys.stdout.write(canonical_dumps(doc.model_dump(mode="json", by_alias=True)))
@@ -1220,9 +1275,18 @@ def describe_score(score: TargetScore) -> str:
 def cmd_rank(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     doc, board_sha = load_board_snapshot(run)
-    ranked: RankResult = rank_targets(doc.result)
+    counted = counted_board(doc.result, run)
+    ranked: RankResult = rank_targets(doc.result) if counted is None else counted[1].rank()
+    problems = [] if counted is None else violations_line(counted[0])
     if args.json:
-        print_envelope(RANK_SCHEMA, run, [InputRef(path=BOARD_FILE, sha256=board_sha)], ranked)
+        # A claims-mode score also depends on the cited files (which site a page is on, its text,
+        # a rating); with violations they are not what the board cites, so only it is named.
+        inputs = (
+            [InputRef(path=BOARD_FILE, sha256=board_sha)]
+            if counted is None or problems
+            else verdict_inputs(doc.result, board_sha)
+        )
+        print_envelope(RANK_SCHEMA, run, inputs, ranked, warnings=problems)
         return int(ExitCode.OK)
     claims_lines = (
         [
@@ -1236,7 +1300,13 @@ def cmd_rank(args: argparse.Namespace) -> int:
     print_summary(
         [
             f"rank: {len(ranked.targets)} targets by |score| (T = {T:.3f}; scores are not "
-            "verdicts; cited files not checked, see board.py check)",
+            "verdicts; "
+            + (
+                "cited files not checked, see board.py check)"
+                if counted is None
+                else "weighed as the verdict weighs them)"
+            ),
+            *problems,
             *claims_lines,
             *(describe_score(score) for score in ranked.targets),
         ],

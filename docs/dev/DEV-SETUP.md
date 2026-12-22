@@ -160,7 +160,8 @@ B-106), which is why `match.py`'s classes rely on margins. Playwright is `==1.64
 that no other script header carries the pin.
 
 Settings files and tests (M6-08): the skill reads the person's settings from their variables
-(`IRR_REPORT`, `IRR_JUDGEMENT`), an `irr.toml` in the working directory and
+(`IRR_REPORT`, `IRR_JUDGEMENT`, and `IRR_CLAIMS_REPORT`, `IRR_CLAIMS_JUDGEMENT` for a claims
+run), an `irr.toml` in the working directory and
 `~/.config/is-it-really-real/config.toml` (ADR-0027
 section 7). Tests never read the developer's own: the loader takes its environment, home and
 working directory from a `SettingsContext` parameter, and the autouse fixture

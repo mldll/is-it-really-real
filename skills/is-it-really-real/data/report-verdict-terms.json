@@ -1,6 +1,6 @@
 {
   "schema": "irr.report-verdict-terms/1",
-  "source": "project data (MIT), written for report.py's wording check (ADR-0027 section 3, M6-02, 2026-11-23); English phrases that state a verdict, matched as whole phrases on normalised text (textnorm.normalize_text). A phrase listed under another verdict than the board's is refused in the agent's draft and note, also when negated (stated cost). A negation is listed under the verdict it states (\"not ai-generated\" under AUTHENTIC), never under the verdict it denies, so a draft cannot deny the board's own verdict. Contractions (\"it's genuine\") and the negations of AUTHENTIC (\"not authentic\", \"not genuine\", under AI_GENERATED and MANIPULATED) were added on 2026-11-23 (M6-02 review, decided by the maintainer).",
+  "source": "project data (MIT), written for report.py's wording check (ADR-0027 section 3, M6-02, 2026-11-23); English phrases that state a verdict, matched as whole phrases on normalised text (textnorm.normalize_text). A phrase listed under another verdict than the board's is refused in the agent's draft and note, also when negated (stated cost). A negation is listed under the verdict it states (\"not ai-generated\" under AUTHENTIC), never under the verdict it denies, so a draft cannot deny the board's own verdict. Contractions (\"it's genuine\") and the negations of AUTHENTIC (\"not authentic\", \"not genuine\", under AI_GENERATED and MANIPULATED) were added on 2026-11-23 (M6-02 review, decided by the maintainer). The claims-mode verdicts (claims_verdicts: SUPPORTED, CONTRADICTED, UNVERIFIED; ADR-0036) were added on 2026-12-22 (M9-08) by the same rules; in a report on a text, a phrase that follows a claim ID in its sentence is read as that claim's status.",
   "verdicts": {
     "AI_GENERATED": {
       "canonical": "AI_GENERATED",
@@ -92,6 +92,61 @@
         "older than claimed",
         "out of context",
         "taken out of context"
+      ]
+    },
+    "UNVERIFIED": {
+      "canonical": "UNVERIFIED",
+      "en": [
+        "cannot be verified",
+        "could not be verified",
+        "is inconclusive",
+        "is unverified",
+        "remains unverified"
+      ]
+    }
+  },
+  "claims_verdicts": {
+    "CONTRADICTED": {
+      "canonical": "CONTRADICTED",
+      "en": [
+        "confirmed false",
+        "has been debunked",
+        "is a hoax",
+        "is debunked",
+        "is fake news",
+        "is false",
+        "is incorrect",
+        "is not accurate",
+        "is not correct",
+        "is not true",
+        "is untrue",
+        "is wrong",
+        "it's a hoax",
+        "it's false",
+        "it's not true",
+        "proven false",
+        "was debunked"
+      ]
+    },
+    "SUPPORTED": {
+      "canonical": "SUPPORTED",
+      "en": [
+        "all claims are true",
+        "confirmed true",
+        "is accurate",
+        "is correct",
+        "is entirely true",
+        "is factual",
+        "is not a hoax",
+        "is not false",
+        "is true",
+        "it's accurate",
+        "it's correct",
+        "it's not false",
+        "it's true",
+        "proven true",
+        "the claims are true",
+        "verified as true"
       ]
     },
     "UNVERIFIED": {
