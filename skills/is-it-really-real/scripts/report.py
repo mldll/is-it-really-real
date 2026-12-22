@@ -119,6 +119,7 @@ from irr_common.report_claims import (
     render_claims_answer,
 )
 from irr_common.report_claims_model import ClaimsAgentVerdict, ClaimsReportResult
+from irr_common.report_claims_wording import claims_wording_findings
 from irr_common.report_inputs import CurrentVerdict, current_verdict
 from irr_common.report_model import REPORT_FILE, SCHEMA, AgentText, AgentVerdict, ReportResult
 from irr_common.report_render import clean_draft, quotes_of, render, render_answer
@@ -133,7 +134,6 @@ from irr_common.report_text import (
     SkipReason,
     VerdictTerms,
     WordingFinding,
-    claims_wording_findings,
     load_verdict_terms,
     seen_text,
     wording_findings,
@@ -788,8 +788,9 @@ def check_claims_wording(
             f"other than the board's; {len(found)} phrase(s) refused:\n"
             + "\n".join(f"  {flag} {f.text()}" for f in found),
             hint='write a claim\'s status as "C1 is <status>", "C1 and C2 are <status>" or in the '
-            "claim's own table row; rephrase without those words (also a negation is refused), or "
-            "cite the item with {{quote:E<n>}}",
+            'claim\'s own table row, and the verdict as "the text is <verdict>"; rephrase '
+            "without those words (also a negation is refused), or cite the item with "
+            "{{quote:E<n>}}",
             code=ExitCode.BAD_INPUT,
         )
 

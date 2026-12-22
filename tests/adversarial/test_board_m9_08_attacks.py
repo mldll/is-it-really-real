@@ -23,7 +23,8 @@ from irr_common.board_rules import ClaimStatus, ClaimsVerdict, RunFacts, derive_
 from irr_common.board_rules_claims import claims_counts
 from irr_common.board_store import load_board
 from irr_common.origin import network_origin
-from irr_common.report_text import claims_wording_violations, load_verdict_terms
+from irr_common.report_claims_wording import claims_wording_violations
+from irr_common.report_text import load_verdict_terms
 from irr_common.rundir import RunDir
 from irr_common.textmatch_model import TextFacts
 
@@ -356,8 +357,8 @@ def test_other_denials_of_the_boards_own_status_are_refused(words: str) -> None:
 
 @pytest.mark.parametrize("place", ["Gie\u00dfen", "Riverton"])
 def test_a_right_statement_passes_whatever_letters_it_holds(place: str) -> None:
-    """The other way round: a sharp s turns the reading of earlier names off
-    (`_claims_mentions`), so C1 is read with C2's status and a right sentence is refused."""
+    """The other way round: a letter whose capital form is longer (a sharp s) once moved the places
+    of the names, so C1 was read with C2's status and a right sentence was refused."""
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "UNVERIFIED"}
     words = f"In {place}, C1 is SUPPORTED and C2 is UNVERIFIED."
     assert claims_wording_violations(words, "UNVERIFIED", statuses, TERMS) == []

@@ -18,6 +18,7 @@ from irr_common.board_rules_claims import UncountedReason
 from irr_common.board_store import load_board
 from irr_common.envelope import Envelope
 from irr_common.report_claims_model import ClaimsReportResult
+from irr_common.report_claims_wording import claims_wording_findings, claims_wording_violations
 from irr_common.report_text import CLAIMS_VERDICTS, load_verdict_terms
 from irr_common.rundir import RunDir
 
@@ -686,7 +687,7 @@ TERMS = load_verdict_terms()
     ],
 )
 def test_the_wording_check_reads_verdict_and_status_names(text: str, passes: bool) -> None:
-    found = report_text.claims_wording_violations(
+    found = claims_wording_violations(
         text, "SUPPORTED", {"C1": "SUPPORTED", "C2": "SUPPORTED"}, TERMS
     )
     assert (found == []) is passes, found
@@ -694,7 +695,7 @@ def test_the_wording_check_reads_verdict_and_status_names(text: str, passes: boo
 
 def test_a_claims_status_may_differ_from_the_verdict_when_its_claim_is_named() -> None:
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
-    check = report_text.claims_wording_violations
+    check = claims_wording_violations
     assert check("C1 is SUPPORTED; C2 is CONTRADICTED.", "CONTRADICTED", statuses, TERMS) == []
     assert check("The text is SUPPORTED.", "CONTRADICTED", statuses, TERMS) == [
         '"is supported" (SUPPORTED)',
@@ -762,6 +763,10 @@ def test_a_refused_note_names_the_line_of_the_note(tmp_path: Path, capsys: Capsy
         ("Claims 1 and 2 are SUPPORTED.", False),
         ("| C1: 1,200 evacuated | SUPPORTED |", True),
         ("The status of C1 is SUPPORTED.", True),
+        ("C1 (SUPPORTED) and C2 (CONTRADICTED).", True),
+        ("C1 (SUPPORTED) and C2 (SUPPORTED).", False),
+        ("C1 \u2192 SUPPORTED", True),
+        ("C2 -> SUPPORTED", False),
         ("The first claim (C1) is SUPPORTED.", True),
         ("C1 was found to be SUPPORTED.", True),
         ("### C1\n\nSUPPORTED by two papers.", True),
@@ -795,7 +800,7 @@ def test_a_refused_note_names_the_line_of_the_note(tmp_path: Path, capsys: Capsy
 )  # fmt: skip
 def test_a_status_is_read_by_what_it_is_said_of(text: str, passes: bool) -> None:
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
-    found = report_text.claims_wording_violations(text, "UNVERIFIED", statuses, TERMS)
+    found = claims_wording_violations(text, "UNVERIFIED", statuses, TERMS)
     assert (found == []) is passes, found
 
 
@@ -816,7 +821,7 @@ def test_a_status_is_read_by_what_it_is_said_of(text: str, passes: bool) -> None
 )
 def test_the_verdicts_own_name_is_not_a_status_for_every_claim(text: str, passes: bool) -> None:
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
-    found = report_text.claims_wording_violations(text, "CONTRADICTED", statuses, TERMS)
+    found = claims_wording_violations(text, "CONTRADICTED", statuses, TERMS)
     assert (found == []) is passes, found
 
 
@@ -871,7 +876,7 @@ def test_no_shape_of_sentence_states_what_the_board_does_not(
                     right = {c1, c2} == {name}
                 else:
                     right = statuses[c] == name
-                found = report_text.claims_wording_violations(text, given, statuses, TERMS)
+                found = claims_wording_violations(text, given, statuses, TERMS)
                 if not right:
                     assert found, f"{text!r} passes beside {statuses}"
                 elif shape not in OF_A_CLAIM_OTHERWISE:
@@ -935,8 +940,16 @@ def test_a_draft_in_a_usual_layout_passes_only_when_all_of_it_is_right(
         for a, b, t in itertools.product(CLAIMS_VERDICTS, repeat=3):
             text = layout.format(a=case(a), b=case(b), t=case(t))
             right = (a, b) == (c1, c2) and (t == given or "{t}" not in layout)
-            found = report_text.claims_wording_violations(text, given, statuses, TERMS)
+            found = claims_wording_violations(text, given, statuses, TERMS)
             assert (found == []) is right, (text, statuses, found)
+
+
+def test_a_status_that_stands_alone_is_not_called_a_listed_phrase() -> None:
+    [found] = claims_wording_findings(
+        "Overall: false", str, "UNVERIFIED", {"C1": "UNVERIFIED"}, TERMS
+    )
+    assert "stands alone" in found.text()
+    assert "report-verdict-terms" not in found.text()
 
 
 def test_the_terms_hold_phrases_for_the_three_claims_verdicts() -> None:

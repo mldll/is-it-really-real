@@ -289,6 +289,7 @@ skills/is-it-really-real/
       evidence_model.py      # irr.evidence/1 result models (panels, drawn pictures, marks, labels), pydantic only (M6-03)
       report_model.py        # irr.report/1 result models (sections 1-10, marked strings), pydantic only (M6-02)
       report_text.py         # every fixed sentence of the report, the missing: hints, the wording check (M6-02)
+      report_claims_wording.py  # which verdict names in the agent's words fit a claims run's verdict and statuses (M9-08)
       report_build.py        # the template report from a current verdict and the files it reads (M6-02)
       report_render.py       # report.md from the record only: escaping, autolinks, the agent's draft cleaned (M6-02)
       report_claims_model.py # the `irr.report/1` result of a claims run (`board_mode: "claims"`), pydantic only (M9-08)

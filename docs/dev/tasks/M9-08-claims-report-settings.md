@@ -104,8 +104,12 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   Tests run 35 sentence shapes and 15 whole layouts with every name. A strict run also refuses a denial of the board's own verdict or
   status. Stated costs, each refused although it may be right: a negation of another verdict; a status without its
   claim's ID (`one claim is ...`) or with words between (`C1, the number of people, is ...`); another claim after it
-  (`..., but not C2`); the verdict given as `the rules give ...` in a sentence that also names a claim of another status.
-  Stated limit: the lists of names and phrases are closed, so a paraphrase or a hedge (`partly true`) passes. The
+  (`..., but not C2`); the right verdict in a paragraph that names a claim of another status before it, unless written as `the text is ...`;
+  a status after another verb (`the board marks C1 as ...`); somebody's judgement in the agent's words (`Full Fact says
+  the claim is false`: cite it with `{{quote:E<n>}}`). Beside the capital names, English is read, and a few verbs and
+  conjunctions of other languages.
+  Stated limit: the lists of names, phrases and forms are closed, so a paraphrase or a hedge (`partly true`) passes;
+  new shapes found later are accepted as limits unless one states a wrong verdict in plain listed words. The
   report's own table of claims always shows the board's statuses beside the agent's words.
 - **D6. A new label may not be a verdict or integrity name of a media run** (`AUTHENTIC`, `MANIPULATED`, ...).
 - **D7. The answer gives the number of unchecked statements, not their words**: they may be about a private person.
@@ -130,8 +134,8 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
 ## Outcome
 
 - `report.py` writes `report.md`, `report.json` and `answer.md` for a claims run in both judgement modes
-  (`irr_common/report_claims.py`, `report_claims_model.py`; fixed sentences, hints and the wording check in
-  `report_text.py`; phrases in `data/report-verdict-terms.json`). `evidence.py` still refuses one: no picture.
+  (`irr_common/report_claims.py`, `report_claims_model.py`; fixed sentences and hints in
+  `report_text.py`, the wording check in `report_claims_wording.py`; phrases in `data/report-verdict-terms.json`). `evidence.py` still refuses one: no picture.
 - `irr_common/settings.py` reads `[claims]` and `IRR_CLAIMS_REPORT`/`IRR_CLAIMS_JUDGEMENT` for claims runs; `doctor.py`
   shows both tables.
 - `board.py rank` and `show` give a claims board's scores as the verdict weighs them.
