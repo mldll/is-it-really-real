@@ -341,19 +341,23 @@ def check_api_keys(env: Environment) -> Check:
 
 
 def check_settings(env: Environment) -> list[Check]:
-    """Each user setting as a new media run would record it, and the settings files looked for.
+    """Each user setting as a new run would record it, and the settings files looked for.
 
-    One check `settings:<name>` per setting (detail `report: noted (IRR_REPORT)`). Required: an
+    One check `settings:<name>` per setting of a media run (detail `report: noted (IRR_REPORT)`),
+    then one `settings:claims.<name>` per setting of a claims run (detail `claims report: noted
+    (IRR_CLAIMS_REPORT)`; the `[claims]` table, M9-08). Required: an
     invalid file or variable is one failed check `settings` (status WARN, exit 1), never an
     exception, since `board.py init` would refuse it (exit 2). Settings that conflict add one
-    check `settings conflict` (not required, status WARN): `board.py init --judgement` settles
+    check `settings conflict` (a media run's) or `settings:claims conflict` (a claims run's), not
+    required, status WARN: `board.py init --judgement` settles
     it, so it does not change the exit code.
     """
     ctx = user_settings.SettingsContext(
         environ=env.environ, home=env.home, cwd=env.cwd, platform=env.platform
     )
     try:
-        resolution = user_settings.resolve_settings("media", {}, ctx)
+        media = user_settings.resolve_settings("media", {}, ctx)
+        claims = user_settings.resolve_settings("claims", {}, ctx)
     except user_settings.SettingsError as err:
         looked = ", ".join(
             user_settings.shown_path(path, ctx, kind)
@@ -363,20 +367,31 @@ def check_settings(env: Environment) -> list[Check]:
             Check(id="settings", required=True, status="WARN", detail=err.message, hint=err.hint),
             Check(id="settings files", required=False, status="OK", detail=f"looked for: {looked}"),
         ]
-    checks = [
-        Check(
-            id=f"settings:{name}",
-            required=True,
-            status="OK",
-            detail=f"{name}: {item.value} ({user_settings.shown_source(item.source)})",
+    checks: list[Check] = []
+    for resolution, prefix, words in (
+        (media, "settings:", ""),
+        (claims, "settings:claims.", "claims "),
+    ):
+        checks.extend(
+            Check(
+                id=f"{prefix}{name}",
+                required=True,
+                status="OK",
+                detail=f"{words}{name}: {item.value} ({user_settings.shown_source(item.source)})",
+            )
+            for name, item in resolution.values.items()
         )
-        for name, item in resolution.values.items()
-    ]
-    conflict = user_settings.conflict_warning(resolution)
-    if conflict is not None:
-        checks.append(Check(id="settings conflict", required=False, status="WARN", detail=conflict))
+    for resolution, check_id, words in (
+        (media, "settings conflict", ""),
+        (claims, "settings:claims conflict", "claims runs: "),
+    ):
+        conflict = user_settings.conflict_warning(resolution)
+        if conflict is not None:
+            checks.append(
+                Check(id=check_id, required=False, status="WARN", detail=f"{words}{conflict}")
+            )
     files = "; ".join(
-        f"{f.kind} {f.shown} ({'read' if f.found else 'not found'})" for f in resolution.files
+        f"{f.kind} {f.shown} ({'read' if f.found else 'not found'})" for f in media.files
     )
     checks.append(Check(id="settings files", required=False, status="OK", detail=files))
     return checks

@@ -439,10 +439,15 @@ class RankResult(BaseModel):
 
 
 def rank_targets(board: Board) -> RankResult:
-    """Return `score_targets(board)` ordered by |score| descending (stable: ties keep target
-    order). Pure; see `RankResult` for what the order does and does not mean."""
-    scores = list(score_targets(board).values())
-    return RankResult(targets=sorted(scores, key=lambda s: -abs(s.score)))
+    """Return `score_targets(board)` ordered by |score| descending (`order_scores`). Pure; see
+    `RankResult` for what the order does and does not mean. A claims-mode board is ranked by
+    `board_rules_claims.claims_counts`, which applies the weights of section 11.5."""
+    return order_scores(score_targets(board))
+
+
+def order_scores(scores: Mapping[str, TargetScore]) -> RankResult:
+    """`scores` ordered by |score| descending (stable: ties keep the given order)."""
+    return RankResult(targets=sorted(scores.values(), key=lambda s: -abs(s.score)))
 
 
 # --- Statuses and verdict (section 8) ----------------------------------------------------------
@@ -795,7 +800,7 @@ class VerdictReport(BaseModel):
 
     def media_verdict(self) -> Verdict:
         """The verdict of a media-mode report; ValueError for a claims-mode one (a reader of
-        media verdicts, such as the report before M9-08, refuses those first)."""
+        media verdicts refuses or handles those first)."""
         if self.mode != "media" or self.verdict in ("SUPPORTED", "CONTRADICTED"):
             raise ValueError("a claims-mode verdict is not a media verdict")
         return self.verdict  # type: ignore[return-value]

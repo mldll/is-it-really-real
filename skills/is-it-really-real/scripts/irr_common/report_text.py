@@ -7,7 +7,9 @@ verdict does not mean, the hint for each form of `missing:` note the board write
 notices of ADR-0019 section 9 and B-148, the match-row sentences of B-180, the credits, the
 limits paragraph, and the wording check of the agent's words against the verdict terms of
 `data/report-verdict-terms.json`, and the open run's header lines and its wording check against
-the agent's verdict and the rules' (ADR-0035 sections 2 and 5, M8-03).
+the agent's verdict and the rules' (ADR-0035 sections 2 and 5, M8-03). The last part holds the
+sentences of the report on a claims-mode run (ADR-0036, M9-08); its wording check is
+`report_claims_wording.py`.
 
 A sentence here says what the rules found from the cited evidence, never that the media or its
 context is genuine or false. The wording check compares words with the verdict; it does not
@@ -24,9 +26,18 @@ from functools import cache
 from pathlib import Path
 from typing import Literal, get_args
 
-from irr_common.board_rules import ClaimStatus, Confidence, IntegrityStatus, Verdict
+from irr_common.board_model import Direction, NotCheckedReason
+from irr_common.board_rules import (
+    ClaimStatus,
+    ClaimsVerdict,
+    Confidence,
+    IntegrityStatus,
+    Verdict,
+)
 from irr_common.cli import BadInputError
+from irr_common.gates.fetch import FALSE_CLASSES, TRUE_CLASS
 from irr_common.hashing import sha256_bytes
+from irr_common.networks_model import NetworkSource
 from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
 
@@ -36,11 +47,21 @@ __all__ = [
     "BROWSER_ONLY",
     "C2PA_CREDIT",
     "CAPTURE_TOO",
+    "CLAIMS_LIMITS",
+    "CLAIMS_MISSING_HINTS",
+    "CLAIMS_NEW_LABEL_LINE",
+    "CLAIMS_NOT_MEANING",
+    "CLAIMS_REFUSED_LABELS",
+    "CLAIMS_VERDICTS",
+    "CLAIMS_WITHDRAWN_SENTENCE",
+    "CLAIMS_WITHDRAWN_TAG",
     "CLAIM_OPEN_HINT",
     "CLAIM_OPEN_NOTE",
     "CLAIM_STATUSES",
     "DIFFERS",
     "EARLIEST_NONE",
+    "EMPHASIS",
+    "EMPHASIS_UNDERSCORE",
     "EVIDENCE_IMAGE_NOT_MADE",
     "IPTC_CREDIT",
     "LIMITS",
@@ -51,6 +72,7 @@ __all__ = [
     "NEW_LABEL_LINE",
     "NOTE_HEADING",
     "NOTE_LABEL",
+    "NOT_CHECKED_REASONS",
     "NOT_MEANING",
     "NO_NOTE",
     "OPEN_AGENT_LINE",
@@ -58,12 +80,15 @@ __all__ = [
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
     "REFUSED_LABELS",
+    "SHARED_SHORT",
     "SKIP_LINE",
     "SKIP_REASONS",
     "SKIP_WHY_LINE",
     "TAG_NEVER_A_GATE",
     "TAG_SENTENCES",
     "TERMS_PATH",
+    "UNCOUNTED_SHORT",
+    "UNLISTED_SHORT",
     "UNMATCHED",
     "UNVERIFIED_SENTENCE",
     "VERDICTS",
@@ -75,18 +100,25 @@ __all__ = [
     "SkipReason",
     "VerdictTerms",
     "WordingFinding",
+    "claims_hint",
+    "claims_verdict_sentence",
     "contains_phrase",
     "load_verdict_terms",
     "missing_hint",
     "mode_line",
+    "network_lines",
     "open_hint",
     "phrase_spans",
     "seen_text",
     "skip_notice",
+    "uncounted_origin_line",
+    "uncounted_tag_line",
     "unverified_sentence",
     "verdict_details",
     "verdict_sentence",
+    "without_label",
     "wording_findings",
+    "wording_findings_of",
     "wording_violations",
 ]
 
@@ -104,6 +136,12 @@ CLAIM_STATUSES: tuple[ClaimStatus, ...] = ("SUPPORTED", "CONTRADICTED", "UNVERIF
 # not verdicts, so a label never reads as one of the board's own words.
 REFUSED_LABELS: tuple[str, ...] = tuple(
     sorted({*get_args(IntegrityStatus), *get_args(ClaimStatus)} - set(get_args(Verdict)))
+)
+# The verdicts of claims mode (ADR-0036 section 3), and the names an agent's new label may not
+# take there: those of media mode and its integrity statuses.
+CLAIMS_VERDICTS: tuple[ClaimsVerdict, ...] = ("SUPPORTED", "CONTRADICTED", "UNVERIFIED")
+CLAIMS_REFUSED_LABELS: tuple[str, ...] = tuple(
+    sorted({*get_args(IntegrityStatus), *get_args(Verdict)} - set(CLAIMS_VERDICTS))
 )
 TERMS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "report-verdict-terms.json"
 TERMS_SCHEMA = "irr.report-verdict-terms/1"
@@ -634,26 +672,23 @@ LIMITS = (
 @dataclass(frozen=True)
 class VerdictTerms:
     """The closed per-verdict phrase list of `data/report-verdict-terms.json` (normalised) and
-    the file's sha256 (recorded in `report.json`'s `tools`)."""
+    the file's sha256 (recorded in `report.json`'s `tools`). `claims`: the same per claims-mode
+    verdict (M9-08)."""
 
     phrases: dict[Verdict, tuple[str, ...]]
+    claims: dict[ClaimsVerdict, tuple[str, ...]]
     sha256: str
 
 
-@cache
-def _load_terms(path: Path) -> VerdictTerms:
-    try:
-        data = path.read_bytes()
-        doc = json.loads(data.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
-        raise BadInputError(f"cannot read {path.name}: {err}") from err
-    if not isinstance(doc, dict) or doc.get("schema") != TERMS_SCHEMA:
-        raise BadInputError(f"{path.name} is not {TERMS_SCHEMA}")
-    verdicts = doc.get("verdicts")
-    if not isinstance(verdicts, dict) or sorted(verdicts) != sorted(VERDICTS):
-        raise BadInputError(f"{path.name} must list exactly the verdicts {', '.join(VERDICTS)}")
-    phrases: dict[Verdict, tuple[str, ...]] = {}
-    for verdict in VERDICTS:
+def _phrase_table[V: str](
+    doc: Mapping[str, object], key: str, names: Sequence[V], path: Path
+) -> dict[V, tuple[str, ...]]:
+    """The phrases under `key` for exactly the verdicts `names` (BadInputError otherwise)."""
+    verdicts = doc.get(key)
+    if not isinstance(verdicts, dict) or sorted(verdicts) != sorted(names):
+        raise BadInputError(f"{path.name} must list exactly the verdicts {', '.join(names)}")
+    phrases: dict[V, tuple[str, ...]] = {}
+    for verdict in names:
         entry = verdicts[verdict]
         if not isinstance(entry, dict) or entry.get("canonical") != verdict:
             raise BadInputError(f"{path.name}: {verdict} needs canonical {verdict}")
@@ -670,7 +705,23 @@ def _load_terms(path: Path) -> VerdictTerms:
         if len(set(english)) != len(english):
             raise BadInputError(f"{path.name}: {verdict} lists a phrase twice")
         phrases[verdict] = tuple(english)
-    return VerdictTerms(phrases, sha256_bytes(data))
+    return phrases
+
+
+@cache
+def _load_terms(path: Path) -> VerdictTerms:
+    try:
+        data = path.read_bytes()
+        doc = json.loads(data.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise BadInputError(f"cannot read {path.name}: {err}") from err
+    if not isinstance(doc, dict) or doc.get("schema") != TERMS_SCHEMA:
+        raise BadInputError(f"{path.name} is not {TERMS_SCHEMA}")
+    return VerdictTerms(
+        phrases=_phrase_table(doc, "verdicts", VERDICTS, path),
+        claims=_phrase_table(doc, "claims_verdicts", CLAIMS_VERDICTS, path),
+        sha256=sha256_bytes(data),
+    )
 
 
 def load_verdict_terms(path: Path = TERMS_PATH) -> VerdictTerms:
@@ -713,9 +764,9 @@ def seen_text(text: str) -> str:
     return strip_invisible(text, multiline=True)
 
 
-_EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
+EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
 # `_` that is emphasis, not part of a name: not between two letters or digits (`__X__`, `_X_`).
-_EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
+EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
 _NAMES: tuple[str, ...] = (*VERDICTS, "SUPPORTED", "CONTRADICTED")
 TIE_CHARS = 40  # how far before a status word its claim ID may stand
 _LABEL_NAMES: dict[str, Verdict] = {
@@ -763,7 +814,7 @@ def _status_allowed(
     return name in statuses.values() or not check_statuses
 
 
-def _without_label(text: str, label: str | None) -> str:
+def without_label(text: str, label: str | None) -> str:
     """`text` with each whole-token occurrence of the agent's new label read as a space."""
     if label is None:
         return text
@@ -804,9 +855,9 @@ def wording_violations(
     not that the text is right: a closed word list, not a judgement of the text."""
     allowed = frozenset({verdict} if also is None else {verdict, also})
     check_statuses = also is None and label is None
-    text = _without_label(text, label)
-    visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", seen_text(text)))  # fullwidth too
-    names = _EMPHASIS_UNDERSCORE.sub("", visible)
+    text = without_label(text, label)
+    visible = unicodedata.normalize("NFKC", EMPHASIS.sub("", seen_text(text)))  # fullwidth too
+    names = EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
     for name in _NAMES:
         for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
@@ -878,6 +929,24 @@ def _rule_of(violation: str) -> str:
     )
 
 
+def wording_findings_of(
+    raw: str,
+    prepare: Callable[[str], str],
+    check: Callable[[str], list[str]],
+    rule_of: Callable[[str], str],
+) -> list[WordingFinding]:
+    """The violations `check` finds in `prepare(raw)` (the text as the report shows it), each with
+    the first line of `raw` that shows it when that line is checked alone (`prepare` applied
+    to it) and the rule it breaks (`rule_of`)."""
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    per_line = [set(check(prepare(line))) for line in lines]
+    findings: list[WordingFinding] = []
+    for violation in check(prepare(raw)):
+        line = next((n for n, seen in enumerate(per_line, start=1) if violation in seen), None)
+        findings.append(WordingFinding(violation, line, rule_of(violation)))
+    return sorted(findings, key=lambda f: (f.line is None, f.line or 0, f.phrase))
+
+
 def wording_findings(
     raw: str,
     prepare: Callable[[str], str],
@@ -892,14 +961,276 @@ def wording_findings(
     the first line of `raw` that shows it when that line is checked alone (`prepare` applied
     to it) and the rule it breaks. Empty when the text passes. The line helps the agent find
     the words; the check itself is `wording_violations` on the whole text."""
-    found = wording_violations(prepare(raw), verdict, statuses, terms, also=also, label=label)
-    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    per_line = [
-        set(wording_violations(prepare(line), verdict, statuses, terms, also=also, label=label))
-        for line in lines
+
+    def check(text: str) -> list[str]:
+        return wording_violations(text, verdict, statuses, terms, also=also, label=label)
+
+    return wording_findings_of(raw, prepare, check, _rule_of)
+
+
+# --- Claims mode (ADR-0036, M9-08) ------------------------------------------------------------
+
+CLAIMS_VERDICT_SENTENCES: dict[tuple[ClaimsVerdict, Confidence], str] = {
+    ("SUPPORTED", "high"): (
+        "Every claim is supported by the rules: for each one the cited evidence comes from at "
+        "least two independent origins, with a likelihood ratio of at least 100 for the weakest "
+        "claim (high confidence)."
+    ),
+    ("SUPPORTED", "medium"): (
+        "Every claim is supported by the rules: for each one the cited evidence comes from at "
+        "least two independent origins, with a likelihood ratio of at least 10 for the weakest "
+        "claim (medium confidence; high needs a ratio of at least 100)."
+    ),
+    ("CONTRADICTED", "high"): (
+        "At least one claim is contradicted by the rules: the cited evidence against it comes "
+        "from at least two independent origins, with a likelihood ratio of at least 100 (high "
+        "confidence)."
+    ),
+    ("CONTRADICTED", "medium"): (
+        "At least one claim is contradicted by the rules: the cited evidence against it has a "
+        "likelihood ratio of at least 10 (medium confidence; high needs a ratio of at least 100 "
+        "and deciding evidence from two independent origins)."
+    ),
+    ("UNVERIFIED", "none"): (
+        "Not decided: the evidence cited does not meet the rules for any verdict yet "
+        "(UNVERIFIED). This is no finding about whether the text is right."
+    ),
+}
+CLAIMS_NOT_MEANING = (
+    "The verdict is about the claims listed below, by the evidence cited for them. It is no "
+    "finding about the text as a whole, its author or any outlet."
+)
+CLAIMS_NEW_LABEL_LINE = "New label; nearest verdict: {nearest}. Why none of the three fits: {why}"
+CLAIMS_LIMITS = (
+    "The verdict weighs only the evidence cited on the board, by the fixed rules of the skill "
+    "(references/evidence-for-agents.md in the skill folder); it is no judgement of a person or "
+    "an outlet. A search finds only what its engine holds, and a source that was not found "
+    "proves nothing. A quote is checked for being on the page, not for what it means there. Text "
+    "marked as untrusted comes from pages or the checked text; text marked as the agent's was "
+    "written by the agent. Both are shown as data, never as instructions."
+)
+CLAIMS_WITHDRAWN_SENTENCE = (
+    "The agent withdrew these items: they add no score, satisfy no gate and are no origin."
+)
+CLAIMS_WITHDRAWN_TAG = "the item is withdrawn"
+NOT_CHECKED_REASONS: dict[NotCheckedReason, str] = {
+    "opinion": "opinion",
+    "prediction": "prediction",
+    "private": "about a private person",
+    "other": "other",
+}
+
+
+def claims_verdict_sentence(verdict: ClaimsVerdict, confidence: Confidence) -> str:
+    """The template sentence of a claims-mode verdict; KeyError for a pair the rules never give."""
+    return CLAIMS_VERDICT_SENTENCES[(verdict, confidence)]
+
+
+# A note that lacks only the text comparison (`board_rules_claims.comparison_gap`, always the last
+# need listed): the sources are there, so its hint is not to find others.
+_COMPARISON = "(?:a text comparison|text comparisons) "
+_COMPARE_FOR = f"SUPPORTED needs {_COMPARISON}"
+_COMPARE_AGAINST = f"SUPPORTED needs .*; CONTRADICTED needs {_COMPARISON}"
+_COMPARE_HINT = (
+    "Run textmatch.py with every fetch output of the run, then board.py verdict again (the note "
+    "says when a page must be fetched again first): copies of one text count as one source."
+)
+# One row per form of `missing:` and `open:` note `board_rules_claims` writes; a test enumerates
+# the forms there and fails on one that matches no row or more than one.
+CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
+    MISSING_HINTS[0],  # the predicate errors, worded alike in both modes
+    (
+        r"^missing: no claim: ",
+        "Turn the statements of the text into claims (board.py claim add --span): without one "
+        "there is nothing to check.",
+    ),
+    (
+        r"^missing: CONTRADICTED needs a contradicting gate item ",
+        "Quote, against the claim, a listed fact-checker's review that rates it false, or pages "
+        "of two independent sources that deny it.",
+    ),
+    (
+        r"^missing: CONTRADICTED needs score\(C[1-9][0-9]*\) <= -",
+        "Cite stronger evidence against the claim, or evidence from another origin.",
+    ),
+    (
+        rf"^missing: CONTRADICTED needs {_COMPARISON}",
+        _COMPARE_HINT,
+    ),
+    (
+        rf"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: {_COMPARISON}",
+        _COMPARE_HINT,
+    ),
+    (
+        r"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: "
+        rf"(?!{_COMPARISON})",
+        "Quote pages of two independent sources that state the claim (fetch.py, then textmatch.py "
+        "over every fetch output); copies of one report, the text's own source and sites on a "
+        "network list do not count.",
+    ),
+    (
+        r"^missing: no verdict's conditions are met$",
+        "No verdict's conditions are met by the cited evidence.",
+    ),
+    (
+        rf"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: (?:{_COMPARE_FOR}|{_COMPARE_AGAINST})",
+        _COMPARE_HINT,
+    ),
+    (
+        r"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: "
+        rf"(?!{_COMPARE_FOR}|{_COMPARE_AGAINST})",
+        "Two independent sources that state the claim, or that deny it, or a listed "
+        "fact-checker's review of it would settle it.",
+    ),
+)
+_CLAIMS_HINT_RES = tuple((re.compile(p), hint) for p, hint in CLAIMS_MISSING_HINTS)
+
+
+def claims_hint(note: str) -> str | None:
+    """The fixed hint of what would settle a claims-mode `missing:` or `open:` note, or None for a
+    form the table does not know. It says what to look for, not that it exists."""
+    return next((hint for pattern, hint in _CLAIMS_HINT_RES if pattern.search(note)), None)
+
+
+def network_lines(
+    source: NetworkSource, project_lists: frozenset[str], *, shared: bool = False
+) -> list[str]:
+    """Who places the item's site in the network, one sentence per kind of list (ADR-0036 section
+    4 rule 1): a published list by its name, an entry of the project's own list
+    (`project_lists`, the names of those) by the publishers of the reports it cites. The words
+    are the lists' and the publishers'; the skill adds none about the site. `shared`: the item's
+    own site is not the listed one (a merge joins their pages), and the line says so first."""
+    published = [name for name in source.lists if name not in project_lists]
+    publishers = list(dict.fromkeys(c.publisher for c in source.cited))
+    joined = (
+        f" its page counts as one source with a page of {source.domain} (near-identical texts or a "
+        "recorded merge, directly or through other pages);"
+        if shared
+        else ""
+    )
+    head = f"{source.evidence}:{joined} {source.domain} is"
+    tail = f"as part of {source.network_name}."
+    return [
+        *([f"{head} listed by {' and '.join(published)} {tail}"] if published else []),
+        *([f"{head} named by {' and '.join(publishers)} {tail}"] if publishers else []),
     ]
-    findings: list[WordingFinding] = []
-    for violation in found:
-        line = next((n for n, seen in enumerate(per_line, start=1) if violation in seen), None)
-        findings.append(WordingFinding(violation, line, _rule_of(violation)))
-    return sorted(findings, key=lambda f: (f.line is None, f.line or 0, f.phrase))
+
+
+def network_origin_line(eid: str, name: str, lists: Sequence[str], withdrawn: bool) -> str:
+    """Who lists the network an item's origin names, when no listed domain is known for the item
+    (`report_claims_model.NetworkOriginRow`)."""
+    who = f"{eid} (withdrawn)" if withdrawn else eid
+    listed = f", a network listed by {' and '.join(lists)}" if lists else ""
+    return f"{who}: the board gives its origin as {name}{listed}."
+
+
+def uncounted_origin_line(
+    eid: str,
+    reason: Literal["network", "input_origin"],
+    origin: str | None,
+    *,
+    attributed: bool,
+    shared: bool = False,
+) -> str:
+    """Why an item taken out by its origin (11.5) counts for nothing, in plain words. For a listed
+    network it names no site: the report's section on network lists says who lists it
+    (`attributed`). `shared`: the item's own site is not the listed one, or not the input's; only
+    a merge joins its page to one, and the line says that instead."""
+    if reason == "network":
+        where = "see the sources on network lists above" if attributed else f"origin {origin}"
+        if shared:
+            return (
+                f"{eid} was not counted: its page counts as one source with a page of a site on a "
+                f"network list, by near-identical texts or a recorded merge ({where}). Its own "
+                "site is not the listed one. The item adds no weight and decides nothing, for or "
+                "against a claim."
+            )
+        if not attributed:
+            return (
+                f"{eid} was not counted: its origin on the board is a network ({where}). Such an "
+                "item adds no weight and decides nothing, for or against a claim."
+            )
+        return (
+            f"{eid} was not counted: its site is on a network list ({where}). Such an item adds "
+            "no weight and decides nothing, for or against a claim."
+        )
+    if shared:
+        return (
+            f"{eid} was not counted: its page counts as one source with the checked text or "
+            "its site (near-identical texts or a recorded merge, directly or through other pages), "
+            "so it cannot support the text's own claims. It adds no weight."
+        )
+    return (
+        f"{eid} was not counted: it comes from the checked text's own source ({origin}), which "
+        "cannot support its own claims. It adds no weight."
+    )
+
+
+def uncounted_tag_line(
+    eid: str,
+    reason: Literal["media_tag", "false_support", "rating", "weak_kind", "no_claim",
+                    "weak_strength"],
+    *,
+    tag: str,
+    target: str,
+    direction: Direction,
+    kind: str,
+    strength: float,
+    rating: str | None,
+    weighs: bool,
+) -> str:  # fmt: skip
+    """Why a tag of an item decides nothing (8.0, 11.5), in plain words with the item's ID.
+    `weighs`: the item still adds to its claim's score."""
+    does = "support" if direction == "supports" else "contradict"
+    if reason == "media_tag":
+        return (
+            f"{eid} was not counted for its tag {tag}: that tag is about a picture and decides "
+            f"nothing for {target}, a claim of a text."
+        )
+    if reason == "false_support":
+        return (
+            f"{eid} was not counted: the fact-check it cites gives a false rating ({rating}), so "
+            f"it does not support {target}. It adds no weight."
+        )
+    if reason == "rating":
+        if rating in FALSE_CLASSES:
+            gives = f"gives a false rating ({rating})"
+        elif rating == TRUE_CLASS:
+            gives = "gives a true rating"
+        else:
+            gives = "gives a rating that is not known"
+        return (
+            f"{eid} does not count as a rating: the fact-check it cites {gives}, which does not "
+            f"{does} {target}. It cannot decide the claim"
+            + ("; its weight stays in the score." if weighs else ".")
+        )
+    if reason == "weak_kind":
+        return (
+            f"{eid} was not counted for its tag {tag}: it is {kind} evidence, and only a quoted "
+            "page or a computed record can decide a claim."
+        )
+    if reason == "no_claim":
+        return f"{eid} was not counted: {target} is not a claim on the board."
+    return (
+        f"{eid} was not counted for its tag {tag}: its strength {strength:g} is below 1.5, the "
+        "least that can decide a claim."
+    )
+
+
+# The same reasons in a few words, for the tag column of the evidence table.
+UNCOUNTED_SHORT: dict[str, str] = {
+    "network": "its site is on a network list",
+    "input_origin": "the checked text's own source",
+    "media_tag": "a tag about a picture",
+    "false_support": "a false rating does not support a claim",
+    "rating": "the rating does not go this way",
+    "weak_kind": "this kind of evidence decides no claim",
+    "no_claim": "not a claim on the board",
+    "weak_strength": "strength below 1.5",
+}
+
+UNLISTED_SHORT = "its origin on the board is a network"
+SHARED_SHORT: dict[str, str] = {
+    "network": "its page counts as one source with a listed site's",
+    "input_origin": "its page counts as one source with the checked text or its site",
+}

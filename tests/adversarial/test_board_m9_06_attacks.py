@@ -1334,12 +1334,12 @@ def test_a_contradicting_page_of_the_inputs_site_counts_beside_a_debunk(
     assert not notes_with(report, "from the input's own origin")
 
 
-def test_rank_applies_no_text_merges_in_either_direction(
+def test_rank_and_show_score_with_the_text_merges_of_the_verdict(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """11.5 and D7 ("show and rank do not apply them"): `rank` scores the board as stored, so
-    two contradicting copies of one denial are two groups there (-2 ln 10) while the verdict
-    counts one (-ln 10); `show` lists no text merge."""
+    """11.5 as M9-08 changed it (its criterion 6: `rank` and `show` give the verdict's scores; D7
+    of M9-06 left them scoring the board as stored): two contradicting copies of one denial are
+    one group in all three (-ln 10). The merge is not stored, so `show` lists none."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "herald")
     board.read("daily", direction="contradicts")
@@ -1348,8 +1348,9 @@ def test_rank_applies_no_text_merges_in_either_direction(
     assert board.verdict().scores["C1"] == pytest.approx(-math.log(10))
     out = ok(["rank", "--run", str(board.run.path), "--json"], capsys)
     ranked = json.loads(out)["result"]["targets"]
-    assert [t["score"] for t in ranked if t["target"] == "C1"] == [pytest.approx(-2 * math.log(10))]
+    assert [t["score"] for t in ranked if t["target"] == "C1"] == [pytest.approx(-math.log(10))]
     shown = ok(["show", "--run", str(board.run.path)], capsys)
+    assert "C1 -2.303" in shown
     assert "near-identical page text" not in shown
 
 

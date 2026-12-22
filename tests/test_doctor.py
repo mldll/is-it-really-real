@@ -98,6 +98,8 @@ def test_all_tools_present_exit_0_and_required_ok(
         "workdir",
         "settings:report",
         "settings:judgement",
+        "settings:claims.report",
+        "settings:claims.judgement",
     ]
     assert all(c.status == "OK" for c in required)
     checks = by_id(result.checks)
@@ -251,6 +253,8 @@ def test_json_result_is_deterministic(
         "api keys",
         "settings:report",
         "settings:judgement",
+        "settings:claims.report",
+        "settings:claims.judgement",
         "settings files",
         *sorted(i for i in ids if i.startswith("net:")),
     ]

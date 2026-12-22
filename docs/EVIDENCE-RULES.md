@@ -1515,8 +1515,9 @@ withholds by page text; the board applies them, the agent cannot change them.
   comparison unreadable. Sharing words with the input or with a listed site says nothing about
   who wrote a denial. A text merge never raises a count of supporting origins; for
   contradicting items a recorded merge that ties a page to a listed site can raise one (the
-  page no longer joins the denials it holds). Nothing is stored on the board, and `show` and
-  `rank` do not apply text merges.
+  page no longer joins the denials it holds). Nothing is stored on the board: `show` prints each
+  item's stored origin, while the scores `show` and `rank` print are the verdict's, text merges
+  and the weights of 11.5 included (M9-08).
 
   **Withholding.** `SUPPORTED` is withheld from a claim while the pages its active supporting
   `computed` and `read` items count (the fetched `.txt` a `read` item quotes; the visible text
@@ -1589,8 +1590,8 @@ notes.
 whose listed domain `check` traced or the item's origin names (11.5), sorted by evidence ID:
 `evidence`, `domain` (the listed entry), `network` and `network_name`, `lists` (the names of the
 lists that name the domain) and `cited` (the reports of a project-written entry), for the
-report (M9-08); a media-mode verdict carries the field empty. `report.py` and `evidence.py` refuse a claims-mode run
-(exit 2) until M9-08.
+report (M9-08); a media-mode verdict carries the field empty. `evidence.py` refuses a claims-mode
+run (exit 2): it draws a picture's evidence.
 
 ### 11.7 Check
 

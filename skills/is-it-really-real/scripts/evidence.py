@@ -73,6 +73,7 @@ from typing import Any, TypeVar
 import irr_common
 from irr_common import envelope, evidence_draw, media, outputs
 from irr_common.board_model import Evidence, GateTag, TimeValue
+from irr_common.board_store import load_board
 from irr_common.cli import (
     BadInputError,
     ExitCode,
@@ -123,7 +124,7 @@ from irr_common.match_model import (
 )
 from irr_common.origin import domain_origin
 from irr_common.outputs import FETCH_SCHEMA
-from irr_common.report_inputs import CurrentVerdict, current_verdict
+from irr_common.report_inputs import CurrentVerdict, current_verdict, refuse_claims_mode
 from irr_common.rundir import RunDir
 from irr_common.sniff import SNIFF_BYTES, sniff_media_type
 from PIL import Image
@@ -1367,6 +1368,7 @@ def run_evidence(
     """Draw the evidence image and write it with its record. The `--out` rules, the current
     verdict and every file drawn are checked before anything is written."""
     record_path, image_path = out_paths(run, out)
+    refuse_claims_mode(load_board(run), "evidence.py draws no evidence image for it")
     current = current_verdict(run)
     cited = collect(run, current)
     others = [d for d in (build(cited) for build in BUILDERS) if d is not None]

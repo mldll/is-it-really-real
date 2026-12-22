@@ -48,7 +48,14 @@ one origin and withholds `SUPPORTED` and `CONTRADICTED` until one comparison hol
 claim's items of that direction count.
 Media runs refuse it and ignore its records. Scripts that measure
 a picture (`intake.py`, `match.py`, `forensics.py`, the reverse searches, ...) refuse a claims
-run, and `report.py` and `evidence.py` refuse it until M9-08.
+run, and so does `evidence.py`: it draws a picture's evidence. `report.py` writes a claims run's
+own report (M9-08: `irr_common/report_claims.py`, `report_claims_model.py`): the settings and
+input, the verdict, each claim with its words of the text, status and counted origins, what was
+not checked and why, who lists a cited site as part of a network (attributed to the list, never
+said of the site by the template), then evidence, why and what is missing. `report.json` keeps the
+schema `irr.report/1` with another `result`, marked `board_mode: "claims"`. The counted origins and
+the reasons an item was left out come from `board_rules_claims.claims_counts`, the code the verdict
+runs, which `board.py show` and `rank` use for a claims run's scores too.
 
 ## Verdict model (media mode)
 
@@ -282,8 +289,11 @@ skills/is-it-really-real/
       evidence_model.py      # irr.evidence/1 result models (panels, drawn pictures, marks, labels), pydantic only (M6-03)
       report_model.py        # irr.report/1 result models (sections 1-10, marked strings), pydantic only (M6-02)
       report_text.py         # every fixed sentence of the report, the missing: hints, the wording check (M6-02)
+      report_claims_wording.py  # which verdict names in the agent's words fit a claims run's verdict and statuses (M9-08)
       report_build.py        # the template report from a current verdict and the files it reads (M6-02)
       report_render.py       # report.md from the record only: escaping, autolinks, the agent's draft cleaned (M6-02)
+      report_claims_model.py # the `irr.report/1` result of a claims run (`board_mode: "claims"`), pydantic only (M9-08)
+      report_claims.py       # a claims run's report: its result from `claims_counts`, report.md and answer.md (M9-08)
       evidence_draw.py       # the evidence image's canvas: pictures scaled to fit, boxes, the red mask overlay, timeline marks, ASCII text in Pillow's bitmap font, JPEG bytes (Pillow; evidence.py only) (M6-03)
 ```
 
@@ -329,7 +339,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `crop.py` | Cuts a box (in the oriented pixels a person sees) out of a picture of the run (`input/`, `intake/keyframes/`, `pages/images/`, an earlier crop; `search/browser/` refused, B-115), optionally zoomed 2-8 times nearest-neighbour (sides at most 4096 px), into a metadata-free RGB PNG for `observed` items, `context.py sun --crop` and the evidence image; a crop shows where the agent looked, not what is there (`irr.crop/1` in `crops/`, ADR-0027 section 5) | no | M6 | done (M6-07) |
 | `search.py` | Claims runs only: `links`: one search URL per text engine and text database of `data/search-engines.json` (Google, Bing, DuckDuckGo; EUvsDisinfo) and one `site:` search per listed fact-checker of `data/factcheck-sites.json` for a query, for a person to open; `import`: the result URLs of the agent's own web search (one per line, at most 50 distinct `http(s)` URLs, a bad line refuses the file, which is copied to `search/imported/`) as candidates `S<n>` that `fetch.py --candidates` fetches (`irr.search/1` in `search/`). Discovery only: origin `agent`, no gate, never quoted; a listed URL says nothing about what the page holds | no | M9 | done (M9-07) |
 | `textmatch.py` | Claims runs only: compares the visible text (`.txt`) of every fetched page item of the given fetch outputs with each other and with the input text by shingles of 5 words; a pair is near-identical at a containment of 0.6 of the shorter text (measured on synthetic syndication fixtures), texts under 40 words are in no pair; clusters are the pairs' connected components (`irr.textmatch/1` in `textmatch/`, ADR-0036 section 4 rule 3). A pair says two texts share their wording, not who copied whom; translated or rewritten copies are not found | no | M9 | done (M9-06) |
-| `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files, in the run's report mode (`agent`: the agent's draft under the board's header, refused when it names another verdict; `noted`: the template report with the agent's note; `strict`: templates only): fixed templates, untrusted text marked and escaped, what is missing with hints, searches run and the skip notice, earliest copies, the evidence image, credits (ADR-0027 section 3); `report/answer.md` for the agent's answer, "Not decided" wording, the settings and withdrawals checked against board.py's records (M6-15); in an open run the agent's verdict (`--verdict`, `--confidence`, `--verdict-sentence`, a new label with `--nearest` and `--why-new`) beside the rules', naming the items it rests on (M8-03); a reverse search left out by choice stated with `--search-skipped chosen` and `--search-skipped-why` (M9-01) | no | M6 | done (M6-02; open runs M8-03) |
+| `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files, in the run's report mode (`agent`: the agent's draft under the board's header, refused when it names another verdict; `noted`: the template report with the agent's note; `strict`: templates only): fixed templates, untrusted text marked and escaped, what is missing with hints, searches run and the skip notice, earliest copies, the evidence image, credits (ADR-0027 section 3); `report/answer.md` for the agent's answer, "Not decided" wording, the settings and withdrawals checked against board.py's records (M6-15); in an open run the agent's verdict (`--verdict`, `--confidence`, `--verdict-sentence`, a new label with `--nearest` and `--why-new`) beside the rules', naming the items it rests on (M8-03); a reverse search left out by choice stated with `--search-skipped chosen` and `--search-skipped-why` (M9-01); a claims run gets its own report and answer (claims, not checked, sources on network lists), takes no `--search-skipped` and refuses other verdict words with exit 2 (M9-08) | no | M6 | done (M6-02; open runs M8-03; claims runs M9-08) |
 | `evidence.py` | Evidence image `report/evidence.jpg` (1600 px wide, JPEG quality 90, no metadata) with its record `report/evidence.json` (`irr.evidence/1`: panels, the files drawn with their sha256 and canvas boxes, every label), drawn only from a current `report/verdict.json` (`irr_common/report_inputs.py`) and only from what the board cites, panels numbered in the order drawn: the subject (always first) next to its earliest copy, (M6-16) a fetched picture a cited crop was cut from next to the subject, the signature of a deciding C2PA tag (text from intake), the difference mask of cited `edited` rows, the cited timelines' copies on a date axis with the claimed times shaded (labelled in each claim's own offset), the maps and top regions of cited forensic methods (`copy_move` boxes grown by `COPY_MOVE_BOX_MARGIN_PX`, B-168), the crops of `observed` items and sun records; labels from file fields and fixed words only (ADR-0027 section 4) | no | M6 | done (M6-03) |
 
 ## Cross-cutting concerns
@@ -350,14 +360,15 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   `open`, the default, where the agent states its own verdict beside the board's, or `strict`,
   where the board's verdict is the answer; M8-02) are resolved by `irr_common/settings.py`
   per setting, first found wins: the run (`board.py init --report`, `--judgement`), the
-  setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
+  setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`, for a claims run `IRR_CLAIMS_REPORT`,
+  `IRR_CLAIMS_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
   `settings.json`), the project file
   `irr.toml` in the working directory (parents are not searched), the user file
   (`$XDG_CONFIG_HOME/is-it-really-real/config.toml` when that variable is an absolute path, else
   `~/.config/is-it-really-real/config.toml`; `%APPDATA%\is-it-really-real\config.toml` on
-  Windows), else the default. The files are TOML with one table per mode (`[media]`; `[claims]`
-  accepted and not read until M9). Every source is validated, also below the one that wins: a
-  file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
+  Windows), else the default. The files are TOML with one table per mode (`[media]`, `[claims]`:
+  a run reads its own mode's table and variables only, M9-08; both tables are validated).
+  Every source is validated, also below the one that wins: a file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
   outside the allowed set (in a file or the variable), or a key named like a secret (`*_key`,
   `*token*`, `*secret*`, `*password*`: API keys stay environment variables) is exit 2 naming the
   file (and line) or variable, the key and the allowed values, and `init` writes nothing; an
@@ -379,8 +390,9 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   nothing is written. Later scripts read the run's values only
   (`board_store.run_setting`), so a run keeps one behaviour; `board.py show` prints them and
   `doctor.py` shows what a new run would record (`settings:<name>`) and which files it looked
-  for (an invalid source is the failed check `settings`, exit 1; conflicting settings are the
-  warning `settings conflict`, which leaves the exit code unchanged: the agent asks the person,
+  for, for a claims run as `settings:claims.<name>` (an invalid source is the failed check
+  `settings`, exit 1; conflicting settings are the warning `settings conflict`, or
+  `settings:claims conflict`, which leaves the exit code unchanged: the agent asks the person,
   then passes `--judgement`). Without a home directory only
   the project file is read. No setting changes a rule, cap, gate, tag or verdict: no
   board rule module reads one (`tests/test_settings.py`). A later setting is added as a row of

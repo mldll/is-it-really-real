@@ -649,8 +649,10 @@ def _check_recorded(name: str, item: RecordedSetting) -> None:
         raise ValueError(
             f"setting {name} = {item.value!r} is not one of {', '.join(setting.allowed)}"
         )
-    if item.source.startswith("env:") and item.source != f"env:{setting.env}":
-        raise ValueError(f"setting {name}: source {item.source} is not {setting.env}")
+    # A claims run's variable is `claims_env`; one started before M9-08 read the media one.
+    variables = (setting.env, setting.claims_env)
+    if item.source.startswith("env:") and item.source.removeprefix("env:") not in variables:
+        raise ValueError(f"setting {name}: source {item.source} is not {' or '.join(variables)}")
     if item.source == user_settings.DEFAULT_SOURCE and item.value != setting.default:
         raise ValueError(f"setting {name}: a default source with a value other than the default")
     if item.source.startswith("default (") and item.source not in (

@@ -68,7 +68,11 @@ def strict_gate_predicates() -> Iterator[None]:
     strict_gates_for_tests(False)
 
 
-SETTINGS_ENV = ("XDG_CONFIG_HOME", "APPDATA", *(s.env for s in irr_settings.SETTINGS))
+SETTINGS_ENV = (
+    "XDG_CONFIG_HOME",
+    "APPDATA",
+    *(s.env_for(mode) for s in irr_settings.SETTINGS for mode in irr_settings.TABLES),
+)
 
 
 @pytest.fixture(scope="session")

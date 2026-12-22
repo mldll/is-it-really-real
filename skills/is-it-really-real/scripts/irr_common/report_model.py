@@ -42,6 +42,7 @@ NoteKind = Literal[
     "factcheck_match",
     "factcheck_ai",  # ADR-0030 section 3 (M6-18)
     "factcheck_edit",
+    "factcheck_rated",  # claims mode (M9-07, M9-08)
     "not_counted",
     "missing",
     "open",
@@ -125,7 +126,8 @@ class ContextSection(BaseModel):
 
 class Note(BaseModel):
     """One note of the verdict, by its kind; `untrusted` for a note that quotes a page
-    (`FACTCHECK_MATCH`, B-208; `FACTCHECK_AI` and `FACTCHECK_EDIT`, ADR-0030 section 3)."""
+    (`FACTCHECK_MATCH`, B-208; `FACTCHECK_AI` and `FACTCHECK_EDIT`, ADR-0030 section 3;
+    `FACTCHECK_RATED`, M9-07)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

@@ -31,7 +31,7 @@ import tldextract
 from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
-from irr_common.networks_model import Citation, InfluenceNetworks, NetworkSource
+from irr_common.networks_model import Citation, InfluenceNetworks, Network, NetworkSource
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
@@ -505,16 +505,26 @@ def _broken(what: str) -> RuntimeError:
     return RuntimeError(f"broken skill install: {NETWORKS_PATH} {what}")
 
 
+def _networks() -> InfluenceNetworks:
+    try:
+        return InfluenceNetworks.model_validate(json.loads(NETWORKS_PATH.read_bytes()))
+    except (OSError, ValueError, ValidationError) as err:
+        raise _broken(f"cannot be read: {err}") from err
+
+
+def listed_network(network: str) -> Network | None:
+    """The bundled network of the id `network` with its source lists, or None when no bundled list
+    holds one. For attribution and credits (the report, M9-08)."""
+    return next((n for n in _networks().networks if n.id == network), None)
+
+
 @functools.cache
 def _network_table() -> dict[str, NetworkMatch]:
     """The listed domains by registrable domain. An entry that is not a registrable domain (an
     exact host on a shared host) is refused as a broken install: a host below a registrable
     domain could only be matched where a page's URL is known, never through an origin key or a
     merge (decided by the maintainer on 2026-12-19, M9-05)."""
-    try:
-        data = InfluenceNetworks.model_validate(json.loads(NETWORKS_PATH.read_bytes()))
-    except (OSError, ValueError, ValidationError) as err:
-        raise _broken(f"cannot be read: {err}") from err
+    data = _networks()
     table: dict[str, NetworkMatch] = {}
     for network in data.networks:
         names = {entry.id: entry.name for entry in network.lists}

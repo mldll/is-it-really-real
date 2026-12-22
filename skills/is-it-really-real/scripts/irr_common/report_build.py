@@ -14,7 +14,7 @@ ellipsis; then marked untrusted or the agent's (`report_model`).
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
@@ -101,10 +101,15 @@ __all__ = [
     "CONTEXT_CHARS",
     "NOTE_CHARS",
     "QUOTE_CHARS",
+    "QUOTING_KINDS",
     "URL_CHARS",
     "Built",
+    "agent",
     "build_report",
     "clean",
+    "evidence_rows",
+    "note_kind",
+    "untrusted",
 ]
 
 CONTEXT_CHARS = 1000
@@ -145,13 +150,14 @@ _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
     ("FACTCHECK_MATCH (", "factcheck_match"),
     ("FACTCHECK_AI (", "factcheck_ai"),
     ("FACTCHECK_EDIT (", "factcheck_edit"),
+    ("FACTCHECK_RATED (", "factcheck_rated"),
     ("not counted: ", "not_counted"),
     ("missing: ", "missing"),
     ("open: ", "open"),
 )
 
 # Notes that quote a review page's markup (B-208, ADR-0030 section 3).
-_QUOTING_KINDS = frozenset({"factcheck_match", "factcheck_ai", "factcheck_edit"})
+QUOTING_KINDS = frozenset({"factcheck_match", "factcheck_ai", "factcheck_edit", "factcheck_rated"})
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -316,7 +322,7 @@ def _why(report: VerdictReport, kinds: dict[str, str]) -> tuple[WhySection, list
     for raw in report.notes:
         kind = note_kind(raw)
         text = clean(raw, NOTE_CHARS)
-        notes.append(Note(kind=kind, text=text, untrusted=kind in _QUOTING_KINDS))
+        notes.append(Note(kind=kind, text=text, untrusted=kind in QUOTING_KINDS))
         if kind == "missing":
             missing.append(MissingRow(note=text, hint=missing_hint(raw) or MISSING_FALLBACK))
         elif kind == "open":
@@ -463,6 +469,19 @@ def _evidence(
     timelines: dict[str, Envelope[FirstseenResult]],
 ) -> list[EvidenceRow]:
     reasons = _not_counted(current.verdict.result)
+    return evidence_rows(current, reasons, WITHDRAWN_TAG, matches, timelines)
+
+
+def evidence_rows(
+    current: CurrentVerdict,
+    reasons: Mapping[tuple[str, str], str],
+    withdrawn_tag: str,
+    matches: dict[str, Envelope[MatchResult]],
+    timelines: dict[str, Envelope[FirstseenResult]],
+) -> list[EvidenceRow]:
+    """Section "Evidence" of either mode: every item with its recomputed tags, each counted
+    unless `reasons` ((evidence ID, tag) to why not) or a fixed rule says otherwise; the tags of a
+    withdrawn item carry `withdrawn_tag`."""
     rows = []
     for item in sorted(current.board.evidence, key=lambda e: _number(e.id)):
         tags = []
@@ -471,7 +490,7 @@ def _evidence(
             if tag == "NEAR_LIMIT_HOLD" and _lookup_failed(timelines.get(item.file)):
                 reason = NEAR_LIMIT_HOLD_LOOKUP
             if item.withdrawn is not None:
-                reason = WITHDRAWN_TAG
+                reason = withdrawn_tag
             tags.append(TagRow(tag=tag, counted=reason is None, reason=reason))
         rows.append(
             EvidenceRow(
@@ -659,7 +678,7 @@ def build_report(
         elif item.cited_schema == INTAKE_SCHEMA and item.file not in intakes:
             intakes[item.file] = reader.cited(ref, IntakeResult, named_by)
     why, missing = _why(report, {c.id: c.kind for c in current.board.claims})
-    # A claims-mode run is refused before this (`report_inputs.current_verdict`, until M9-08).
+    # A claims-mode run has its own builder (`report_claims.build_claims_report`).
     verdict, integrity = report.media_verdict(), report.media_integrity()
     result = ReportResult(
         mode=mode,

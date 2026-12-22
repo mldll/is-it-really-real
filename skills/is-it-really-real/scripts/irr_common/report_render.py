@@ -21,7 +21,15 @@ import unicodedata
 from collections.abc import Callable, Mapping
 
 from irr_common.evidence_model import HINT as EVIDENCE_HINT
-from irr_common.report_model import EvidenceRow, ReportResult
+from irr_common.report_model import (
+    AgentText,
+    Credit,
+    EvidenceRow,
+    MissingRow,
+    ReportResult,
+    RunSection,
+    WhySection,
+)
 from irr_common.report_text import (
     AGENT_LINE,
     APPENDIX_HEADING,
@@ -47,10 +55,21 @@ __all__ = [
     "QUOTE_PLACEHOLDER",
     "autolink",
     "clean_draft",
+    "code_span",
+    "confidence_words",
+    "credits_lines",
     "escape",
+    "evidence_lines",
+    "missing_lines",
+    "note_lines",
+    "quotes_of",
     "render",
     "render_answer",
+    "rules_line",
+    "run_lines",
+    "short",
     "strip_controls",
+    "why_lines",
 ]
 
 _SPECIAL = frozenset("\\`*_[]<>#|&")
@@ -152,23 +171,27 @@ _BOARD_TITLES = frozenset(
 )  # fmt: skip
 
 
-def _not_a_board_heading(line: str) -> str:
-    """A draft line whose text equals one of the report's own headings exactly (as `render`
-    writes it, with its number; G9, M6-15) is marked as the agent's, so the draft cannot pass
-    for the board's part. Any other heading, also "Verdict" or "Evidence", stays as written."""
+def _not_a_board_heading(line: str, titles: frozenset[str]) -> str:
+    """A draft line whose text equals one of the report's own headings (`titles`) exactly (as
+    `render` writes it, with its number; G9, M6-15) is marked as the agent's, so the draft
+    cannot pass for the board's part. Any other heading, also "Verdict" or "Evidence", stays as
+    written."""
     found = _HEADING_TEXT.match(line)
     if found is None:
         return line
     prefix, hashes, rest = found.group(1), found.group(2) or "", found.group(3)
     title = re.sub(r"^([0-9]{1,2})\\\.", r"\1.", rest.strip().rstrip("#").strip())
-    if title not in _BOARD_TITLES:
+    if title not in titles:
         return line
     return f"{prefix}{hashes}(the agent's heading) {rest.lstrip()}"
 
 
-def clean_draft(text: str, quote: Callable[[str], str]) -> str:
+def clean_draft(
+    text: str, quote: Callable[[str], str], titles: frozenset[str] = _BOARD_TITLES
+) -> str:
     """The agent's draft as `report.md` shows it (see the module docstring). `quote(eid)`
-    gives the Markdown for `{{quote:<eid>}}` and raises for an unknown or quote-less item."""
+    gives the Markdown for `{{quote:<eid>}}` and raises for an unknown or quote-less item;
+    `titles` are the headings of the report's own sections (a claims run has others)."""
     text = strip_controls(text)
     text = _LINK_DEFINITION.sub("", text)
     text = _IMAGE.sub(lambda m: m.group(1), text)
@@ -188,7 +211,7 @@ def clean_draft(text: str, quote: Callable[[str], str]) -> str:
     # appendix into code. Every bracket is literal: no link, image or reference form survives.
     text = _FENCE_RUN.sub(lambda m: "".join(f"\\{ch}" for ch in m.group(0)), text)
     text = _BRACKETS.sub(r"\1\\\2", text)
-    text = "\n".join(_not_a_board_heading(line) for line in text.split("\n"))
+    text = "\n".join(_not_a_board_heading(line, titles) for line in text.split("\n"))
     return QUOTE_PLACEHOLDER.sub(lambda m: quote(m.group(1).strip()), text).strip("\n")
 
 
@@ -255,16 +278,18 @@ def _context_lines(r: ReportResult) -> list[str]:
     return lines
 
 
-def _why_lines(r: ReportResult) -> list[str]:
-    lines = ["## 3. Why", "", "Deciding gates:", ""]
-    if not r.why.deciding:
+def why_lines(why: WhySection, heading: str = "3. Why") -> list[str]:
+    """The deciding gates, the verdict's notes (less those the missing section lists) and the
+    secondary findings, for either mode."""
+    lines = [f"## {heading}", "", "Deciding gates:", ""]
+    if not why.deciding:
         lines.append("- none: no gate decided a verdict")
-    for use in r.why.deciding:
+    for use in why.deciding:
         extra = f"; corroborated by {', '.join(use.corroborated_by)}" if use.corroborated_by else ""
         origins = escape(", ".join(use.origins))
         ids = ", ".join(use.evidence_ids)
         lines.append(f"- {use.tag} for {use.target}: {ids} (origins {origins}{extra})")
-    shown = [n for n in r.why.notes if n.kind not in ("missing", "open")]  # section 4 lists them
+    shown = [n for n in why.notes if n.kind not in ("missing", "open")]  # section 4 lists them
     lines += ["", "Notes of the verdict:", ""]
     if not shown:
         lines.append("- none")
@@ -279,21 +304,25 @@ def _why_lines(r: ReportResult) -> list[str]:
         else:
             lines.append(f"- {escape(note.text, line_start=True)}")
     lines += ["", "Secondary findings:", ""]
-    lines += [f"- {escape(s, line_start=True)}" for s in r.why.secondary] or ["- none"]
+    lines += [f"- {escape(s, line_start=True)}" for s in why.secondary] or ["- none"]
     return lines
 
 
-def _missing_lines(r: ReportResult) -> list[str]:
-    lines = ["## 4. What is missing", ""]
-    if not r.missing:
-        return [*lines, f"Nothing the board lists: the verdict is {r.verdict.verdict}."]
-    for row in r.missing:
+def missing_lines(
+    rows: list[MissingRow], verdict: str, heading: str = "4. What is missing"
+) -> list[str]:
+    """What the verdict lacks, each note with its hint, for either mode."""
+    lines = [f"## {heading}", ""]
+    if not rows:
+        return [*lines, f"Nothing the board lists: the verdict is {verdict}."]
+    for row in rows:
         lines += [f"- {escape(row.note, line_start=True)}", f"  - What would settle it: {row.hint}"]
     return lines
 
 
-def _note_lines(r: ReportResult) -> list[str]:
-    text = r.agent_text.text if r.agent_text is not None else None
+def note_lines(note: AgentText | None) -> list[str]:
+    """The agent's note of mode `noted`, headed as the agent's, for either mode."""
+    text = note.text if note is not None else None
     return [
         f"## {NOTE_HEADING}",
         "",
@@ -361,15 +390,22 @@ def _tags(e: EvidenceRow) -> str:
     return "; ".join(parts) if parts else "none"
 
 
-def _evidence_lines(r: ReportResult, base: str) -> list[str]:
-    lines = ["## 6. Evidence", ""]
-    if not r.evidence:
+def evidence_lines(
+    rows: list[EvidenceRow],
+    base: str,
+    heading: str = "6. Evidence",
+    withdrawn: str = WITHDRAWN_SENTENCE,
+) -> list[str]:
+    """The evidence section of either mode: the table, each item's reason, quote and cited row,
+    and the withdrawn items under the sentence `withdrawn`."""
+    lines = [f"## {heading}", ""]
+    if not rows:
         return [*lines, "No evidence item is on the board."]
     lines += [
         "| Item | Target | Direction | Kind | Strength | Origin | Family | Gate tags | File |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for e in r.evidence:
+    for e in rows:
         where = _file_link(e.file, base) + (f" at {escape(e.pointer)}" if e.pointer else "")
         shown_id = f"{e.id} (withdrawn)" if e.withdrawn is not None else e.id
         lines.append(
@@ -377,7 +413,7 @@ def _evidence_lines(r: ReportResult, base: str) -> list[str]:
             f"{_cell(e.origin)} | {_cell(e.family or '')} | {_cell(_tags(e))} | {where} |"
         )
     lines.append("")
-    for e in r.evidence:
+    for e in rows:
         lines += [f"{e.id}, why (the agent's words): {escape(e.why.text)}", ""]
         if e.quote is not None:
             lines += [f"{e.id}, quote (untrusted page text):", "", _quote(e.quote.text), ""]
@@ -387,9 +423,9 @@ def _evidence_lines(r: ReportResult, base: str) -> list[str]:
             if m.sentence:
                 line += f"; {m.sentence}"
             lines += [line, ""]
-    gone = [e for e in r.evidence if e.withdrawn is not None]
+    gone = [e for e in rows if e.withdrawn is not None]
     if gone:
-        lines += [f"### {WITHDRAWN_HEADING}", "", WITHDRAWN_SENTENCE, ""]
+        lines += [f"### {WITHDRAWN_HEADING}", "", withdrawn, ""]
         for e, w in ((e, e.withdrawn) for e in gone if e.withdrawn is not None):
             lines.append(
                 f"- {e.id}, withdrawn {escape(w.at)} (the agent's reason): {escape(w.why.text)}"
@@ -452,22 +488,26 @@ def _image_lines(r: ReportResult, base: str) -> list[str]:
     return [*lines, f"![The evidence image](<{rel}>)", "", EVIDENCE_HINT]
 
 
-def _credits_lines(r: ReportResult) -> list[str]:
-    lines = ["## 9. Credits and limits", ""]
-    lines += [f"- {c.text}: {autolink(c.url)}" for c in r.credits]
-    if r.credits:
+def credits_lines(
+    credits: list[Credit], limits: str, heading: str = "9. Credits and limits"
+) -> list[str]:
+    """The data credits and the limits paragraph, for either mode."""
+    lines = [f"## {heading}", ""]
+    lines += [f"- {escape(c.text)}: {autolink(c.url)}" for c in credits]
+    if credits:
         lines.append("")
-    return [*lines, r.limits]
+    return [*lines, limits]
 
 
-def _run_lines(r: ReportResult) -> list[str]:
+def run_lines(run: RunSection, heading: str = "10. Run") -> list[str]:
+    """The run, the skill version and what the report was made from, for either mode."""
     return [
-        "## 10. Run",
+        f"## {heading}",
         "",
-        f"- Run: {escape(r.run.run_id)}",
-        f"- Skill version: {escape(r.run.skill_version)}",
-        f"- Board revision: {r.run.board_revision}",
-        f"- sha256 of verdict.json: {r.run.verdict_sha256}",
+        f"- Run: {escape(run.run_id)}",
+        f"- Skill version: {escape(run.skill_version)}",
+        f"- Board revision: {run.board_revision}",
+        f"- sha256 of verdict.json: {run.verdict_sha256}",
     ]
 
 
@@ -497,18 +537,23 @@ def _agent_header(r: ReportResult) -> list[str]:
     ]
 
 
-def _confidence_words(verdict: str, confidence: str | None) -> str:
+def confidence_words(verdict: str, confidence: str | None) -> str:
     """`medium`, or `not decided` for `UNVERIFIED` (no confidence; G12, M6-15)."""
     return "not decided" if verdict == "UNVERIFIED" or confidence is None else confidence
+
+
+def rules_line(verdict: str, confidence: str, differs: bool) -> str:
+    """The rules' verdict line of either mode, with `DIFFERS` when `differs`."""
+    line = f"The rules give: {verdict} ({confidence_words(verdict, confidence)})."
+    return f"{line} {DIFFERS}" if differs else line
 
 
 def _rules_line(r: ReportResult) -> str:
     """`The rules give: OUT_OF_CONTEXT (medium).`, and `DIFFERS` when the agent's verdict
     differs from the rules' (ADR-0035 section 2)."""
     v = r.verdict
-    line = f"The rules give: {v.verdict} ({_confidence_words(v.verdict, v.confidence)})."
     differs = r.agent_verdict is not None and r.agent_verdict.differs
-    return f"{line} {DIFFERS}" if differs else line
+    return rules_line(v.verdict, v.confidence, differs)
 
 
 def _open_header(r: ReportResult) -> list[str]:
@@ -522,7 +567,7 @@ def _open_header(r: ReportResult) -> list[str]:
     kinds = {c.id: c.kind for c in r.context.claims}
     claims = ", ".join(f"{cid} ({kinds.get(cid, '?')}) {s}" for cid, s in r.claims.items())
     lines = [
-        f"**Agent's verdict: {av.value}** ({_confidence_words(av.nearest, av.confidence)}) - "
+        f"**Agent's verdict: {av.value}** ({confidence_words(av.nearest, av.confidence)}) - "
         f"{escape(av.sentence.text)}",
         "",
     ]
@@ -545,11 +590,11 @@ def render(result: ReportResult, base: str, *, draft: str | None = None) -> str:
     sections: list[list[str]]
     appendix = [
         _copies_lines(result),
-        _evidence_lines(result, base),
+        evidence_lines(result.evidence, base),
         _searches_lines(result),
         _image_lines(result, base),
-        _credits_lines(result),
-        _run_lines(result),
+        credits_lines(result.credits, result.limits),
+        run_lines(result.run),
     ]
     head = [mode_line(result.mode, result.judgement), "", "# Report"]
     if result.mode == "agent":
@@ -568,11 +613,11 @@ def render(result: ReportResult, base: str, *, draft: str | None = None) -> str:
         middle: list[list[str]] = [
             _verdict_lines(result),
             _context_lines(result),
-            _why_lines(result),
-            _missing_lines(result),
+            why_lines(result.why),
+            missing_lines(result.missing, result.verdict.verdict),
         ]
         if result.mode == "noted":
-            middle.append(_note_lines(result))
+            middle.append(note_lines(result.agent_text))
         sections = [head, *middle, *appendix]
     return "\n\n".join("\n".join(s) for s in sections) + "\n"
 
@@ -597,7 +642,7 @@ ANSWER_MISSING_LINES = 2
 ANSWER_LINE_CHARS = 300
 
 
-def _short(text: str, limit: int = ANSWER_LINE_CHARS) -> str:
+def short(text: str, limit: int = ANSWER_LINE_CHARS) -> str:
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
@@ -621,10 +666,10 @@ def _answer_item(e: EvidenceRow) -> str:
     counted = [t.tag for t in e.tags if t.counted]
     tags = f", {', '.join(counted)}" if counted else ""
     head = f"{e.id} ({e.kind}, {e.origin}, strength {e.strength:g}{tags}) {e.direction} {e.target}"
-    return escape(_short(f"{head}: {e.why.text}"), line_start=True)
+    return escape(short(f"{head}: {e.why.text}"), line_start=True)
 
 
-def _code(path: str) -> str:
+def code_span(path: str) -> str:
     """A path as a code span, so it can be copied as it is; escaped text when it holds a
     backtick or a character nobody sees."""
     if "`" in path or any(unicodedata.category(c)[0] == "C" for c in path):
@@ -640,7 +685,7 @@ def _earliest(r: ReportResult) -> str:
         return _earliest_cited(r)
     file, c = min(found, key=lambda fc: (fc[1].archived_at is None, fc[1].archived_at or "", fc[0]))
     when = f"archived {c.archived_at}" if c.archived_at else "not dated"
-    return f"{c.candidate} of {_code(file)}, {when}, {escape(c.domain)}"
+    return f"{c.candidate} of {code_span(file)}, {when}, {escape(c.domain)}"
 
 
 def _earliest_cited(r: ReportResult) -> str:
@@ -665,7 +710,7 @@ def _earliest_cited(r: ReportResult) -> str:
         return "none found"
     when, file, _, c = min(dated, key=lambda d: d[:3])
     return (
-        f"{EARLIEST_NONE}; earliest dated copy cited: {c.candidate} of {_code(file)}, "
+        f"{EARLIEST_NONE}; earliest dated copy cited: {c.candidate} of {code_span(file)}, "
         f"archived {when}, {escape(c.domain)} ({c.match_class})"
     )
 
@@ -679,7 +724,7 @@ def _open_answer_lines(r: ReportResult) -> list[str]:
         raise ValueError("an open run's answer starts with the agent's verdict")
     nearest = f" Nearest: {av.nearest}." if av.new_label else ""
     first = (
-        f"Agent's verdict: {av.value} ({_confidence_words(av.nearest, av.confidence)}) - "
+        f"Agent's verdict: {av.value} ({confidence_words(av.nearest, av.confidence)}) - "
         f"{escape(av.sentence.text)}{nearest}"
     )
     return [first, _rules_line(r)]
@@ -695,7 +740,7 @@ def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
     in the person's language (SKILL.md, "Answer")."""
     heading, items = _answer_items(r)
     missing = [
-        escape(_short(re.sub(r"^(?:missing|open): ", "", m.note)), line_start=True)
+        escape(short(re.sub(r"^(?:missing|open): ", "", m.note)), line_start=True)
         for m in r.missing[:ANSWER_MISSING_LINES]
     ]
     image = r.evidence_image.path if r.evidence_image is not None else None
@@ -715,8 +760,8 @@ def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
         "",
         f"Earliest copy: {_earliest(r)}",
         "",
-        f"Files: {_code(image) if image else 'no evidence image'}, {_code(report_md)}, "
-        f"run {_code(run_dir)}",
+        f"Files: {code_span(image) if image else 'no evidence image'}, {code_span(report_md)}, "
+        f"run {code_span(run_dir)}",
     ]
     if r.searches.skip_notice:
         lines += ["", SKIP_LINE.format(notice=r.searches.skip_notice)]

@@ -228,8 +228,8 @@ compares `rank` and `verdict` under every allowed pair of report and judgement m
 static guard does not see a dynamic `getattr(board, "settings")`, so a task that adds a setting
 extends the behavioural test to it. The autouse fixture `isolated_settings` (`tests/conftest.py`)
 points every settings source into a sandbox under pytest's temporary directory and clears every
-setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`); subprocess tests run with a temporary `cwd`, so
-the checkout's own `irr.toml` is never read.
+setting's variables (`IRR_REPORT`, `IRR_JUDGEMENT`, `IRR_CLAIMS_REPORT`, `IRR_CLAIMS_JUDGEMENT`);
+subprocess tests run with a temporary `cwd`, so the checkout's own `irr.toml` is never read.
 
 A run written by an earlier release keeps its behaviour (M8-02): `tests/fixtures/runs/v0.1.0/`
 holds a run that v0.1.0's own code wrote (`board.py init --report strict`, then `board.py

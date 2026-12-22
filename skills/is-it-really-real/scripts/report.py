@@ -61,6 +61,14 @@ reverse search it left out by choice (M9-01): `--search-skipped chosen` with the
 `report.md` and `answer.md`; a strict run refuses `chosen`. The reason is the agent's statement,
 not evidence that no earlier copy exists.
 
+Claims-mode runs (ADR-0036, M9-08): `report.json` holds `irr_common.report_claims_model`'s result
+(`board_mode` `claims`; `mode` stays the report mode), and `report.md` its own sections: the run's
+settings and input, the verdict (the agent's first in an open run), the claims with their span,
+status and counted origins, what was not checked, the sources on network lists, evidence, why,
+what is missing, credits and limits, the run. The verdict values are `SUPPORTED`, `CONTRADICTED`
+and `UNVERIFIED`; the flags of an open run work alike with them; `--search-skipped` is refused; a
+wording refusal is exit 2.
+
 Meaning: the report repeats what the board, the verdict and the cited files say; it adds no
 finding and is never cited (`BOARD_OUTPUT_CITED`). In an open run the agent's verdict is the
 agent's judgement of the evidence, shown beside the rules' and marked as the agent's; it changes
@@ -74,7 +82,7 @@ Example:
 
 import argparse
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -82,7 +90,7 @@ from typing import Literal
 import irr_common
 from irr_common import envelope, outputs
 from irr_common.board_model import Board
-from irr_common.board_rules import ClaimStatus, Verdict
+from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Verdict
 from irr_common.board_store import (
     INIT_FILE,
     INIT_SCHEMA,
@@ -99,14 +107,25 @@ from irr_common.cli import (
     print_summary,
     run_main,
 )
-from irr_common.envelope import Envelope, parse_json_bytes
+from irr_common.envelope import Envelope, InputRef, parse_json_bytes
 from irr_common.hashing import sha256_bytes
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.report_build import AGENT_TEXT_CHARS, Built, agent, build_report, clean
-from irr_common.report_inputs import current_verdict, refuse_claims_mode
+from irr_common.report_claims import (
+    CLAIMS_TITLES,
+    build_claims_report,
+    claims_verdict_of,
+    render_claims,
+    render_claims_answer,
+)
+from irr_common.report_claims_model import ClaimsAgentVerdict, ClaimsReportResult
+from irr_common.report_claims_wording import claims_wording_findings
+from irr_common.report_inputs import CurrentVerdict, current_verdict
 from irr_common.report_model import REPORT_FILE, SCHEMA, AgentText, AgentVerdict, ReportResult
 from irr_common.report_render import clean_draft, quotes_of, render, render_answer
 from irr_common.report_text import (
+    CLAIMS_REFUSED_LABELS,
+    CLAIMS_VERDICTS,
     MODES,
     REFUSED_LABELS,
     SKIP_REASONS,
@@ -114,6 +133,7 @@ from irr_common.report_text import (
     ReportMode,
     SkipReason,
     VerdictTerms,
+    WordingFinding,
     load_verdict_terms,
     seen_text,
     wording_findings,
@@ -158,11 +178,12 @@ class OpenFlags:
 
 
 @dataclass(frozen=True)
-class OpenVerdict:
-    """The agent's verdict after the flag checks, before the draft is read."""
+class OpenVerdict[V: str]:
+    """The agent's verdict after the flag checks, before the draft is read; `V` holds the
+    verdict values of the run's mode."""
 
     value: str
-    nearest: Verdict
+    nearest: V
     new_label: bool
     why_new: AgentText | None
     confidence: AgentConfidence | None
@@ -303,9 +324,27 @@ def check_wording(
         )
 
 
-def _verdict_value(value: str) -> Verdict | None:
-    """`value` as one of the five verdict values, else None."""
-    return next((v for v in VERDICTS if v == value), None)
+@dataclass(frozen=True)
+class VerdictWords[V: str]:
+    """The verdict values of a run's mode, their number in words and the names a new label may
+    not take, for the flag checks and their messages."""
+
+    values: tuple[V, ...]
+    count: str
+    refused: tuple[str, ...]
+    refused_words: str
+
+    def value(self, given: str) -> V | None:
+        """`given` as one of the verdict values, else None."""
+        return next((v for v in self.values if v == given), None)
+
+
+MEDIA_WORDS: VerdictWords[Verdict] = VerdictWords(
+    VERDICTS, "five", REFUSED_LABELS, "an integrity or claim-status name"
+)
+CLAIMS_WORDS: VerdictWords[ClaimsVerdict] = VerdictWords(
+    CLAIMS_VERDICTS, "three", CLAIMS_REFUSED_LABELS, "a verdict or integrity name of a media run"
+)
 
 
 def _open_text(value: str, flag: str) -> AgentText:
@@ -322,51 +361,52 @@ def _open_text(value: str, flag: str) -> AgentText:
     return AgentText(text=cleaned)
 
 
-def check_open_flags(flags: OpenFlags) -> OpenVerdict:
+def check_open_flags[V: str](flags: OpenFlags, words: VerdictWords[V]) -> OpenVerdict[V]:
     """The agent's verdict of an open run from its flags (ADR-0035 section 2), or BadInputError
     (exit 2): `--verdict` and `--verdict-sentence` are required; a new label needs `--nearest`
     and `--why-new` and may not be an integrity or claim-status name; one of the five takes
     neither; `--confidence` is required unless the verdict (or its nearest) is `UNVERIFIED`,
-    and refused for it. A valid verdict says the flags fit together, not that it suits the
-    evidence."""
+    and refused for it. `words` are the values of the run's mode (a claims run has three,
+    M9-08). A valid verdict says the flags fit together, not that it suits the evidence."""
     if flags.verdict is None:
         raise BadInputError(
-            "this run's judgement is open: --verdict is required (one of the five verdict "
-            "values, or a new label with --nearest and --why-new)",
+            f"this run's judgement is open: --verdict is required (one of the {words.count} "
+            "verdict values, or a new label with --nearest and --why-new)",
             hint="the judgement was recorded by board.py init (setting judgement)",
         )
     value = flags.verdict
-    known = _verdict_value(value)
+    known = words.value(value)
     new_label = known is None
     if new_label:
         if not LABEL_RE.fullmatch(value):
             raise BadInputError(
-                f"--verdict {clean(value, 60)!r} is neither one of the five verdict values "
-                f"({', '.join(VERDICTS)}) nor a new label (A-Z, 0-9 and _, 3 to 40 characters, "
-                "starting with a letter)"
+                f"--verdict {clean(value, 60)!r} is neither one of the {words.count} verdict "
+                f"values ({', '.join(words.values)}) nor a new label (A-Z, 0-9 and _, 3 to 40 "
+                "characters, starting with a letter)"
             )
-        if value in REFUSED_LABELS:
+        if value in words.refused:
             raise BadInputError(
-                f"--verdict {value}: a new label may not be an integrity or claim-status name "
-                f"({', '.join(REFUSED_LABELS)})"
+                f"--verdict {value}: a new label may not be {words.refused_words} "
+                f"({', '.join(words.refused)})"
             )
         if flags.nearest is None:
             raise BadInputError(
-                f"--nearest is required with a new label ({value}): the nearest of the five "
-                "verdict values"
+                f"--nearest is required with a new label ({value}): the nearest of the "
+                f"{words.count} verdict values"
             )
         if flags.why_new is None:
             raise BadInputError(
-                f"--why-new is required with a new label ({value}): why none of the five fits"
+                f"--why-new is required with a new label ({value}): why none of the "
+                f"{words.count} fits"
             )
     else:
         if flags.nearest is not None:
             raise BadInputError(f"--nearest is taken with a new label only, not with {value}")
         if flags.why_new is not None:
             raise BadInputError(f"--why-new is taken with a new label only, not with {value}")
-    nearest = known if known is not None else _verdict_value(flags.nearest or "")
-    if nearest is None:  # argparse limits --nearest to the five
-        raise BadInputError(f"--nearest must be one of {', '.join(VERDICTS)}")
+    nearest = known if known is not None else words.value(flags.nearest or "")
+    if nearest is None:  # argparse takes the values of both modes
+        raise BadInputError(f"--nearest must be one of {', '.join(words.values)}")
     confidence: AgentConfidence | None = None
     if nearest == "UNVERIFIED":
         if flags.confidence is not None:
@@ -415,7 +455,7 @@ def check_skip_why(search_skipped: SkipReason | None, why: str | None) -> AgentT
     return _open_text(why, "--search-skipped-why")
 
 
-def cited_items(raw: str, board: Board, verdict: OpenVerdict) -> list[str]:
+def cited_items[V: str](raw: str, board: Board, verdict: OpenVerdict[V]) -> list[str]:
     """The active items the draft names (`E<n>`, also inside `{{quote:E<n>}}`), in order of
     first mention, on the text as a reader sees it. BadInputError (exit 2) for an item that is
     not on the board or is withdrawn, and for a decided agent verdict that names none (ADR-0035
@@ -445,7 +485,7 @@ def check_open_wording(
     raw: str,
     prepare: Callable[[str], str],
     terms: VerdictTerms,
-    agent_verdict: OpenVerdict,
+    agent_verdict: OpenVerdict[Verdict],
     rules: Verdict,
     statuses: dict[str, ClaimStatus],
     flag: str,
@@ -475,21 +515,86 @@ def run_report(
     note: Path | None,
     search_skipped: SkipReason | None,
     flags: OpenFlags | None = None,
-) -> tuple[Envelope[ReportResult], Path]:
+) -> tuple[Envelope[ReportResult] | Envelope[ClaimsReportResult], Path]:
     """Check everything, then write `report.md` and its record. Nothing is written on any
-    refusal. `flags` is the agent's verdict, taken in an open run only (M8-03)."""
-    record_path, md_path = out_paths(run, out)
-    answer_path = answer_path_of(md_path)
+    refusal. `flags` is the agent's verdict, taken in an open run only (M8-03). A claims-mode run
+    has its own report (`_run_claims`, M9-08)."""
+    paths = out_paths(run, out)
     board = load_board(run)
-    refuse_claims_mode(board)
     recorded = board.settings["report"].value
     modes: dict[str, ReportMode] = {m: m for m in MODES}
     if recorded not in modes:  # pragma: no cover - the board model allows only these
         raise BadInputError(f"unknown report mode {recorded}")
     mode = modes[recorded]
-    check_mode(mode, text, note)
     flags = flags or OpenFlags()
-    opened: OpenVerdict | None = None
+    if board.mode == "claims":
+        if search_skipped is not None or flags.skip_why is not None:
+            flag = "--search-skipped" if search_skipped is not None else "--search-skipped-why"
+            raise BadInputError(
+                f"{flag} is not taken for a claims-mode run: it is about the reverse search of a "
+                "picture"
+            )
+        check_mode(mode, text, note)
+        return _run_claims(run, paths, board, mode, text, note, flags)
+    check_mode(mode, text, note)
+    return _run_media(run, paths, board, mode, text, note, search_skipped, flags)
+
+
+def _check_strict_flags(flags: OpenFlags) -> None:
+    """A strict run takes no flag of the agent's verdict (BadInputError, exit 2)."""
+    given = flags.given()
+    if given:
+        raise BadInputError(
+            f"this run's judgement is strict: {given[0]} is not taken",
+            hint="the judgement was recorded by board.py init (setting judgement)",
+        )
+
+
+def _current(run: RunDir, board: Board) -> CurrentVerdict:
+    """The run's current verdict, derived from the same `board` the mode and settings came from,
+    with the settings and withdrawals `board.py` recorded."""
+    current = current_verdict(run)
+    if current.board != board:
+        raise RecordMismatchError("board.json changed while report.py read it", hint="run again")
+    check_board_records(run, current.board)
+    return current
+
+
+def _quotes(board: Board) -> dict[str, str | None]:
+    """The quotes `{{quote:E<n>}}` stands for. A withdrawn item's quote is not checked (ADR-0031
+    section 1): never page text here."""
+    return {
+        e.id: (clean(e.quote, 500) if e.quote and e.withdrawn is None else None)
+        for e in board.evidence
+    }
+
+
+def _draft(raw: str, board: Board, titles: frozenset[str] | None = None) -> str:
+    """The draft as `report.md` shows it, its quotes filled in; BadInputError (exit 2) for a
+    placeholder that names no item with a quote."""
+    fill = quotes_of(_quotes(board))
+    try:
+        return clean_draft(raw, fill) if titles is None else clean_draft(raw, fill, titles)
+    except KeyError as err:
+        raise BadInputError(
+            f"--text: {{{{quote:{clean(str(err.args[0]), 20)}}}}} names no item with a quote",
+            hint="use {{quote:E<n>}} for an item E<n> of the board that has a quote and is "
+            "not withdrawn",
+        ) from err
+
+
+def _run_media(
+    run: RunDir,
+    paths: tuple[Path, Path],
+    board: Board,
+    mode: ReportMode,
+    text: Path | None,
+    note: Path | None,
+    search_skipped: SkipReason | None,
+    flags: OpenFlags,
+) -> tuple[Envelope[ReportResult], Path]:
+    """The report of a media-mode run."""
+    opened: OpenVerdict[Verdict] | None = None
     skip_why: AgentText | None = None
     if board.settings["judgement"].value == "strict":
         if search_skipped == "chosen":
@@ -498,12 +603,7 @@ def run_report(
                 hint="a strict run runs the reverse search when the upload is allowed; state "
                 "why none ran with declined, no-provider or failed",
             )
-        given = flags.given()
-        if given:
-            raise BadInputError(
-                f"this run's judgement is strict: {given[0]} is not taken",
-                hint="the judgement was recorded by board.py init (setting judgement)",
-            )
+        _check_strict_flags(flags)
     else:
         if mode != "agent":  # pragma: no cover - board.py init records report agent for open
             raise BadInputError(f"an open run needs report mode agent, not {mode}")
@@ -511,16 +611,12 @@ def run_report(
         # is read, then the items the draft names (exit 2), then the wording (exit 1): the
         # draft, then --verdict-sentence, --why-new and --search-skipped-why (M9-01). A test
         # across several broken rules is backlog B-351.
-        opened = check_open_flags(flags)
+        opened = check_open_flags(flags, MEDIA_WORDS)
         skip_why = check_skip_why(search_skipped, flags.skip_why)
-    current = current_verdict(run)
-    # The board the verdict was checked against; the mode came from the same board.
-    if current.board != board:
-        raise RecordMismatchError("board.json changed while report.py read it", hint="run again")
-    check_board_records(run, current.board)
+    current = _current(run, board)
     terms = load_verdict_terms()
     report = current.verdict.result
-    rules = report.media_verdict()  # a media run: claims mode was refused above
+    rules = report.media_verdict()
     stored: AgentText | None = None
     draft: str | None = None
     agent_verdict: AgentVerdict | None = None
@@ -539,11 +635,6 @@ def run_report(
                 cited=cited,
                 differs=opened.new_label or opened.nearest != rules,
             )
-        # A withdrawn item's quote is not checked (ADR-0031 section 1): never page text here.
-        quotes = {
-            e.id: (clean(e.quote, 500) if e.quote and e.withdrawn is None else None)
-            for e in current.board.evidence
-        }
         # The words the reader sees, as rendered, without the quotes (page text, marked).
         if opened is None:
             check_wording(
@@ -570,14 +661,7 @@ def run_report(
                 ),
             ):
                 check_open_wording(words, prepare, terms, opened, rules, dict(report.claims), flag)
-        try:
-            draft = clean_draft(raw, quotes_of(quotes))
-        except KeyError as err:
-            raise BadInputError(
-                f"--text: {{{{quote:{clean(str(err.args[0]), 20)}}}}} names no item with a quote",
-                hint="use {{quote:E<n>}} for an item E<n> of the board that has a quote and is "
-                "not withdrawn",
-            ) from err
+        draft = _draft(raw, current.board)
         stored = AgentText(text=draft)
         params["text_sha256"] = sha256_bytes(raw.encode("utf-8"))
     elif mode == "noted" and note is not None:
@@ -602,14 +686,10 @@ def run_report(
         agent_verdict=agent_verdict,
         skip_why=skip_why,
     )
-    md_rel = run.relative(md_path)
-    base = md_rel.rsplit("/", 1)[0]
-    markdown = render(built.result, base, draft=draft).encode("utf-8")
-    params["markdown_sha256"] = sha256_bytes(markdown)  # ties report.md to its record
+    md_rel = run.relative(paths[1])
+    markdown = render(built.result, md_rel.rsplit("/", 1)[0], draft=draft)
     answer = render_answer(built.result, report_md=md_rel, run_dir=run.path.as_posix())
-    answer_bytes = answer.encode("utf-8")
-    answer_rel = run.relative(answer_path)
-    params["answer_sha256"] = sha256_bytes(answer_bytes)  # ties answer.md to its record
+    params.update(_text_hashes(markdown, answer))
     doc = Envelope[ReportResult](
         schema_=SCHEMA,
         tool=TOOL,
@@ -620,16 +700,40 @@ def run_report(
         params=params,
         result=built.result,
     )
+    _write(run, paths, doc, markdown, answer)
+    return doc, paths[1]
+
+
+def _text_hashes(markdown: str, answer: str) -> dict[str, JsonValue]:
+    """The params that tie `report.md` and `answer.md` to their record."""
+    return {
+        "markdown_sha256": sha256_bytes(markdown.encode("utf-8")),
+        "answer_sha256": sha256_bytes(answer.encode("utf-8")),
+    }
+
+
+def _write[ResultT: (ReportResult, ClaimsReportResult)](
+    run: RunDir, paths: tuple[Path, Path], doc: Envelope[ResultT], markdown: str, answer: str
+) -> None:
+    """Write `report.md`, `answer.md` and the record `doc`; on any refusal or failure the earlier
+    files stay as they were."""
+    record_path, md_path = paths
+    answer_path = answer_path_of(md_path)
+    md_rel, answer_rel = run.relative(md_path), run.relative(answer_path)
     # The checks `write_output` makes, before report.md is written (nothing left on refusal).
     outputs.ledger_file(run)
     run.check_replace(record_path, SCHEMA)
     run.check_replace(md_path, SCHEMA)
     run.check_replace(answer_path, SCHEMA)
     run.check_rerun(record_path, doc)
+    read = [ref.path for ref in doc.inputs]
     for rel in (md_rel, answer_rel):
-        if rel.casefold() in {p.casefold() for p in built.read}:
+        if rel.casefold() in {p.casefold() for p in read}:
             raise RefusedError(f"refusing to write {rel} over a file it reads")
-    sides = [(md_path, md_rel, markdown), (answer_path, answer_rel, answer_bytes)]
+    sides = [
+        (md_path, md_rel, markdown.encode("utf-8")),
+        (answer_path, answer_rel, answer.encode("utf-8")),
+    ]
     previous = {path: path.read_bytes() if path.is_file() else None for path, _, _ in sides}
 
     def restore() -> None:
@@ -651,7 +755,133 @@ def run_report(
     except BaseException:
         restore()
         raise
-    return doc, md_path
+
+
+# --- claims mode (M9-08) -----------------------------------------------------------------------
+
+
+def check_claims_wording(
+    raw: str,
+    prepare: Callable[[str], str],
+    terms: VerdictTerms,
+    rules: ClaimsVerdict,
+    statuses: Mapping[str, ClaimStatus],
+    flag: str,
+    opened: OpenVerdict[ClaimsVerdict] | None = None,
+) -> None:
+    """The wording check of a claims-mode run (`claims_wording_violations`): refuse, exit 2 (M9-08,
+    acceptance criterion 4), words that name a verdict other than the rules' (and, in an open run,
+    the agent's nearest) or, in a strict run, a claim's status other than the board's."""
+    found: list[WordingFinding]
+    if opened is None:
+        found = claims_wording_findings(raw, prepare, rules, statuses, terms)
+        allowed = f"the board's ({rules})"
+    else:
+        label = opened.value if opened.new_label else None
+        found = claims_wording_findings(
+            raw, prepare, opened.nearest, statuses, terms, also=rules, label=label
+        )
+        allowed = f"the agent's ({opened.nearest}) and the rules' ({rules})"
+    if found:
+        raise WordingError(
+            f"{flag}: the agent's text names a verdict other than {allowed}, or a claim's status "
+            f"other than the board's; {len(found)} phrase(s) refused:\n"
+            + "\n".join(f"  {flag} {f.text()}" for f in found),
+            hint='write a claim\'s status as "C1 is <status>", "C1 and C2 are <status>" or in the '
+            'claim\'s own table row, and the verdict as "the text is <verdict>"; rephrase '
+            "without those words (also a negation is refused), or cite the item with "
+            "{{quote:E<n>}}",
+            code=ExitCode.BAD_INPUT,
+        )
+
+
+def _run_claims(
+    run: RunDir,
+    paths: tuple[Path, Path],
+    board: Board,
+    mode: ReportMode,
+    text: Path | None,
+    note: Path | None,
+    flags: OpenFlags,
+) -> tuple[Envelope[ClaimsReportResult], Path]:
+    """The report of a claims-mode run (ADR-0036), with the checks of a media-mode one in the same
+    order: the flags, the verdict and the board's records, the items the draft names, the
+    wording."""
+    opened: OpenVerdict[ClaimsVerdict] | None = None
+    if board.settings["judgement"].value == "strict":
+        _check_strict_flags(flags)
+    else:
+        if mode != "agent":  # pragma: no cover - board.py init records report agent for open
+            raise BadInputError(f"an open run needs report mode agent, not {mode}")
+        opened = check_open_flags(flags, CLAIMS_WORDS)
+    current = _current(run, board)
+    terms = load_verdict_terms()
+    report = current.verdict.result
+    rules = claims_verdict_of(report)
+    stored: AgentText | None = None
+    draft: str | None = None
+    agent_verdict: ClaimsAgentVerdict | None = None
+    params: dict[str, JsonValue] = {}
+
+    def check(raw: str, prepare: Callable[[str], str], flag: str) -> None:
+        check_claims_wording(raw, prepare, terms, rules, report.claims, flag, opened)
+
+    if mode == "agent" and text is not None:  # check_mode: agent always has a text
+        raw = read_text_file(text, "--text", AGENT_TEXT_CHARS)
+        if opened is not None:
+            agent_verdict = ClaimsAgentVerdict(
+                value=opened.value,
+                nearest=opened.nearest,
+                new_label=opened.new_label,
+                why_new=opened.why_new,
+                confidence=opened.confidence,
+                sentence=opened.sentence,
+                cited=cited_items(raw, board, opened),
+                differs=opened.new_label or opened.nearest != rules,
+            )
+        check(raw, lambda t: clean_draft(t, lambda _: "", CLAIMS_TITLES), "--text")
+        if opened is not None:
+            check(opened.sentence.text, lambda t: t, "--verdict-sentence")
+            if opened.why_new is not None:
+                check(opened.why_new.text, lambda t: t, "--why-new")
+        draft = _draft(raw, board, CLAIMS_TITLES)
+        stored = AgentText(text=draft)
+        params["text_sha256"] = sha256_bytes(raw.encode("utf-8"))
+    elif mode == "noted" and note is not None:
+        raw = read_text_file(note, "--note", NOTE_CHARS)
+        stored = agent(raw, NOTE_CHARS)
+        # The note is shown as one line; its paragraphs are checked apart too, so that a claim ID
+        # in one is not read with a status in the next.
+        check(raw, lambda t: agent(t, NOTE_CHARS).text, "--note")
+        whole = raw.replace("\r\n", "\n").replace("\r", "\n")
+        start = 0
+        for gap in (*re.finditer(r"\n\s*\n", whole), None):
+            end = len(whole) if gap is None else gap.start()
+            # Blank lines before the paragraph keep the line numbers of the refusal the note's.
+            part = "\n" * whole.count("\n", 0, start) + whole[start:end]
+            check(part, lambda t: agent(t, NOTE_CHARS).text, "--note")
+            start = end if gap is None else gap.end()
+        params["note_sha256"] = sha256_bytes(raw.encode("utf-8"))
+    read: Sequence[InputRef]
+    result, read = build_claims_report(
+        run, current, mode=mode, agent_text=stored, terms=terms, agent_verdict=agent_verdict
+    )
+    md_rel = run.relative(paths[1])
+    markdown = render_claims(result, md_rel.rsplit("/", 1)[0], draft=draft)
+    answer = render_claims_answer(result, report_md=md_rel, run_dir=run.path.as_posix())
+    params.update(_text_hashes(markdown, answer))
+    doc = Envelope[ClaimsReportResult](
+        schema_=SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=list(read),
+        params=params,
+        result=result,
+    )
+    _write(run, paths, doc, markdown, answer)
+    return doc, paths[1]
 
 
 def answer_path_of(md_path: Path) -> Path:
@@ -661,8 +891,36 @@ def answer_path_of(md_path: Path) -> Path:
     return md_path.with_name(f"{md_path.stem}-answer.md")
 
 
-def summary_lines(doc: Envelope[ReportResult], answer: str = "report/answer.md") -> list[str]:
+def claims_summary_lines(r: ClaimsReportResult, answer: str) -> list[str]:
+    """The stdout summary of a claims-mode report."""
+    av = r.agent_verdict
+    counts = [f"{s} {sum(1 for c in r.claims if c.status == s)}" for s in CLAIMS_VERDICTS]
+    decided = r.verdict.verdict != "UNVERIFIED"
+    return [
+        f"mode: {r.mode} (claims mode, judgement {r.judgement})",
+        *(
+            [
+                f"agent's verdict: {av.value} (nearest {av.nearest}"
+                + (", differs from the rules' verdict)" if av.differs else ")")
+            ]
+            if av is not None
+            else []
+        ),
+        r.verdict.sentence,
+        f"confidence: {r.verdict.confidence}" if decided else "verdict: UNVERIFIED (not decided)",
+        f"claims: {', '.join(counts)}; not checked: {len(r.not_checked)}; "
+        f"evidence: {len(r.evidence)} item(s)",
+        f"items of sites on network lists: {len(r.network_sources)}",
+        f"answer: {answer} (relay it in the person's language; SKILL.md, Answer)",
+    ]
+
+
+def summary_lines(
+    doc: Envelope[ReportResult] | Envelope[ClaimsReportResult], answer: str = "report/answer.md"
+) -> list[str]:
     r = doc.result
+    if isinstance(r, ClaimsReportResult):
+        return claims_summary_lines(r, answer)
     copies = sum(len(t.copies) for t in r.copies.timelines)
     ran = sum(1 for s in r.searches.reverse if s.ran)
     decided = r.verdict.verdict != "UNVERIFIED"
@@ -733,7 +991,14 @@ def build_parser() -> argparse.ArgumentParser:
             "over 300 characters); 1 a draft, sentence or reason naming a verdict other than "
             "the agent's nearest and the rules'. In a strict run --search-skipped chosen is exit "
             "2. A chosen reason is the agent's statement, not evidence that no earlier copy "
-            "exists."
+            "exists. A claims-mode run (board.py init --mode claims) gets a report on a text: "
+            "each claim with its words of the text, its status and the origins counted, what was "
+            "not checked and why, and who lists a cited site as part of an influence network "
+            "(the list's statement, not a finding of this tool). Its verdicts are SUPPORTED, "
+            "CONTRADICTED and UNVERIFIED: they are about the claims by the cited evidence, not "
+            "about the text as a whole, its author or an outlet. There --search-skipped is not "
+            "taken, and a draft, note, sentence or reason naming another verdict, or in a strict "
+            "run another status of a claim, is exit 2."
         ),
     )
     add_run_arguments(parser, out_default=REPORT_FILE)
@@ -750,13 +1015,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verdict",
         metavar="VALUE",
-        help="open run only: the agent's verdict, one of the five verdict values or a new label "
+        help="open run only: the agent's verdict, one of the five verdict values (a claims run: "
+        "SUPPORTED, CONTRADICTED or UNVERIFIED) or a new label "
         "(A-Z, 0-9, _; 3-40 characters) with --nearest and --why-new",
     )
     parser.add_argument(
         "--nearest",
-        choices=VERDICTS,
-        help="open run, new label only: the nearest of the five verdict values",
+        choices=tuple(dict.fromkeys((*VERDICTS, *CLAIMS_VERDICTS))),
+        help="open run, new label only: the nearest of the run's verdict values (five for a "
+        "media run; SUPPORTED, CONTRADICTED or UNVERIFIED for a claims run)",
     )
     parser.add_argument(
         "--why-new",
@@ -778,9 +1045,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--search-skipped",
         choices=tuple(SKIP_REASONS),
-        help="why no reverse search ran: declined (the person did not agree to the upload), "
-        "no-provider, failed (every provider ended with an error), chosen (open run only: the "
-        "agent left it out, with --search-skipped-why); required when none ran",
+        help="media runs only: why no reverse search ran: declined (the person did not agree to "
+        "the upload), no-provider, failed (every provider ended with an error), chosen (open run "
+        "only: the agent left it out, with --search-skipped-why); required when none ran",
     )
     parser.add_argument(
         "--search-skipped-why",

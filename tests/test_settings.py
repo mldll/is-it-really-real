@@ -309,10 +309,38 @@ def test_a_byte_order_mark_is_accepted(ctx: user_settings.SettingsContext) -> No
     assert user_settings.resolve_settings("media", {}, ctx).values["report"].value == "noted"
 
 
-def test_the_claims_table_is_accepted_and_ignored(ctx: user_settings.SettingsContext) -> None:
-    write(ctx.cwd / "irr.toml", '[claims]\nreport = "strict"\nanything = 1\n')
-    got = user_settings.resolve_settings("media", {}, ctx).values["report"]
-    assert (got.value, got.source) == ("agent", "default")
+@pytest.mark.parametrize("mode", ["media", "claims"])
+def test_a_run_reads_the_table_and_variables_of_its_mode_only(
+    mode: str, ctx: user_settings.SettingsContext
+) -> None:
+    """M9-08, AC1: `[claims]` and `IRR_CLAIMS_*` for claims runs, `[media]` and `IRR_*` for media
+    runs, each source with its name."""
+    assert isinstance(ctx.environ, dict)
+    values = {"media": "strict", "claims": "noted"}
+    write(ctx.cwd / "irr.toml", '[media]\nreport = "strict"\n[claims]\nreport = "noted"\n')
+    from_file = user_settings.resolve_settings(mode, {}, ctx).values["report"]
+    assert from_file.value == values[mode]
+    names = {"media": "IRR_REPORT", "claims": "IRR_CLAIMS_REPORT"}
+    ctx.environ[names["claims" if mode == "media" else "media"]] = "agent"
+    assert user_settings.resolve_settings(mode, {}, ctx).values["report"] == from_file
+    ctx.environ[names[mode]] = "agent"
+    got = user_settings.resolve_settings(mode, {}, ctx).values["report"]
+    assert got.value == "agent"
+    assert names[mode] in got.source
+    run = user_settings.resolve_settings(mode, {"report": "strict"}, ctx).values["report"]
+    assert (run.value, run.source) == ("strict", "run")
+
+
+@pytest.mark.parametrize("mode", ["media", "claims"])
+@pytest.mark.parametrize("line", ["anything = 1", 'report = "loud"'])
+def test_a_bad_claims_table_is_exit_2_in_either_mode(
+    mode: str, line: str, ctx: user_settings.SettingsContext
+) -> None:
+    """A file is validated whole: a typo in the other mode's table is never ignored."""
+    write(ctx.cwd / "irr.toml", f"[claims]\n{line}\n")
+    with pytest.raises(user_settings.SettingsError) as exc:
+        user_settings.resolve_settings(mode, {}, ctx)
+    assert exc.value.code == ExitCode.BAD_INPUT
 
 
 def test_an_empty_file_is_valid_and_sets_nothing(ctx: user_settings.SettingsContext) -> None:
@@ -651,14 +679,19 @@ def test_the_table_holds_no_rule_setting() -> None:
         assert not any(word in setting.name for word in rule_words)
         assert setting.default in setting.allowed
         assert setting.env.startswith("IRR_")
+        assert setting.claims_env == setting.env.replace("IRR_", "IRR_CLAIMS_", 1)
         assert setting.doc.strip()
 
 
 def test_documentation_rows_cover_every_setting() -> None:
     rows = user_settings.documentation_rows()
-    assert len(rows) == len(user_settings.SETTINGS)
+    assert len(rows) == 2 * len(user_settings.SETTINGS)  # the [media] rows, then the [claims] ones
     assert rows[0].startswith("| `report` (`[media]`) | `agent`, `noted`, `strict` | `agent` |")
     assert "`IRR_REPORT`" in rows[0]
+    claims = [row for row in rows if "(`[claims]`)" in row]
+    assert claims == rows[len(user_settings.SETTINGS) :]
+    assert "`IRR_CLAIMS_REPORT`" in claims[0]
+    assert "`IRR_CLAIMS_JUDGEMENT`" in claims[1]
 
 
 def test_a_board_built_without_settings_holds_the_marked_defaults() -> None:
@@ -722,7 +755,9 @@ def test_the_depth_limit_is_set_by_the_check_not_the_interpreter(
     limit = user_settings.MAX_SETTINGS_DEPTH
     tomllib.loads(nested(limit + 1))  # parses on every supported Python: the check decides
     write(ctx.cwd / "irr.toml", nested(limit))
-    assert user_settings.resolve_settings("media", {}, ctx).values["report"].value == "agent"
+    with pytest.raises(user_settings.SettingsError) as at_limit:  # read, then refused as unknown
+        user_settings.resolve_settings("media", {}, ctx)
+    assert "nested too deeply" not in at_limit.value.message
     write(ctx.cwd / "irr.toml", nested(limit + 1))
     with pytest.raises(user_settings.SettingsError) as exc:
         user_settings.resolve_settings("media", {}, ctx)
@@ -753,7 +788,9 @@ def test_arrays_at_the_limit_are_accepted(ctx: user_settings.SettingsContext) ->
     limit = user_settings.MAX_SETTINGS_DEPTH
     arrays = "[" * (limit - 1) + "1" + "]" * (limit - 1)
     write(ctx.cwd / "irr.toml", f"[claims]\nx = {arrays}\n")
-    user_settings.resolve_settings("media", {}, ctx)
+    with pytest.raises(user_settings.SettingsError) as exc:  # read, then refused as unknown
+        user_settings.resolve_settings("media", {}, ctx)
+    assert "nested too deeply" not in exc.value.message
     write(ctx.cwd / "irr.toml", f"[claims]\nx = [{arrays}]\n")
     with pytest.raises(user_settings.SettingsError, match="nested too deeply"):
         user_settings.resolve_settings("media", {}, ctx)
@@ -1344,3 +1381,18 @@ def test_m8_02_doctor_warns_of_a_conflict_without_failing(
     out = capsys.readouterr().out
     assert ("settings conflict" in out) == (conflict is not None)
     assert checks["settings:judgement"].detail in out
+
+
+def test_m9_08_doctor_shows_the_claims_settings_and_their_conflict(tmp_path: Path) -> None:
+    env = make_env(tmp_path, environ={"IRR_CLAIMS_REPORT": "noted"})
+    env.home = tmp_path / "home"
+    result = doctor.run_checks(env, network=False, offline=True)
+    checks = {c.id: c for c in result.checks}
+    assert checks["settings:report"].detail == "report: agent (default)"
+    assert checks["settings:claims.report"].detail == "claims report: noted (IRR_CLAIMS_REPORT)"
+    assert checks["settings:claims.judgement"].detail == "claims judgement: open (default)"
+    assert "settings conflict" not in checks
+    conflict = checks["settings:claims conflict"]
+    assert (conflict.required, conflict.status) == (False, "WARN")
+    assert conflict.detail.startswith("claims runs: judgement open (default) and report noted")
+    assert result.required_ok

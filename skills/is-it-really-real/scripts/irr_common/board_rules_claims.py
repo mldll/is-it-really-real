@@ -45,9 +45,10 @@ listed network. Media-mode tags on a claims-mode item decide nothing and are lis
 Every function is pure, like `board_rules`.
 """
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from typing import Literal
 
 from irr_common.board_gates import TEST_SCHEMA_PREFIX
 from irr_common.board_model import (
@@ -69,7 +70,9 @@ from irr_common.board_rules import (
     ClaimsVerdict,
     Confidence,
     GateUse,
+    RankResult,
     RunFacts,
+    TargetScore,
     VerdictReport,
     _Check,
     _cited_text,
@@ -83,6 +86,7 @@ from irr_common.board_rules import (
     canonical_origins,
     describe_run_error,
     likelihood_ratios,
+    order_scores,
     score_targets,
     supporting_ratios,
 )
@@ -91,7 +95,7 @@ from irr_common.networks_model import NetworkSource
 from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
 from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
-__all__ = ["derive_claims_verdict"]
+__all__ = ["ClaimsCounts", "Uncounted", "claims_counts", "derive_claims_verdict"]
 
 # The claims-mode gate tags in the order notes name them.
 _GATE_TAGS: tuple[GateTag, ...] = (GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED)
@@ -210,10 +214,15 @@ class _Origins:
     `networks`: the items of a listed influence network, each with its listed domain when known
     (`NetworkSource`) or the network's id alone (an item stored as `network:<id>` that `check`
     did not trace to a listed domain). `own_input`: the supporting items whose counted origin is
-    the input's own, by origin. Neither is a gate item (`own_input` for `SUPPORTED` only)."""
+    the input's own, by origin. Neither is a gate item (`own_input` for `SUPPORTED` only).
+    `shared`: which of those facts (`network`, `input_origin`) an item has through a merge only,
+    its own site being neither on a list nor the input's: a page whose text a listed site or the
+    input shares, or that a recorded merge joins to one. It changes no count; the report must not
+    say of such a site that it is listed (M9-08)."""
 
     networks: Mapping[str, NetworkSource | str]
     own_input: Mapping[str, str]
+    shared: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # The rating class behind an item's FACTCHECK_RATED (`RunFacts.rating_classes`, M9-07).
     ratings: Mapping[str, str] = field(default_factory=dict)
 
@@ -301,6 +310,16 @@ def _input_keys(board: Board, view: _View, texts: TextFacts) -> frozenset[str]:
     return frozenset(keys)
 
 
+def _input_sites(board: Board) -> frozenset[str]:
+    """The input's own site alone, without copies or merges: the origins of its URL as given and
+    of the page its text was taken from, and their network's when the site is listed."""
+    claims_input = board.input
+    if claims_input is None:
+        return frozenset()
+    sites = {o for o in (claims_input.origin, domain_origin(claims_input.url)) if o is not None}
+    return frozenset(sites | {m.origin for o in sites if (m := network_origin(o)) is not None})
+
+
 def _merged_sets(canon: Mapping[str, str]) -> dict[str, list[str]]:
     merged: dict[str, list[str]] = {}
     for origin, root in sorted(canon.items()):  # each set in a stable order
@@ -333,27 +352,69 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
         hit = next((c for c in candidates if c in keys), None)
         if hit is not None:
             own_input[item.id] = counted if counted in keys else hit
-    return _Origins(networks=networks, own_input=own_input, ratings=dict(facts.rating_classes))
+    sites = _input_sites(board)
+    shared: dict[str, frozenset[str]] = {}
+    for item in view.evidence:
+        listed = network_origin(item.origin)
+        own = {item.origin} if listed is None else {item.origin, listed.origin}
+        through = set()
+        if item.id in networks and item.id not in known and _listed(item.origin, item.id) is None:
+            through.add("network")
+        if item.id in own_input and not own & sites:
+            through.add("input_origin")
+        if through:
+            shared[item.id] = frozenset(through)
+    return _Origins(
+        networks=networks,
+        own_input=own_input,
+        shared=shared,
+        ratings=dict(facts.rating_classes),
+    )
+
+
+def _weightless(view: _View, rules: _Origins) -> frozenset[str]:
+    """The active items 11.5 leaves no weight: an item of a listed network, a supporting item of
+    the input's own origin and an item that cites a false rating as support (M9-07)."""
+    misread = {e.id for e in view.evidence if rules.misread(e)}
+    return frozenset({*rules.networks, *rules.own_input, *misread})
+
+
+def _scored(board: Board, weightless: Collection[str]) -> Board:
+    """`board` with the items that add weight only, as if the others were withdrawn."""
+    if not weightless:
+        return board
+    return board.model_copy(
+        update={"evidence": [e for e in board.evidence if e.id not in weightless]}
+    )
 
 
 def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
-    """`view` with the scores and ratios of the items 11.5 leaves weight to: an item of a listed
-    network, a supporting item of the input's own origin and an item that cites a false
-    rating as support (M9-07) add nothing to any score, as a withdrawn item adds nothing. Everything
-    else of the view is unchanged."""
-    misread = {e.id for e in view.evidence if rules.misread(e)}
-    excluded = set(rules.networks) | set(rules.own_input) | misread
-    if not excluded:
+    """`view` with the scores and ratios of the items 11.5 leaves weight to: a `_weightless` item
+    adds nothing to any score, as a withdrawn item adds nothing. Everything else of the view is
+    unchanged."""
+    weightless = _weightless(view, rules)
+    if not weightless:
         return view
-    scored = board.model_copy(
-        update={"evidence": [e for e in board.evidence if e.id not in excluded]}
-    )
+    scored = _scored(board, weightless)
     return replace(
         view,
         scores={t: s.score for t, s in score_targets(scored, view.contra_canon).items()},
         ratios=likelihood_ratios(scored, view.contra_canon),
         support=supporting_ratios(scored),
     )
+
+
+def _read_board(
+    board: Board, tags: Mapping[str, frozenset[GateTag]], facts: RunFacts
+) -> tuple[Board, _View, _Origins]:
+    """The board as claims mode counts it: with its text merges, its view (scores before 11.5's
+    weight rules, `_weighed`) and its origin rules. The verdict, `board.py rank` and `show` and
+    the report all read it here, so none of them can count differently."""
+    # Rule 3 (M9-06): counted, never stored; contradicting items over the narrower clusters.
+    contra = canonical_origins(with_text_merges(board, facts.texts.contradicting))
+    merged = with_text_merges(board, facts.texts.clusters)
+    view = board_view(merged, tags, facts, contra)
+    return merged, view, _origin_rules(merged, view, facts)
 
 
 def _gate_items(view: _View, rules: _Origins, target: str, direction: Direction) -> list[Evidence]:
@@ -450,36 +511,72 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     return "high" if len(origins) >= 2 and strong else "medium"
 
 
-def _not_counted(view: _View, rules: _Origins) -> list[str]:
-    """`not counted:` notes (8.0, 11.5): a media-mode tag on any item (it decides nothing on a
-    claims board), and a claims-mode tag on an item that is not a gate item (a weak kind, a
-    strength below 1.5, a target that is not a claim of the board) or whose rating does not go
-    the item's way (`_Origins.rating_counts`, M9-07). Items with the same text
-    share one note."""
-    groups: dict[str, list[str]] = {}
+UncountedReason = Literal[
+    "network",  # an item of a listed influence network
+    "input_origin",  # a supporting item of the input's own origin
+    "media_tag",  # a media-mode tag, which decides nothing on a claims board
+    "false_support",  # a false rating cited as support: no gate item, no weight
+    "rating",  # any other rating that does not go the item's way: no gate item
+    "weak_kind",  # a kind that counts for no gate
+    "no_claim",  # a target that is not a claim of the board
+    "weak_strength",  # a strength below the gate floor
+]
+
+
+@dataclass(frozen=True)
+class Uncounted:
+    """One item a `not counted:` note of a claims-mode verdict names, and why, for a reader who
+    needs more than the note's words (the report, M9-08). `tag`: the tag that decides nothing
+    (None for the two origin reasons, which take the whole item out); `network`: who lists the
+    site when known; `origin`: the network's or the input's origin; `rating`: the rating's class,
+    None when unknown; `shared`: an origin reason that comes through a merge only, the item's own
+    site being neither listed nor the input's (`_Origins.shared`). It says how the rules count an
+    item, never that its page is wrong."""
+
+    item: Evidence
+    reason: UncountedReason
+    tag: GateTag | None = None
+    network: NetworkSource | None = None
+    origin: str | None = None
+    rating: str | None = None
+    shared: bool = False
+
+
+def _uncounted_tags(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted, str]]:
+    """The tags that count for nothing where they are (8.0, 11.5), each with its note's text: a
+    media-mode tag on any item (it decides nothing on a claims board), and a claims-mode tag on
+    an item that is not a gate item (a weak kind, a strength below 1.5, a target that is not a
+    claim of the board) or whose rating does not go the item's way (`_Origins.rating_counts`,
+    M9-07)."""
     for item in view.evidence:
         for tag in sorted(view.shown_tags_of(item)):
             where = f"{tag} for {item.target} ({item.direction})"
+            reason: UncountedReason
             if tag not in CLAIMS_GATE_TAGS:
                 if tag == GateTag.NEAR_DUP:
                     continue  # it decides no status in either mode (as in media mode)
+                reason = "media_tag"
                 key = (
                     f"media-mode tag: {{ids}} {{verb}} {where}, which decides nothing in "
                     "claims mode"
                 )
             elif rules.misread(item) and item.target in view.claims:
+                reason = "false_support"
                 key = (
                     f"the rating {rules.ratings[item.id]} does not support the claim: {{ids}} "
                     f"{{verb}} {where}, which adds no weight"
                 )
             elif item.kind not in GATE_KINDS:
+                reason = "weak_kind"
                 key = (
                     f"{{ids}} {{verb}} {where} as {item.kind} evidence, which counts for no gate; "
                     "cite the file as computed or read evidence"
                 )
             elif item.target not in view.claims:
+                reason = "no_claim"
                 key = f"{{ids}} {{verb}} {where}, which is not a claim on the board"
             elif item.strength < GATE_FLOOR:
+                reason = "weak_strength"
                 weight = (
                     "adds no weight"
                     if item.strength == 1.0
@@ -487,12 +584,20 @@ def _not_counted(view: _View, rules: _Origins) -> list[str]:
                 )
                 key = f"{{ids}} {{verb}} {where} at strength {item.strength:g}, which {weight}"
             elif tag == GateTag.FACTCHECK_RATED and not rules.rating_counts(item):
+                reason = "rating"
                 rating = rules.ratings.get(item.id, "(unknown)")
                 does = "support" if item.direction == "supports" else "contradict"
                 key = f"the rating {rating} does not {does} the claim: {{ids}} {{verb}} {where}"
             else:
                 continue
-            groups.setdefault(key, []).append(item.id)
+            yield Uncounted(item, reason, tag=tag, rating=rules.ratings.get(item.id)), key
+
+
+def _not_counted(view: _View, rules: _Origins) -> list[str]:
+    """The `not counted:` notes of `_uncounted_tags`. Items with the same text share one note."""
+    groups: dict[str, list[str]] = {}
+    for found, key in _uncounted_tags(view, rules):
+        groups.setdefault(key, []).append(found.item.id)
     notes: list[str] = []
     for key, ids in groups.items():
         ordered = sorted(set(ids), key=_id_number)
@@ -514,33 +619,45 @@ def _attribution(source: NetworkSource) -> str:
     return text
 
 
-def _origin_notes(view: _View, rules: _Origins) -> list[str]:
-    """`not counted:` notes of 11.5: the items of a listed network, by who listed the site, and
-    the supporting items of the input's own origin, by origin. Items with the same text share
-    one note."""
-    groups: dict[str, list[str]] = {}
+def _uncounted_origins(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted, str]]:
+    """The items 11.5 takes out by their origin, each with its note's text: those of a listed
+    network, by who listed the site, then the supporting items of the input's own origin, by
+    origin."""
     for item in view.evidence:
         network = rules.networks.get(item.id)
+        if network is None:
+            continue
+        source = network if isinstance(network, NetworkSource) else None
+        name = network.network if isinstance(network, NetworkSource) else network
         if isinstance(network, NetworkSource):
             key = f"{_attribution(network)}: {{ids}} {{add}} no weight and {{count}} for no gate"
-        elif network is not None:
+        else:
             key = (
                 f"{{ids}} {{carry}} origin {NETWORK_PREFIX}{network}, a listed influence "
                 "network, and {add} no weight and {count} for no gate"
             )
-        else:
-            continue
-        groups.setdefault(key, []).append(item.id)
+        shared = "network" in rules.shared.get(item.id, ())
+        origin = f"{NETWORK_PREFIX}{name}"
+        yield Uncounted(item, "network", network=source, origin=origin, shared=shared), key
     for item in view.evidence:
-        origin = rules.own_input.get(item.id)
-        if origin is None:
+        own = rules.own_input.get(item.id)
+        if own is None:
             continue
         key = (
-            f"{{ids}} {{come}} from the input's own origin {origin}, which does not support its "
+            f"{{ids}} {{come}} from the input's own origin {own}, which does not support its "
             "own claims: {it} {add} no weight and {count} for no gate (an item of it that "
             "contradicts a claim still counts)"
         )
-        groups.setdefault(key, []).append(item.id)
+        shared = "input_origin" in rules.shared.get(item.id, ())
+        yield Uncounted(item, "input_origin", origin=own, shared=shared), key
+
+
+def _origin_notes(view: _View, rules: _Origins) -> list[str]:
+    """The `not counted:` notes of `_uncounted_origins`. Items with the same text share one
+    note."""
+    groups: dict[str, list[str]] = {}
+    for found, key in _uncounted_origins(view, rules):
+        groups.setdefault(key, []).append(found.item.id)
     notes: list[str] = []
     for key, ids in groups.items():
         ordered = sorted(set(ids), key=_id_number)
@@ -637,6 +754,54 @@ def _open_notes(
     return notes
 
 
+@dataclass(frozen=True)
+class ClaimsCounts:
+    """How the verdict counts a claims-mode board (`claims_counts`), for `board.py rank` and
+    `show` and the report: `scores` per target with their groups, equal to the verdict's;
+    `weightless`, the active items that add nothing to them (11.5); `origins`, per claim and
+    direction, the counted origins of the gate items a claims-mode tag counts on (what `SUPPORTED`
+    and `CONTRADICTED` need two of); `uncounted`, every item the `not counted:` notes name, in
+    their order. No count is a status or a verdict."""
+
+    scores: dict[str, TargetScore]
+    weightless: frozenset[str]
+    origins: dict[tuple[str, Direction], list[str]]
+    uncounted: tuple[Uncounted, ...]
+
+    def rank(self) -> RankResult:
+        """The scores as `board.py rank` orders them."""
+        return order_scores(self.scores)
+
+
+def claims_counts(
+    board: Board,
+    tags: Mapping[str, frozenset[GateTag]],
+    facts: RunFacts = RunFacts(),  # noqa: B008 - frozen, never mutated
+) -> ClaimsCounts:
+    """What `derive_claims_verdict` counts on the same inputs, without a status or verdict. Pure.
+    With violations in `check` the inputs are incomplete (a changed file gives no tag and no
+    rating), so the counts then say only what the unchanged files give."""
+    merged, view, rules = _read_board(board, tags, facts)
+    weightless = _weightless(view, rules)
+    directions: tuple[Direction, ...] = ("supports", "contradicts")
+    return ClaimsCounts(
+        scores=score_targets(_scored(merged, weightless), view.contra_canon),
+        weightless=weightless,
+        origins={
+            (claim.id, direction): _gate_origins(
+                view, _carrying_any(view, rules, _gate_items(view, rules, claim.id, direction))
+            )
+            for claim in board.claims
+            for direction in directions
+        },
+        uncounted=tuple(
+            found
+            for source in (_uncounted_tags(view, rules), _uncounted_origins(view, rules))
+            for found, _ in source
+        ),
+    )
+
+
 def derive_claims_verdict(
     board: Board,
     tags: Mapping[str, frozenset[GateTag]],
@@ -655,11 +820,7 @@ def derive_claims_verdict(
     evidence meets the rules for every claim (or contradicts one), not that the text as a whole
     is true or false, nor anything about its author.
     """
-    # Rule 3 (M9-06): counted, never stored; contradicting items over the narrower clusters.
-    contra = canonical_origins(with_text_merges(board, facts.texts.contradicting))
-    board = with_text_merges(board, facts.texts.clusters)
-    view = board_view(board, tags, facts, contra)
-    rules = _origin_rules(board, view, facts)
+    board, view, rules = _read_board(board, tags, facts)
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
     contradicted = {
