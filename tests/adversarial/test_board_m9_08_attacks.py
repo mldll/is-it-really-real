@@ -12,6 +12,7 @@ Each docstring names the rule it attacks. No test opens a connection.
 import json
 import random
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -391,6 +392,104 @@ def test_a_network_no_list_holds_is_not_called_listed(tmp_path: Path, capsys: Ca
     result, markdown, _ = write_report(run, capsys)
     assert result.network_sources == []
     assert "its site is on a network list" not in markdown
+
+
+# Third audit (c8cea11): the check that lists the forms allowed for a claim
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "C1 is clearly false.",
+        "C1, the number of people, is CONTRADICTED.",
+        "The status of C1 is CONTRADICTED.",
+        "The rules found C1 CONTRADICTED.",
+        "- C1, 1,200 evacuated: CONTRADICTED",
+        "| C1: 1,200 evacuated | CONTRADICTED |",
+    ],
+)
+def test_a_claim_in_another_form_has_not_the_verdicts_status(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6: C1 is SUPPORTED, C2 and so the verdict CONTRADICTED. A form that is none of the
+    allowed ones is read as said of the text only, so the verdict's own name passes for the
+    status of any claim, although the sentence or row names the claim."""
+    run = claims_run(tmp_path, capsys, "--judgement", "strict", "--report", "agent")
+    claim(run, capsys)
+    claim(run, capsys, kind="quote", span=SPAN_QUOTE, text="The mayor said it.")
+    both_sides(run, capsys)
+    for site in ("c.org", "d.org"):
+        gate_item(run, capsys, ["SOURCE_QUOTED"], target="C2", direction="contradicts",
+                  origin=f"domain:{site}")  # fmt: skip
+    found = verdict(run, capsys)
+    assert found.verdict == "CONTRADICTED"
+    assert found.claims == {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words", ["The text makes two claims. Both are false.", "Both statements are CONTRADICTED."]
+)
+def test_both_is_every_claim_without_the_word_claims(words: str) -> None:
+    """AC4, 11.6: C1 is SUPPORTED. "Both" is read as every claim only beside the word claims."""
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    assert claims_wording_violations(words, "CONTRADICTED", statuses, TERMS)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "- C1: supported\n- C2: supported",
+        "| Claim | Status |\n|---|---|\n| C1 | Supported |\n| C2 | Supported |",
+        "Overall: supported",
+    ],
+)
+def test_a_status_after_a_colon_or_in_a_cell_is_read_in_any_case(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4: C2 and the verdict are UNVERIFIED. The names are matched in capitals only and the
+    listed phrases need `is` or `are`, which a list or a table leaves out."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["C1 is SUPPORTED, and therefore the text is too.", "C1 is SUPPORTED and the text is as well."],
+)
+def test_the_text_is_not_added_after_a_claims_status(words: str) -> None:
+    """AC4: the verdict is UNVERIFIED; "so is the text" is refused, these words are not."""
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "UNVERIFIED"}
+    assert claims_wording_violations(words, "UNVERIFIED", statuses, TERMS)
+
+
+def test_a_list_of_twenty_claims_is_read_at_once() -> None:
+    """The space after a comma can be matched in two ways (`_JOIN`), so a list of IDs with no
+    status right after it takes twice as long with each ID: 3 seconds for 20 claims, 14 for 22,
+    hours for 30. A sentence of 150 characters stops report.py."""
+    ids = ", ".join(f"C{n}" for n in range(1, 20))
+    words = f"I checked {ids} and C20 with two papers each, and the text is UNVERIFIED."
+    statuses: dict[str, ClaimStatus] = {f"C{n}": "UNVERIFIED" for n in range(1, 21)}
+    started = time.perf_counter()
+    assert claims_wording_violations(words, "UNVERIFIED", statuses, TERMS) == []
+    assert time.perf_counter() - started < 1
+
+
+def test_a_pasted_text_has_no_site(tmp_path: Path, capsys: Capsys) -> None:
+    """11.5 ("a pasted text without a URL has no origin of its own"): a page that holds the pasted
+    text counts as its copy, but the report says it is one source with "the checked text's
+    site", which the run does not know."""
+    run = post_run(tmp_path, capsys, "--judgement", "strict", "--report", "strict")
+    argv = ["claim", "add", "--run", str(run.path), "--kind", "number", "--text", f"{CLAIMED}."]
+    ok([*argv, "--span", SPAN_POST], capsys)
+    held = (run.path / "input" / "text.txt").read_text(encoding="utf-8")
+    text, cited = record_fetch(run, "https://innocent-paper.org/a", held)
+    ok(read_argv(run, text, SPAN_POST), capsys)
+    compare(run, capsys, [cited])
+    result, _, _ = write_report(run, capsys)
+    assert result.input.origin is None
+    [note] = [n.text for n in result.why.notes if n.kind == "not_counted"]
+    assert "the checked text's site" not in note
 
 
 # --- Attacks that held -------------------------------------------------------------------------

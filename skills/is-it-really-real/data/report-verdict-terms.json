@@ -131,8 +131,10 @@
         "isn't correct",
         "isn't true",
         "it's a hoax",
+        "it's contradicted",
         "it's false",
         "it's not true",
+        "it's wrong",
         "proven false",
         "was debunked"
       ]
@@ -157,6 +159,7 @@
         "it's accurate",
         "it's correct",
         "it's not false",
+        "it's supported",
         "it's true",
         "proven true",
         "the claims are true",
@@ -172,6 +175,7 @@
         "is inconclusive",
         "is not verified",
         "is unverified",
+        "it's unverified",
         "remains unverified"
       ]
     }

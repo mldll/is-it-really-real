@@ -1,6 +1,7 @@
 """`report.py`, `board.py show` and `rank` on a claims-mode run (task M9-08; ADR-0036)."""
 
 import ast
+import itertools
 import json
 import math
 import re
@@ -12,7 +13,7 @@ import pytest
 import report
 from irr_common import envelope, report_text
 from irr_common.board_gates import clear_gates_for_tests, register_gate, register_origin_resolver
-from irr_common.board_rules import ClaimStatus
+from irr_common.board_rules import ClaimStatus, ClaimsVerdict
 from irr_common.board_rules_claims import UncountedReason
 from irr_common.board_store import load_board
 from irr_common.envelope import Envelope
@@ -759,12 +760,113 @@ def test_a_refused_note_names_the_line_of_the_note(tmp_path: Path, capsys: Capsy
         ("| C1, C2 | SUPPORTED |", False),
         ("| C1 | is SUPPORTED by two papers |", True),
         ("Claims 1 and 2 are SUPPORTED.", False),
+        ("| C1: 1,200 evacuated | SUPPORTED |", True),
+        ("The status of C1 is SUPPORTED.", True),
+        ("The first claim (C1) is SUPPORTED.", True),
+        ("C1 was found to be SUPPORTED.", True),
+        ("### C1\n\nSUPPORTED by two papers.", True),
+        ("1. C2: the quote\n   - Status: SUPPORTED", False),
+        ("- C2: true", False),
+        ("C1 remains contradicted.", False),
+        ("The rules give supported.", False),
+        ("Overall: false", False),
+        ("| Both claims | SUPPORTED |", False),
+        ("| C2 | quote | true |", False),
+        ("| E1 | fact-check | false |", True),
+        ("The fact-check's rating: false.", True),
+        ("| C1 | UNVERIFIED | supported by one paper only |", False),
+        ("C1 is SUPPORTED. C2 too.", False),
+        ("C1 is SUPPORTED. C2 also rests on two pages.", True),
+        ("C1: supported. C2: Contradicted.", True),
+        ("The page: supported by a grant, it says.", True),
+        ("Although C1 holds, the text is UNVERIFIED.", True),
+        ("With C1 and C2 read, the rules give UNVERIFIED.", True),
+        ("## C1: the evacuation\n\nThe text is UNVERIFIED.", True),
     ],
 )  # fmt: skip
 def test_a_status_is_read_by_what_it_is_said_of(text: str, passes: bool) -> None:
     statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
     found = report_text.claims_wording_violations(text, "UNVERIFIED", statuses, TERMS)
     assert (found == []) is passes, found
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("## C1: the evacuation\n\nCONTRADICTED by E3.", False),
+        ("## C2: the quote\n\nCONTRADICTED by E3.", True),
+        ("- C1 (number)\n  - CONTRADICTED", False),
+        ("- C1 (number): SUPPORTED\n- Overall: CONTRADICTED", True),
+        ("The text makes two claims. They are all false.", False),
+        ("C2 is clearly false.", True),
+        ("Although C1 holds, the text is CONTRADICTED.", True),
+        ("C1 is SUPPORTED, but C2 is not, so the text is CONTRADICTED.", False),  # a stated cost
+        ("C1 is SUPPORTED, while the quote in C2 is CONTRADICTED.", True),
+        ("The status of C2 is CONTRADICTED.", True),
+    ],
+)
+def test_the_verdicts_own_name_is_not_a_status_for_every_claim(text: str, passes: bool) -> None:
+    statuses: dict[str, ClaimStatus] = {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    found = report_text.claims_wording_violations(text, "CONTRADICTED", statuses, TERMS)
+    assert (found == []) is passes, found
+
+
+OF_A_CLAIM = (
+    "{c} is {n}.", "Claim {c} is {n} by two papers.", "{c} (number): {n}", "- {c} \u2014 {n}",
+    "- **{c}**: {n}. Two papers.", "| {c} | number | {n} |", "| {c}: the number | {n} | E1 |",
+    "Two papers state it, so {c} is {n}.", "The rules find that {c} is {n}.",
+    "The status of {c} is {n}.", "The first claim ({c}) is {n}.", "1. {c}\n   - Status: {n}",
+    "{c} was found to be {n}.", "{c} remains {n}.",
+)  # fmt: skip
+OF_A_CLAIM_OTHERWISE = (  # refused also when right: stated costs
+    "{c}, the number, is {n}.", "### {c}\n\nThis is {n}.", "I would call {c} {n}.",
+)  # fmt: skip
+OF_THE_TEXT = (
+    "The text is {n}.", "Overall: {n}", "Result: {n}.", "**Verdict:** {n}", "The rules give {n}.",
+    "As {c} shows, the text is {n}.", "The post is {n}, {c} shows it.", "In sum it's {n}.",
+    "The text as a whole is {n}.", "Given {c}, the whole story is {n}.",
+)  # fmt: skip
+OF_ALL_CLAIMS = (
+    "Both claims are {n}.", "Every claim is {n}.", "They are both {n}.", "C1 and C2 are {n}.",
+    "C1, C2: {n}", "C1 as well as C2 are {n}.", "| Both claims | {n} |", "Both C1 and C2 are {n}.",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("c1", "c2", "given"),
+    [
+        ("SUPPORTED", "UNVERIFIED", "UNVERIFIED"),
+        ("SUPPORTED", "CONTRADICTED", "CONTRADICTED"),
+        ("CONTRADICTED", "UNVERIFIED", "CONTRADICTED"),
+        ("SUPPORTED", "SUPPORTED", "SUPPORTED"),
+    ],
+)
+def test_no_shape_of_sentence_states_what_the_board_does_not(
+    c1: ClaimStatus, c2: ClaimStatus, given: ClaimsVerdict
+) -> None:
+    """Every shape with every name in every case: a wrong statement is refused, a right one
+    passes, except in the shapes whose cost is stated (spec D5)."""
+    statuses: dict[str, ClaimStatus] = {"C1": c1, "C2": c2}
+    words = {
+        "SUPPORTED": ["SUPPORTED", "Supported", "true"],
+        "UNVERIFIED": ["UNVERIFIED", "unverified"],
+        "CONTRADICTED": ["CONTRADICTED", "contradicted", "false", "wrong"],
+    }
+    for name, spellings in words.items():
+        for n, c in itertools.product(spellings, statuses):
+            for shape in (*OF_A_CLAIM, *OF_A_CLAIM_OTHERWISE, *OF_THE_TEXT, *OF_ALL_CLAIMS):
+                text = shape.format(c=c, n=n)
+                if shape in OF_THE_TEXT:
+                    right = given == name
+                elif shape in OF_ALL_CLAIMS:
+                    right = {c1, c2} == {name}
+                else:
+                    right = statuses[c] == name
+                found = report_text.claims_wording_violations(text, given, statuses, TERMS)
+                if not right:
+                    assert found, f"{text!r} passes beside {statuses}"
+                elif shape not in OF_A_CLAIM_OTHERWISE:
+                    assert found == [], f"{text!r} is refused beside {statuses}: {found}"
 
 
 def test_the_terms_hold_phrases_for_the_three_claims_verdicts() -> None:

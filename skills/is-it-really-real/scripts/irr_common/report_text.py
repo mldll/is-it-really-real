@@ -1153,9 +1153,9 @@ def uncounted_origin_line(
         )
     if shared:
         return (
-            f"{eid} was not counted: its page counts as one source with the checked text's site "
-            "(near-identical texts or a recorded merge, directly or through other pages), so it "
-            "cannot support the text's own claims. It adds no weight."
+            f"{eid} was not counted: its page counts as one source with the checked text or "
+            "its site (near-identical texts or a recorded merge, directly or through other pages), "
+            "so it cannot support the text's own claims. It adds no weight."
         )
     return (
         f"{eid} was not counted: it comes from the checked text's own source ({origin}), which "
@@ -1229,7 +1229,7 @@ UNCOUNTED_SHORT: dict[str, str] = {
 UNLISTED_SHORT = "its origin on the board is a network"
 SHARED_SHORT: dict[str, str] = {
     "network": "its page counts as one source with a listed site's",
-    "input_origin": "its page counts as one source with the checked text's site",
+    "input_origin": "its page counts as one source with the checked text or its site",
 }
 
 # "Verdict: supported", "the verdict is contradicted" (any case).
@@ -1237,7 +1237,14 @@ _CLAIMS_VERDICT_LABEL = re.compile(
     r"(?i)(?<![a-z0-9])verdict\s*(?:\([^()\n]{0,40}\)\s*)?(?:is\s+|[:=\u2013\u2014-]\s*)?"
     r"(supported|contradicted|unverified)(?![a-z0-9])"
 )
-_STATUS_WORD = re.compile(r"(?<![A-Za-z0-9_])(?:SUPPORTED|CONTRADICTED|UNVERIFIED)(?![A-Za-z0-9_])")
+# A verdict's name: in capitals anywhere; in any case where a status stands alone, after a colon
+# or dash or at the start of a table cell, with nothing said after it ("C1: supported",
+# "| Supported |").
+_STATUS_WORD = re.compile(
+    r"(?<![A-Za-z0-9_])(?:SUPPORTED|CONTRADICTED|UNVERIFIED)(?![A-Za-z0-9_])"
+    r"|(?:(?<=[:|=\u2013\u2014])|(?<=[:|=\u2013\u2014] )|(?<= - ))"
+    r"(?i:supported|contradicted|unverified)(?=\s*(?:$|[.,;|)(\n]))"
+)
 
 
 # Where one line of a draft ends for the reader: a blank line, or a list item, table row or
@@ -1246,24 +1253,34 @@ _BLOCK_BREAK = re.compile(r"\n(?=[ >]*(?:\n|[-+|#]|[0-9]+[.)] ))")
 _STAR_ITEM = re.compile(r"(?m)^([ >]*)\*(?= )")  # a list marker, not emphasis
 # "C1 is SUPPORTED. So is C2.": the second sentence is read with the first.
 _SENTENCE_END = re.compile(
-    r"[.!?;]\s+(?!(?:and\s+|but\s+)?(?:so|as)\s+(?:is|are|was|were)\b)", re.I
+    r"[.!?;]\s+(?!(?:and\s+|but\s+)?(?:(?:so|as)\s+(?:is|are|was|were)\b"
+    r"|(?:c[1-9][0-9]*|the\s+\w+)\s+(?:(?:is|are)\s+)?(?:too|also|as\s+well|likewise)\s*(?:$|[.,;!)])))",
+    re.I,
 )
 
 # The forms in which a verdict's name is read as a claim's status (`_tied_before`). Whatever
-# has none of them is read as said of the text.
+# has none of them is read as said of the text, and of every claim named before it as well.
 _ID = (
-    r"(?:(?:the\s+)?claims?\s+)?(?<![a-z0-9_])c[1-9][0-9]*(?![a-z0-9_])"
+    r"(?:(?:the\s+)?(?:claims?|status\s+of(?:\s+claim)?)\s+)?(?<![a-z0-9_])c[1-9][0-9]*(?![a-z0-9_])"
+    r"|(?:the\s+(?:\w+\s+)?)?claim\s*\(\s*c[1-9][0-9]*\s*\)"
     r"|claims?\s+(?:no\.\s*)?#?[1-9][0-9]*(?![a-z0-9_])"
 )
 _KIND = r"(?:\s*\([^()|]*\))?"  # "C1 (number)", checked for another subject apart
 _JOIN = (
-    r"\s*(?:,\s*(?:and\s+|or\s+|und\s+)?|&|\+|/|-|\u2013"
-    r"|\band\b|\bor\b|\bund\b|\bto\b|\bthrough\b)\s*"
+    # One way only to take each space: a list that ends in nothing must fail at once.
+    r"\s*(?:,(?:\s*(?:and|or|und)\b)?|&|\+|/|-|\u2013|\b(?:and|or|und|to|through)\b)\s*"
 )
 _ID_LIST = rf"(?:\bboth\s+)?(?:{_ID}){_KIND}(?:{_JOIN}(?:{_ID}){_KIND})*"
-_ONE_IS = r"is|was|remains|stays|has\s+been|ist|est|jest"
-_MANY_ARE = r"are|were|remain|stay|have\s+been|sind|sont|s\u0105"
-_ADVERBS = r"(?:\s+(?:also|still|therefore|thus|now|each|both|all))*"
+_FOUND = r"(?:\s+(?:found|rated|judged|deemed|considered|shown)(?:\s+to\s+be|\s+as)?)?"
+_ONE_IS = rf"(?:is|was|has\s+been){_FOUND}|remains|stays|ist|est|jest"
+_MANY_ARE = rf"(?:are|were|have\s+been){_FOUND}|remain|stay|sind|sont|s\u0105"
+_ADVERB = (
+    r"(?:also|still|therefore|thus|now|each|both|all|clearly|plainly|simply|indeed|entirely"
+    r"|completely|fully|actually|really|definitely|certainly|obviously)"
+)
+_ADVERBS = rf"(?:\s+{_ADVERB})*"
+# "is clearly false" is read as "is false".
+_PADDED = re.compile(rf"\b(is|are|was|it's|cannot be|has been)\s+(?:{_ADVERB}\s+)+")
 _TIED = re.compile(
     rf"(?i)(?P<ids>{_ID_LIST})"
     rf"(?:\s+(?:(?P<one>{_ONE_IS})|(?:{_MANY_ARE})){_ADVERBS}|\s*[:=\u2013\u2014-])?\s*$"
@@ -1271,6 +1288,21 @@ _TIED = re.compile(
 _ANY_ID = re.compile(rf"(?i){_ID}")
 _RANGE = re.compile(rf"(?i)({_ID}){_KIND}\s*(?:-|\u2013|\bto\b|\bthrough\b)\s*({_ID})")
 _MAX_CLAIM = 1000  # a range past it is of claims no board has
+
+# A status in any case that no listed phrase holds: alone after a claim, a table cell of its own, or
+# a word that announces the result ("- C1: false", "C1 remains supported", "the rules give true").
+_ALONE = re.compile(
+    rf"(?:(?:{_ID}){_KIND}\s*(?:[:=-]|(?:{_ONE_IS}|{_MANY_ARE}))?"
+    r"|\b(?:overall|result|answer|conclusion|verdict|status|text|post|claims)\s*[:=-]"
+    r"|\b(?:rules?|board)\s+(?:gives?|says?|finds?)\s*:?|\|)"
+    r"\s*\b(?P<word>supported|true|correct|contradicted|false|wrong|incorrect|untrue|unverified)"
+    r"(?=\s*(?:$|[.,;|)(!]))"
+)
+_ALONE_NAMES: dict[str, ClaimsVerdict] = {
+    **dict.fromkeys(("supported", "true", "correct"), "SUPPORTED"),
+    **dict.fromkeys(("contradicted", "false", "wrong", "incorrect", "untrue"), "CONTRADICTED"),
+    "unverified": "UNVERIFIED",
+}
 
 # The text itself as a subject; after "in", "of", "by", "from" or "on" it is none.
 _THE_TEXT = (
@@ -1289,19 +1321,38 @@ _LEAD_END = re.compile(
 _ADVERBIAL = re.compile(
     r"(?i)\s*(?:in|at|on|by|for|from|with|after|according|here|thus|so|therefore|however|still|laut)\b"
 )
-# "both claims are", "all claims: ": what follows is said of the claims, no ID given.
-_OF_CLAIMS = re.compile(
-    rf"(?i)\bclaims?\b(?P<rest>.*?)(?:\b(?:{_ONE_IS}|{_MANY_ARE}){_ADVERBS}|[:=\u2013\u2014-])\s*$",
-    re.S,
+# "both claims are", "they are", "all claims: ": said of the claims, no ID given.
+_IS_OR_COLON = rf"(?:\b(?:{_ONE_IS}|{_MANY_ARE}){_ADVERBS}|[:=\u2013\u2014-])\s*$"
+_OF_CLAIMS = re.compile(rf"(?i)\bclaims?\b(?P<rest>.*?){_IS_OR_COLON}", re.S)
+_OF_ALL = re.compile(
+    r"(?i)\b(?:both|all|they|these|those|each|neither|none)"
+    r"(?:\s+(?:of\s+(?:them|these|those)|(?:the\s+)?(?:statements?|assertions?|parts|points|sentences)))?"
+    rf"\s*{_IS_OR_COLON}"
 )
 _TEXT_NOUN = re.compile(r"(?i)\b(?:text|post|article|message|story|thread|tweet|verdict)\b")
 _IN_THE = re.compile(r"(?i)\b(?:in|of|by|from|on)\s+(?:the|this|that)\s+\w+")
+# The text or the rules named as the subject right before a name: no claim named earlier is meant.
+_TEXT_IS = re.compile(
+    r"(?i)(?<!in )(?<!of )(?<!by )(?<!from )(?<!on )"
+    r"\b(?:the|this|that|its|whole|entire|overall)\s+(?:(?:whole|entire|overall|full|rules'?)\s+)?"
+    r"(?:text|post|article|message|story|thread|tweet|verdict|whole|rules|board|result|outcome)"
+    r"(?:\s+as\s+a\s+whole|\s+itself|\s+overall)?"
+    rf"(?:\s+(?:gives?|says?|find|finds|{_ONE_IS}){_ADVERBS}|\s*[:=\u2013\u2014-])?\s*$"
+)
+_ONLY_STATUS = re.compile(rf"(?i)\W*(?:(?:the\s+)?status\b)?\s*(?:{_ONE_IS}|[:=\u2013\u2014-])?\s*")
+_ROW_CLAIM = re.compile(
+    rf"(?i)\s*(?P<ids>{_ID_LIST})\s*(?:$|[:.,\u2013\u2014-](?P<rest>.*)$)", re.S
+)
 _ALSO_TEXT = re.compile(
     rf"(?i)\b(?:so|as)\s+(?:is|are|was|were)\s+(?:also\s+)?{_THE_TEXT}"
     rf"|\b(?:and|like|plus|with|as\s+well\s+as)\s+{_THE_TEXT}\s*(?:,?\s*(?:too|also|likewise|as\s+well))?"
     r"\s*(?:$|[.,;)!])"
+    rf"|{_THE_TEXT}\s+(?:is|are|was|were)\s+(?:too|also|likewise|as\s+well)\s*(?:$|[.,;)!])"
 )
-_ALSO_IDS = re.compile(rf"(?i)\b(?:so|as)\s+(?:is|are|was|were)\s+(?:also\s+)?({_ID_LIST})")
+_ALSO_IDS = re.compile(
+    rf"(?i)\b(?:so|as)\s+(?:is|are|was|were)\s+(?:also\s+)?({_ID_LIST})"
+    rf"|({_ID_LIST})\s*,?\s+(?:(?:is|are)\s+)?(?:too|also|likewise|as\s+well)\s*(?=$|[.,;)!])"
+)
 _UNDECIDED = re.compile(
     rf"(?i){_ID_LIST}\s+(?:is|are|remains?)\s+(?:not\s+(?:yet\s+)?(?:decided|checked)|undecided|open)\b"
 )
@@ -1383,16 +1434,29 @@ def _tied_matches(before: str) -> Iterator[re.Match[str]]:
             yield match
 
 
-def _read(block: str, at: int, mentions: Sequence[_Mention]) -> _Reading:
-    """What the mention `at` of one block is said of. In a table row whose first cell names only
-    claims, a name that opens its cell is their status; else a cell is read as a sentence."""
+def _row_claims(cell: str) -> re.Match[str] | None:
+    """The claims a table row is about: its first cell is their IDs, alone or with the claim's
+    words after them (`C1: 1,200 evacuated`)."""
+    match = _ROW_CLAIM.match(cell)
+    return None if match is None or _TEXT_SUBJECT.search(match.group("rest") or "") else match
+
+
+def _read(
+    block: str, at: int, mentions: Sequence[_Mention], under: frozenset[str] = frozenset()
+) -> _Reading:
+    """What the mention `at` of one block is said of. In a table row whose first cell gives its
+    claims (`_row_claims`), a name that opens its cell is their status; else a cell is read as a
+    sentence. A form not known as a claim's is said of the text, and, unless the text is named
+    right before it, also of each claim named earlier in the sentence, the row, or the heading
+    the block stands `under`: neither reading may be wrong."""
     here = mentions[at]
+    cells: list[str] = []
     if block.lstrip().startswith("|"):
         low = block.rfind("|", 0, here.start) + 1
         high = block.find("|", here.end)
         cells = [c for c in block[:low].split("|") if c.strip()]
         opens = re.fullmatch(rf"(?i)\s*(?:(?:{_ONE_IS}|{_MANY_ARE})\s+)?", block[low : here.start])
-        row = re.fullmatch(rf"(?i)\s*{_ID_LIST}\s*", cells[0]) if cells and opens else None
+        row = _row_claims(cells[0]) if cells and opens else None
     else:
         low, high, row = 0, -1, None
     high = len(block) if high == -1 else high
@@ -1410,7 +1474,12 @@ def _read(block: str, at: int, mentions: Sequence[_Mention]) -> _Reading:
         # What the next name is the status of is not said of this one.
         after = block[here.end : later[0].start]
         following = _tied_before(after, first=False)
-        after = after if following is None else after[: following.start("ids")]
+        if following is not None:
+            after = after[: following.start("ids")]
+        elif not _TEXT_IS.search(after):  # the next name is read with the claims before it
+            after = " ".join(
+                m[0] for m in (*_ALSO_IDS.finditer(after), *_ALSO_TEXT.finditer(after))
+            )
     own = _TEXT_SUBJECT.search(block[here.start : here.end]) or re.search(
         r"(?i)\bclaims?\b", block[here.start : here.end]
     )
@@ -1420,17 +1489,51 @@ def _read(block: str, at: int, mentions: Sequence[_Mention]) -> _Reading:
     if tied is not None:
         ids = _claim_ids(tied.group("ids"))
     elif row is not None:
-        ids = _claim_ids(row.group(0))
+        ids = _claim_ids(cells[0])
+    elif under and not cells and not earlier and _ONLY_STATUS.fullmatch(before):
+        ids = under  # "## C1", then "SUPPORTED by two papers"
     elif not re.search(r"\w", before) and re.match(rf"(?i)\s*:\s*(?:{_ID})", after):
         ids = _claim_ids(after)  # "SUPPORTED: C1, C3"
     if ids:
         return _Reading(ids | _claim_ids(_UNDECIDED.sub("", after)), also_text)
-    also = frozenset(i for m in _ALSO_IDS.finditer(after) for i in _claim_ids(m.group(1)))
-    verb = re.match(rf"(?i)(?:{_ONE_IS}|{_MANY_ARE})\b", block[here.start : here.end])
-    subject = _OF_CLAIMS.search(before + (verb.group(0) if verb else ""))
-    every = subject is not None and not _TEXT_NOUN.search(_IN_THE.sub("", subject.group("rest")))
-    every = every or re.search(r"(?i)\bclaims?\b", block[here.start : here.end]) is not None
-    return _Reading(also, True, every)
+    also = frozenset(i for m in _ALSO_IDS.finditer(after) for i in _claim_ids(m[0]))
+    said = block[here.start : here.end]
+    verb = re.match(rf"(?i)(?:{_ONE_IS}|{_MANY_ARE})\b", said)
+    subject = before + (verb.group(0) if verb else "")
+    if _TEXT_IS.search(subject):
+        return _Reading(also, True)
+    of_claims = _OF_CLAIMS.search(subject)
+    every = (
+        (of_claims is not None and not _TEXT_NOUN.search(_IN_THE.sub("", of_claims.group("rest"))))
+        or _OF_ALL.search(subject) is not None
+        or (len(cells) > 0 and re.search(r"(?i)\bclaims\b|\b(?:both|all)\b", cells[0]) is not None)
+        or re.search(r"(?i)\bclaims?\b", said) is not None
+    )
+    named = _claim_ids(before) | (_claim_ids(cells[0]) if cells else frozenset())
+    return _Reading(also | (named or under), True, every)
+
+
+def _headed_blocks(text: str) -> Iterator[tuple[str, frozenset[str]]]:
+    """Each block of a draft with the claims it stands under: those of the last heading that
+    names any, or of the list item it is nested in."""
+    heading: frozenset[str] = frozenset()
+    item: tuple[int, frozenset[str]] = (0, frozenset())
+    for block in _BLOCK_BREAK.split(text):
+        line = block.lstrip(" >\n")
+        if not line:
+            continue
+        indent = len(block.lstrip(">\n")) - len(line)
+        if line.startswith("#"):
+            heading, item = _claim_ids(line), (0, frozenset())
+            yield block, frozenset()
+            continue
+        nested = item[1] if indent > item[0] else frozenset()
+        yield block, nested or heading
+        if not nested:
+            item = (
+                indent,
+                _claim_ids(line) if re.match(r"[-+]|[0-9]+[.)] ", line) else frozenset(),
+            )
 
 
 def claims_wording_violations(
@@ -1450,14 +1553,18 @@ def claims_wording_violations(
       false`, the claim's table row, `SUPPORTED: C1`), it must be the status of each, and of
       every claim named after it in the sentence (`and so is C2`);
     - otherwise (`Given C1, the text is SUPPORTED`), and always after the word "verdict", it must
-      be the verdict; said of the claims without an ID (`both claims are`), also the status of
-      every claim.
+      be the verdict; said of the claims without an ID (`both claims are`, `they are`), also the
+      status of every claim; and with a claim named before it in its sentence, row or heading in
+      any other form (`the status of C1 is`), also that claim's status, unless the text is named
+      right before it.
 
-    The names are matched case-sensitive as whole tokens, the phrases of
+    The names are matched as whole tokens, in capitals or where a status stands alone
+    (`_STATUS_WORD`), the phrases of
     `data/report-verdict-terms.json` (`claims_verdicts`) on normalised text. Stated costs: a
     negation of another verdict is refused too, and so are a claim's status without its ID
     ("one claim is CONTRADICTED"), one with words between ("C1, the number of people, is
-    SUPPORTED") and another claim's ID after it ("C1 is SUPPORTED, but not C2"). In a strict run a
+    SUPPORTED", unless the verdict is the same) and another claim's ID after it ("C1 is
+    SUPPORTED, but not C2"). In a strict run a
     denial of the board's own verdict or status ("C1 is not SUPPORTED") is refused as well. In an
     open run `also` is the second allowed verdict (the rules' beside the agent's nearest), `label`
     the agent's new label, and a status said of a claim is not checked. A media-mode verdict name
@@ -1468,9 +1575,9 @@ def claims_wording_violations(
     allowed = frozenset({verdict} if also is None else {verdict, also})
     check_statuses = also is None and label is None
 
-    def passes(block: str, at: int, mentions: Sequence[_Mention]) -> bool:
+    def passes(block: str, at: int, mentions: Sequence[_Mention], under: frozenset[str]) -> bool:
         name = mentions[at].name
-        reading = _read(block, at, mentions)
+        reading = _read(block, at, mentions, under)
         if reading.text and name not in allowed:
             return False
         said_of = statuses if reading.every else reading.ids
@@ -1484,7 +1591,7 @@ def claims_wording_violations(
         named = match.group(1).upper()
         if named not in allowed:
             found.add(f'"{match.group(0).strip()}" ({named})')
-    for block in _BLOCK_BREAK.split(names):
+    for block, under in _headed_blocks(names):
         # Character by character, so that every place stays the block's (`İ` lowers to two).
         lowered = "".join(low if len(low := ch.lower()) == 1 else ch for ch in block)
         spelled = [_Mention(_verdict(m[0]), *m.span()) for m in _STATUS_WORD.finditer(block)]
@@ -1492,12 +1599,13 @@ def claims_wording_violations(
             {*spelled, *(m for _, m in _claims_phrases(lowered, terms))}, key=lambda m: m[1:]
         )
         for mention in spelled:
-            if not passes(block, mentions.index(mention), mentions):
+            if not passes(block, mentions.index(mention), mentions, under):
                 found.add(mention.name)
             elif check_statuses and _DENIED_NAME.search(block[: mention.start]):
                 found.add(f'"not {mention.name}" ({mention.name})')
-        normalised = normalize_text(block.replace("_", ""))
+        normalised = _PADDED.sub(r"\1 ", normalize_text(block.replace("_", "")))
         phrases = _claims_phrases(normalised, terms)
+        phrases += _alone(normalised, phrases)
         words = [
             _Mention(name, *m.span())
             for name, word in _DENIED_WORDS
@@ -1505,18 +1613,34 @@ def claims_wording_violations(
         ]
         mentions = sorted({*words, *(m for _, m in phrases)}, key=lambda m: m[1:])
         for phrase, mention in phrases:
-            if not passes(normalised, mentions.index(mention), mentions):
+            if not passes(normalised, mentions.index(mention), mentions, under):
                 found.add(f'"{phrase}" ({mention.name})')
         for mention in words if check_statuses else ():
             if _DENIED.search(normalised[: mention.start]) and passes(
-                normalised, mentions.index(mention), mentions
+                normalised, mentions.index(mention), mentions, under
             ):
                 found.add(f'"not {mention.name.lower()}" ({mention.name})')
     return sorted(found)
 
 
+def _alone(normalised: str, phrases: Sequence[tuple[str, _Mention]]) -> list[tuple[str, _Mention]]:
+    """The statuses in any case that stand alone (`_ALONE`) and are in no listed phrase. A cell of
+    a table counts only in a row about claims: elsewhere it may be a fact-check's rating."""
+    row = normalised.startswith("|")
+    about = normalised.split("|")[1] if row else ""
+    claims = _row_claims(about) or re.search(r"\b(?:claims?|text|post|overall)\b", about)
+    found = []
+    for match in _ALONE.finditer(normalised):
+        start, end = match.span("word")
+        if match[0].startswith("|") and not claims:
+            continue
+        if not any(m.start <= start and end <= m.end for _, m in phrases):
+            found.append((match["word"], _Mention(_ALONE_NAMES[match["word"]], start, end)))
+    return found
+
+
 def _verdict(name: str) -> ClaimsVerdict:
-    return next(v for v in CLAIMS_VERDICTS if v == name)
+    return next(v for v in CLAIMS_VERDICTS if v == name.upper())
 
 
 def _claims_phrases(normalised: str, terms: VerdictTerms) -> list[tuple[str, _Mention]]:
