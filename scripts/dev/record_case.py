@@ -77,8 +77,8 @@ from irr_common.jsonpointer import resolve_pointer
 DROPPED_SCRIPTS = frozenset({"board.py", "evidence.py", "report.py", "doctor.py"})
 REPORT_POINTERS = ("/result/mode", "/result/verdict/sentence", "/result/missing",
                    "/result/searches", "/result/copies")  # fmt: skip
-CLAIMS_POINTERS = ("/result/mode", "/result/board_mode", "/result/input", "/result/verdict/sentence",
-                   "/result/missing", "/result/claims", "/result/not_checked",
+CLAIMS_POINTERS = ("/result/mode", "/result/board_mode", "/result/input",
+                   "/result/verdict/sentence", "/result/missing", "/result/claims", "/result/not_checked",
                    "/result/network_sources")  # fmt: skip
 INPUT_FILE = "input.txt"
 LEDGER = ".irr/outputs.jsonl"

@@ -204,8 +204,8 @@ def test_the_input_text_names_no_account_and_no_address(case: Path) -> None:
         (lambda d: d.pop("mode"), "a media case needs media"),
         (lambda d: d.update(mode="text"), "mode"),
     ],
-    ids=["no-input", "no-span", "media", "empty-media", "context", "search-skipped", "image", "missing-text",
-         "outside", "no-mode", "unknown-mode"],
+    ids=["no-input", "no-span", "media", "empty-media", "context", "search-skipped", "image",
+         "missing-text", "outside", "no-mode", "unknown-mode"],
 )  # fmt: skip
 def test_a_claims_case_takes_its_own_fields_only(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], change: Change, why: str
