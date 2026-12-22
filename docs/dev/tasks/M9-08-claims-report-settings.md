@@ -92,6 +92,7 @@ The procedure and `references/claims-method.md` (M9-09); an evidence picture for
   verdict does) and say so when `check` finds violations. Their scores include the text merges of M9-06, since
   criterion 6 asks for the verdict's scores and M9-06's D7 left the claims-mode weights of both to this task;
   EVIDENCE-RULES 11.5 said they did not apply them, so its sentence and the test that held it are updated.
+  Decided by the maintainer on 2026-12-22 (PR review): the scores of `rank` and `show` include text merges.
 - **D5. In a claims report a claim's status may be named** when it is that claim's, although the verdict is another: the
   verdicts are also the claims' statuses. The check lists the forms that are allowed, not those that are not (two audits
   found gaps in the other way round): a name is a claim's status only right after its ID (`C1 is SUPPORTED`, `C1
