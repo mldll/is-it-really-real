@@ -780,7 +780,16 @@ def test_a_refused_note_names_the_line_of_the_note(tmp_path: Path, capsys: Capsy
         ("C1: supported. C2: Contradicted.", True),
         ("The page: supported by a grant, it says.", True),
         ("Although C1 holds, the text is UNVERIFIED.", True),
-        ("With C1 and C2 read, the rules give UNVERIFIED.", True),
+        ("With C1 and C2 read, the rules give UNVERIFIED.", False),  # as "For C1, the rules give"
+        ("C1 rests on two papers. The rules give UNVERIFIED.", True),
+        ("C1 rests on two papers. The verdict is UNVERIFIED.", True),
+        ("The rules give SUPPORTED for C1.", False),  # a stated cost: "the rules" before the ID
+        ("True: C1", True),
+        ("| SUPPORTED | C1 |", True),
+        ("| 1 | C1 | SUPPORTED |", True),
+        ("**C1: the number**\n\nSUPPORTED by two papers.", True),
+        ("**C1 (number).** SUPPORTED by two papers.", True),
+        ("## C1\n\n### Status\n\nSUPPORTED", True),
         ("## C1: the evacuation\n\nThe text is UNVERIFIED.", True),
     ],
 )  # fmt: skip
@@ -867,6 +876,67 @@ def test_no_shape_of_sentence_states_what_the_board_does_not(
                     assert found, f"{text!r} passes beside {statuses}"
                 elif shape not in OF_A_CLAIM_OTHERWISE:
                     assert found == [], f"{text!r} is refused beside {statuses}: {found}"
+
+
+LAYOUTS = (
+    "The text is {t}. C1 is {a}. C2 is {b}.",
+    "The text is {t}: C1 is {a} and C2 is {b}.",
+    (
+        "## Claims\n\n- **C1** (number): {a}. Two papers state it (E1, E2).\n"
+        "- **C2** (quote): {b}. No page holds it.\n\n**Overall: {t}**"
+    ),
+    (
+        "### C1: the number\n\n{a} by two papers.\n\n### C2: the quote\n\n{b} by one page.\n\n"
+        "### Overall\n\nThe text is {t}."
+    ),
+    (
+        "| Claim | Status | Why |\n|---|---|---|\n| C1 | {a} | two papers |\n"
+        "| C2 | {b} | one page |\n\nThe text is {t}."
+    ),
+    (
+        "| # | Claim | Text | Status |\n|---|---|---|---|\n| 1 | C1 | 1,200 left | {a} |\n"
+        "| 2 | C2 | the mayor said it | {b} |"
+    ),
+    "1. C1: 1,200 people left\n   - Status: {a}\n2. C2: the mayor said it\n   - Status: {b}",
+    (
+        "**C1: the number.** {a} by two papers.\n\n**C2: the quote.** {b} by E3.\n\n"
+        "Overall, the text is {t}."
+    ),
+    "The number (C1) is {a}. The quote (C2) is {b}. The verdict is {t}.",
+    "C1 is {a} because two papers state it, while C2 is {b} because one page has it.",
+    "C1: {a}; C2: {b}; text: {t}.",
+    "In short: the text is {t}. Its first claim (C1) is {a}, its second (C2) is {b}.",
+    "The rules give {t}. C1 is {a} by E1 and E2; C2 is {b}.",
+    (
+        "Two papers state the number, so C1 is {a}. Nobody states the quote, so C2 is {b}. "
+        "That makes the text {t}."
+    ),
+    "C1 = {a}, C2 = {b}, verdict = {t}",
+)
+
+
+@pytest.mark.parametrize("case", [str.upper, str.capitalize, str.lower])
+@pytest.mark.parametrize(
+    ("c1", "c2", "given"),
+    [
+        ("SUPPORTED", "UNVERIFIED", "UNVERIFIED"),
+        ("SUPPORTED", "CONTRADICTED", "CONTRADICTED"),
+        ("CONTRADICTED", "UNVERIFIED", "CONTRADICTED"),
+        ("SUPPORTED", "SUPPORTED", "SUPPORTED"),
+    ],
+)
+def test_a_draft_in_a_usual_layout_passes_only_when_all_of_it_is_right(
+    c1: ClaimStatus, c2: ClaimStatus, given: ClaimsVerdict, case: Callable[[str], str]
+) -> None:
+    """Whole drafts, {a} and {b} the claims' statuses and {t} the verdict: the right draft passes
+    and each other filling is refused."""
+    statuses: dict[str, ClaimStatus] = {"C1": c1, "C2": c2}
+    for layout in LAYOUTS:
+        for a, b, t in itertools.product(CLAIMS_VERDICTS, repeat=3):
+            text = layout.format(a=case(a), b=case(b), t=case(t))
+            right = (a, b) == (c1, c2) and (t == given or "{t}" not in layout)
+            found = report_text.claims_wording_violations(text, given, statuses, TERMS)
+            assert (found == []) is right, (text, statuses, found)
 
 
 def test_the_terms_hold_phrases_for_the_three_claims_verdicts() -> None:

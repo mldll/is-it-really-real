@@ -492,6 +492,136 @@ def test_a_pasted_text_has_no_site(tmp_path: Path, capsys: Capsys) -> None:
     assert "the checked text's site" not in note
 
 
+# Fourth audit (02664fc): headings, small letters and the fit with the claims named before
+
+
+def supported_and_contradicted(tmp_path: Path, capsys: Capsys) -> RunDir:
+    """A strict run with C1 SUPPORTED, C2 CONTRADICTED, and so the verdict CONTRADICTED."""
+    run = claims_run(tmp_path, capsys, "--judgement", "strict", "--report", "agent")
+    claim(run, capsys)
+    claim(run, capsys, kind="quote", span=SPAN_QUOTE, text="The mayor said it.")
+    both_sides(run, capsys)
+    for site in ("c.org", "d.org"):
+        gate_item(run, capsys, ["SOURCE_QUOTED"], target="C2", direction="contradicts",
+                  origin=f"domain:{site}")  # fmt: skip
+    found = verdict(run, capsys)
+    assert found.verdict == "CONTRADICTED"
+    assert found.claims == {"C1": "SUPPORTED", "C2": "CONTRADICTED"}
+    return run
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "- Contradicted: C1, C2",
+        "**Contradicted:** C1, C2",
+        "CONTRADICTED claims: C1, C2",
+        "| Status | Claims |\n|---|---|\n| CONTRADICTED | C1, C2 |",
+    ],
+)
+def test_a_status_before_its_claims_is_theirs_in_every_list_form(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6: C1 is SUPPORTED. `CONTRADICTED: C1, C2` is refused, the same list with a small
+    letter, the word claims or a table cell between is not."""
+    run = supported_and_contradicted(tmp_path, capsys)
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize("words", ["- Supported: C1, C2\n- Contradicted: none", "True: C1, C2"])
+def test_a_small_letter_status_before_its_claims_is_not_unread(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4: C2 and the verdict are UNVERIFIED, so the name is neither's."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "**C1 (number).** CONTRADICTED by E3.",
+        "**C1: the number**\n\nCONTRADICTED by E3.",
+        "- C1: the number of people. CONTRADICTED",
+        "## C1: the number\n\n### Status\n\nCONTRADICTED",
+        "| # | Claim | Status |\n|---|---|---|\n| 1 | C1 | CONTRADICTED |",
+    ],
+)
+def test_a_claim_named_on_a_line_of_its_own_carries_to_the_status_after_it(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6: C1 is SUPPORTED. A `#` heading and the first cell carry their claims; a bold
+    line, a label with a full stop, a heading above a lower one and a second cell do not."""
+    run = supported_and_contradicted(tmp_path, capsys)
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "For C1, the rules give CONTRADICTED.",
+        "C1: the rules give CONTRADICTED.",
+        "The rules give CONTRADICTED for C1.",
+        "As for C1, the verdict is CONTRADICTED.",
+    ],
+)
+def test_the_rules_result_for_a_claim_is_its_status(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4, 11.6: C1 is SUPPORTED. `_TEXT_IS` counts "the rules", "the board" and "the result" as
+    the text, so the claim they are said of is dropped."""
+    run = supported_and_contradicted(tmp_path, capsys)
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "- C2: Supported by two papers.",
+        "**C2 (quote):** Supported by E1 and E2.",
+        "## C2: the quote\n\nSupported by two papers.",
+    ],
+)
+def test_a_status_with_its_reason_after_it_is_read(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """AC4: C2 and the verdict are UNVERIFIED. "C2 is supported by two papers" is refused; after
+    a colon or a heading a small-letter status counts only with nothing after it."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "The text makes two claims: C1 is SUPPORTED, C2 is UNVERIFIED.",
+        "Two papers confirm the number, and C1 is SUPPORTED.",
+        "The report confirms the number, so C1 is SUPPORTED.",
+        "While C1 is SUPPORTED, C2 is UNVERIFIED.",
+        "Only C1 is SUPPORTED.",
+    ],
+)
+def test_the_form_the_hint_asks_for_passes_after_other_words(
+    words: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """D5: "C1 is SUPPORTED" is the allowed form and the hint's own advice, and it is true here.
+    The verb is inside the listed phrase "is supported", so the lead before the ID is judged as if
+    there were none (`_tied_before`, group `one`)."""
+    run = two_claims(tmp_path, capsys, "agent")
+    assert draft_exit(run, capsys, tmp_path, words) == 0
+
+
+def test_an_overall_line_after_the_last_claims_section_is_the_texts() -> None:
+    """D5: the verdict is CONTRADICTED and the line says so, but it stands under the heading of
+    C2, which is SUPPORTED, and "overall" does not name the text for `_TEXT_IS`."""
+    statuses: dict[str, ClaimStatus] = {"C1": "CONTRADICTED", "C2": "SUPPORTED"}
+    words = (
+        "## C1: the number\n\nCONTRADICTED by E3.\n\n## C2: the quote\n\n"
+        "SUPPORTED by two papers.\n\n**Overall: CONTRADICTED**"
+    )
+    assert claims_wording_violations(words, "CONTRADICTED", statuses, TERMS) == []
+
+
 # --- Attacks that held -------------------------------------------------------------------------
 
 
