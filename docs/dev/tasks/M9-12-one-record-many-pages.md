@@ -124,8 +124,11 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
   | 3 | `UNVERIFIED` | `SUPPORTED`, `medium` | as in round 2 | open: one `evidence withdraw` with `--reason` in place of `--why` |
 
   No command failed over a `$`, and every figure in the reports is the text's or the table's. After round 3 only two
-  passages changed, neither used in the runs' decisions: a sentence on fact-checks was removed (first follow-up) and
+  passages changed, neither used in the runs' decisions: a sentence on fact-checks was removed (settled later, D7) and
   the step 8 addition was made exact. The fixture was not kept.
+- **D7. A fact-checker's "true" review that rests only on the office's record is one source with it** (decided by the
+  maintainer on 2026-12-23, after the merge): strength 1 beside the record. A review that rates a claim false is not
+  part of the decision and still decides alone at 10 (EVIDENCE-RULES section 11).
 
 ## Outcome
 
@@ -139,9 +142,6 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
 
 By M9's close:
 
-- **For the maintainer, a rule question:** a listed fact-checker's review that rates a claim true and rests only on the
-  office's record, cited beside that record. The strengths give each 10, which is `SUPPORTED`; "pages that pass on one
-  record are one source" reads the other way. The method does not settle it.
 - The notes of `board.py verdict` and the report ask for "two independent sources" also for a figure only one office
   produces, where the method says that there is no second one to find.
 - The strict answer: `SKILL.md`, "Answer", says to relay `answer.md` and add no evidence, and for a text to link the

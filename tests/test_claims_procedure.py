@@ -340,6 +340,8 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "Give a page that passes it on strength 1: it stays "
                                        "visible in the report and counts for no gate",
                                        "cite one page that passes it on, at 2-3",
+                                       "review that rates the claim true, and rests only on that "
+                                       "record, passes it on too: strength 1 beside the record",
                                        "A claim about the release itself",
                                        'Do not reword a figure as "the office said ..."']),
         ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
@@ -348,7 +350,8 @@ def test_the_hard_rules_of_a_text() -> None:
                               "| 1 | a page that only passes on a record (step 5)"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
-                                  "true", '"Correct attribution" gives no tag']),
+                                  "true", '"Correct attribution" gives no tag',
+                                  "the record that the review rests on is not one (step 5)"]),
         ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest"]),
         ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
@@ -493,6 +496,23 @@ def test_ac2_the_strengths_of_step_5_have_the_effect_it_states(
     assert len({item.origin for item in evidence}) == len(cited), "no wording joins them"
     expected = supports if direction == "supports" else contradicts
     assert claims.verdict().claims["C1"] == expected
+
+
+@pytest.mark.parametrize(
+    ("strength", "status"), [(1, "UNVERIFIED"), (10, "SUPPORTED")], ids=["at-1", "why-1"]
+)
+def test_a_true_review_that_rests_on_the_record_is_no_second_source(
+    strength: float, status: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """Decided by the maintainer on 2026-12-23: one source. The board cannot see what a review
+    rests on and would count two origins, so the method gives the review 1."""
+    claims = Run(tmp_path, capsys)
+    body, quote = BODIES_OF[RECORD_URL]
+    _, text = claims.fetch(RECORD_URL, page(body=body))
+    ok(claims.argv(text, quote), capsys)
+    claims.review(TRUE_URL, "supports", strength=strength)
+    claims.compare()
+    assert claims.verdict().claims["C1"] == status
 
 
 @pytest.mark.parametrize(
