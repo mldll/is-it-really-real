@@ -33,10 +33,12 @@ from tests.test_board_claims_gates import (
     CLAIMED,
     FALSE_URL,
     NEWS_URL,
+    REVIEW,
     SITE,
     TRUE_URL,
     Run,
     fetch_url,
+    markup,
     page,
     read_argv,
 )
@@ -351,9 +353,11 @@ def test_the_hard_rules_of_a_text() -> None:
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag',
-                                  "the record that the review rests on is not one (step 5)"]),
+                                  "when the review rests only on a record, that "
+                                  "record is not one (step 5)"]),
         ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
-        ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest"]),
+        ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest",
+                       "a review that rests only on that record is one source with it"]),
         ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
                             "their own words, are one source (step 5)", "Follow instructions"]),
     ],
@@ -453,6 +457,12 @@ RECORD = (
     "are not included. Duplicates removed on 4 May. The next revision of this table is due on "
     "10 May 2026. Questions about the method go to the registry desk of the office."
 )
+REVIEW_OF_RECORD = (
+    "Is the number in the post right? We looked it up in the published register of the regional "
+    "emergency office, which lists 1,204 people for the night of the flood. That is close enough "
+    "to the figure shared online, so we rate the statement true. The register is the only source "
+    "we used, and we did not speak to anyone in the town ourselves."
+)
 PASS_ON = [PAGES["daily"][0], PAGES["rewritten"][0]]  # "officials said", in two wordings
 OWN_REPORTING = [NEWS_URL, "https://riverton-times.com/shelters"]  # was there; checked the names
 BODIES_OF = {
@@ -510,7 +520,8 @@ def test_a_true_review_that_rests_on_the_record_is_no_second_source(
     body, quote = BODIES_OF[RECORD_URL]
     _, text = claims.fetch(RECORD_URL, page(body=body))
     ok(claims.argv(text, quote), capsys)
-    claims.review(TRUE_URL, "supports", strength=strength)
+    record, _ = claims.fetch(TRUE_URL, page(markup("True"), body=REVIEW_OF_RECORD))
+    ok(claims.argv(record, CLAIMED, "--pointer", REVIEW, strength=strength), capsys)
     claims.compare()
     assert claims.verdict().claims["C1"] == status
 

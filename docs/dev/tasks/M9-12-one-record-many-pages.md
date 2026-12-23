@@ -142,6 +142,8 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
 
 By M9's close:
 
+- D7 speaks of a review beside the record. Two cases were not asked: such a review when the record cannot be fetched,
+  and two "true" reviews that rest on one record that is not cited.
 - The notes of `board.py verdict` and the report ask for "two independent sources" also for a figure only one office
   produces, where the method says that there is no second one to find.
 - The strict answer: `SKILL.md`, "Answer", says to relay `answer.md` and add no evidence, and for a text to link the
