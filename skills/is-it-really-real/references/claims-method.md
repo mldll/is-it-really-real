@@ -250,7 +250,6 @@ page ask: how does it know?
 - When the record is on the text's own site, its support must not count. The board sees to that when
   the run has the text's `--url` (step 1); in a run without it, give that record strength 1 too.
 - When the record cannot be fetched, cite one page that passes it on, at 2-3 (any other at 1).
-- A listed fact-checker's review is cited by its rating (step 6), whatever records it rests on.
 - A claim about the release itself (that it was published, and when) is different: a page that
   reports on the release saw it, and counts.
 - Do not reword a figure as "the office said ..." to get past this. Step 2 decides the claim,
@@ -367,8 +366,8 @@ The draft is Markdown, at most 8,000 characters, under these headings:
   "(E<n>, untrusted page text)" after it, so do not add the item's ID again.
 - Write a claim's status right after its ID ("C1 is SUPPORTED"), and name no status or verdict
   but the board's: a draft that does is refused (exit 2, with the phrase and its line). Everyday
-  words for a verdict count too, also negated ("are false", "not false"). In an open run it may also
-  name your own verdict (or label and its nearest).
+  words for another verdict count too, also negated ("are false", "not false"). In an open run it
+  may also name your own verdict (or label and its nearest).
 - **A network list speaks for itself.** The report says who lists a site as part of a network.
   Use its sentence; never call a site propaganda in your own words.
 - Say nothing about a private person beyond what the text holds, and nothing about anyone's

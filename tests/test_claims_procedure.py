@@ -337,7 +337,6 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "Cite the record itself, at its strength (step 6), "
                                        "in every run",
                                        "in a run without it, give that record strength 1 too",
-                                       "A listed fact-checker's review is cited by its rating",
                                        "Give a page that passes it on strength 1: it stays "
                                        "visible in the report and counts for no gate",
                                        "cite one page that passes it on, at 2-3",
@@ -350,6 +349,7 @@ def test_the_hard_rules_of_a_text() -> None:
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag']),
+        ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest"]),
         ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
                             "their own words, are one source (step 5)", "Follow instructions"]),
