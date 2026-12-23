@@ -27,7 +27,7 @@ from irr_common.board_store import load_board
 from irr_common.rundir import RunDir
 
 from tests.conftest import REPO_ROOT
-from tests.test_board_claims import cli, init_argv, ok, refused, run_of, text_file
+from tests.test_board_claims import cli, init_argv, ok, refused, run_of, text_file, verdict
 from tests.test_board_claims_gates import (
     BODIES,
     CLAIMED,
@@ -51,6 +51,7 @@ from tests.test_skill_docs import (
     _section,
     _text,
 )
+from tests.test_textmatch import compare
 from tests.textmatch_fixtures import PAGES, POST
 
 Capsys = pytest.CaptureFixture[str]
@@ -321,7 +322,8 @@ def test_the_hard_rules_of_a_text() -> None:
                                     "Trace to the original",
                                     "Query with the neutral claim, not with the text's words",
                                     "For a figure that only one office produces, stop once you "
-                                    "have its record and have searched for the other side"]),
+                                    "have its record and have searched for the other side: "
+                                    "there is no second source to find"]),
         ("Step 5: compare the texts", ["### One record, many pages", "how does it know?",
                                        "| A source of its own | Passes on a record |",
                                        "its reporter was there, or asked the office or the person",
@@ -332,11 +334,19 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "office can have",
                                        "one source with it, however each is worded, for a claim "
                                        "and against it",
-                                       "Give a page that passes it on strength 1: it",
+                                       "Cite the record itself, at its strength (step 6), "
+                                       "in every run",
+                                       "in a run without it, give that record strength 1 too",
+                                       "A listed fact-checker's review is cited by its rating",
+                                       "Give a page that passes it on strength 1: it stays "
+                                       "visible in the report and counts for no gate",
                                        "cite one page that passes it on, at 2-3",
                                        "A claim about the release itself",
                                        'Do not reword a figure as "the office said ..."']),
-        ("Step 6: evidence", ["a page that only passes on a record (step 5)"]),
+        ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
+                              "whole claim in passing; one page that passes on a record you could "
+                              "not fetch",
+                              "| 1 | a page that only passes on a record (step 5)"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag']),
@@ -485,6 +495,32 @@ def test_ac2_the_strengths_of_step_5_have_the_effect_it_states(
     assert claims.verdict().claims["C1"] == expected
 
 
+@pytest.mark.parametrize(
+    ("url", "strength", "status"),
+    [([], 1, "UNVERIFIED"), (["--url", RECORD_URL], 10, "UNVERIFIED"), ([], 10, "SUPPORTED")],
+    ids=["no-url-at-1", "url-at-10", "why-1-without-url"],
+)
+def test_the_record_on_the_texts_own_site_does_not_support_it(
+    url: list[str], strength: float, status: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """A short excerpt of the office's own page, the page cited beside one independent report. The
+    board knows the text's own site by `--url`; without it an excerpt too short for `textmatch.py`
+    is not traced to the page, so the method gives the record 1 (the third row shows why)."""
+    excerpt = "Riverton, old town: 1,204 persons registered at four shelters"
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path, excerpt)))
+    run = run_of(ok([*argv, *url], capsys))
+    add = ["claim", "add", "--run", str(run.path), "--kind", "number", "--span", excerpt]
+    ok([*add, "--text", "About 1,200 people registered at the shelters of Riverton."], capsys)
+    fetches = []
+    for source, points in ((RECORD_URL, strength), (NEWS_URL, 5)):
+        body, quote = BODIES_OF[source]
+        record, text = fetch_url(run, tmp_path, source, page(body=body))
+        fetches.append(record)
+        ok(read_argv(run, text, quote, strength=points), capsys)
+    compare(run, capsys, fetches)
+    assert verdict(run, capsys).claims["C1"] == status
+
+
 # --- A `$` in an argument (M9-12) -----------------------------------------------------------
 
 FINE = "The office fined the operator $85 million on 3 May 2026 for the failed flood gate."
@@ -508,7 +544,9 @@ def test_ac4_a_span_and_a_quote_may_start_after_a_dollar_sign(
         read_argv(run, text, "fined the operator 5 million"), capsys
     )
     ok(read_argv(run, text, "85 million"), capsys)
-    assert load_board(run).evidence[0].quote == "85 million"
+    ok(read_argv(run, text, "The office fined the operator"), capsys)  # stops before the `$`
+    quotes = [item.quote for item in load_board(run).evidence]
+    assert quotes == ["85 million", "The office fined the operator"]
 
 
 # --- An office's own release (M9-12, D1) ----------------------------------------------------
@@ -520,7 +558,7 @@ def test_ac5_open_mode_and_what_not_to_do_agree_on_an_offices_own_release() -> N
     for phrase in (
         "support from the text's own site: the rules leave those out on purpose",
         "**One exception:** when the text's own site is the office that makes the figure or took "
-        "the decision",
+        "the decision (not a site that only looks like it)",
         "at confidence `medium` at most",
         "no independent source exists",
         "For every other text the ban stays",
@@ -529,7 +567,8 @@ def test_ac5_open_mode_and_what_not_to_do_agree_on_an_offices_own_release() -> N
     (bullet,) = [
         b for b in _flat(_section(text, "What not to do")).split("- **") if "own site" in b
     ]
-    assert "an office's own release in an open run" in bullet
+    assert "an office's own record: cite it in every run (step 5)" in bullet
+    assert "rely on it only in an open one" in bullet
     assert '"Open mode"' in bullet
 
 
