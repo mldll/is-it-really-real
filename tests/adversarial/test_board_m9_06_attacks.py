@@ -1744,8 +1744,8 @@ def test_an_input_text_changed_after_the_comparison_gives_no_verdict(
     board.compare()
     assert board.verdict().claims["C1"] == "CONTRADICTED"
     path = board.run.path / "input" / "text.txt"
+    path.chmod(0o644)  # the board stores the input read-only (as tests/test_board_claims.py)
     if how == "edited":
-        path.chmod(0o644)  # the board stores the input read-only (as tests/test_board_claims.py)
         path.write_text("1,200 people were evacuated from Riverton.", encoding="utf-8")
     else:
         path.unlink()
