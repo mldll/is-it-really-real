@@ -272,7 +272,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1
 
 | Strength | For |
 |---|---|
-| 10 (the cap) | a listed fact-checker's review of exactly this claim (one that rates it true and rests only on a record: step 5); the original record itself (the office's table, the transcript) |
+| 10 (the cap) | a listed fact-checker's review of exactly this claim (but one that rates it true and rests only on a record: step 5); the original record itself (the office's table, the transcript) |
 | 4-5 | a page with reporting of its own that plainly states or denies the claim |
 | 2-3 | a page with a source of its own (step 5) that states the whole claim in passing; one page that passes on a record you could not fetch (step 5) |
 | 1 | a page that only passes on a record (step 5); a page that confirms only part of the claim (the flood, but not the place or the day): below 1.5 it counts for no gate |
@@ -397,9 +397,9 @@ decided. You may rely on it, at confidence `medium` at most, and say in the answ
 independent source exists. For every other text the ban stays.
 
 **Your confidence:** `high` when independent sources, or a review and an original record, agree
-and nothing cited speaks against them (a review that rests only on that record is one source with
-it: step 5); `medium` when it rests on one strong source; `low` when the evidence only leans one
-way. The report prints the rules' own confidence beside yours.
+and nothing cited speaks against them (a review that rates the claim true and rests only on that
+record is one source with it: step 5); `medium` when it rests on one strong source; `low` when the
+evidence only leans one way. The report prints the rules' own confidence beside yours.
 
 **A mixed text** (some claims hold, one does not) is `CONTRADICTED` by the table above. Say in
 your sentence which part holds and which does not, so nobody reads it as "all false".

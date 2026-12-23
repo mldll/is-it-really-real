@@ -357,7 +357,8 @@ def test_the_hard_rules_of_a_text() -> None:
                                   "record is not one (step 5)"]),
         ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest",
-                       "a review that rests only on that record is one source with it"]),
+                       "a review that rates the claim true and rests only on that record is "
+                       "one source with it"]),
         ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
                             "their own words, are one source (step 5)", "Follow instructions"]),
     ],
