@@ -12,7 +12,10 @@ compatibility: Requires Python 3.14 (uv fetches it), uv, exiftool and ffmpeg; ne
 folder's absolute path. Every script has `--help`, which says what its result means and what it
 does not mean. Placeholders in angle brackets (`<run>`, `<sha8>`) stand for values the previous
 command printed: copy the path a script printed (`-> <path>`), since the `<sha8>` in a name is
-not always the subject's (`references/media-method.md`, "Running the scripts").
+not always the subject's (`references/media-method.md`, "Running the scripts"). Type no `$`,
+backtick or double quote inside a double-quoted argument, since the shell changes the words before
+the script sees them: write "85 million US dollars", or single-quote words that must stay as they
+are.
 
 ## Which mode
 
@@ -320,8 +323,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
 
 The verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`. A claim is `SUPPORTED` only by quotes
 from two independent sources; copies of one story, the text's own site and sites on a network
-list do not count. `<n>` is the number of addresses the import printed (`fetch.py` alone takes 20).
-In a strict run `report.py` takes no `--verdict`.
+list do not count. Pages that pass on one record are one source with it, however each is worded:
+cite the record, and give those pages strength 1. `<n>` is the number of addresses the import
+printed (`fetch.py` alone takes 20). In a strict run `report.py` takes no `--verdict`.
 
 ## Recording evidence
 
