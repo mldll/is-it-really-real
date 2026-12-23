@@ -256,6 +256,24 @@ def test_a_wrong_command_is_caught() -> None:
         _parse("uv run ${CLAUDE_SKILL_DIR}/scripts/nothing.py --run <run>")
 
 
+def _shell_unsafe(line: str) -> list[str]:
+    """What a shell would change inside the command's arguments: a `$` or a backtick."""
+    return re.findall(r"[$`]", line.replace("${CLAUDE_SKILL_DIR}", ""))
+
+
+def test_no_documented_command_holds_what_the_shell_replaces() -> None:
+    """`--text "$85 million"` reaches the script as "5 million" (M9-12)."""
+    for path, line in ALL_COMMANDS:
+        assert not _shell_unsafe(line), (path.name, line)
+    assert _shell_unsafe('uv run ${CLAUDE_SKILL_DIR}/scripts/board.py --text "$85 `x`"')
+
+
+def test_skill_md_names_the_shell_rule_where_it_says_how_to_run_the_scripts() -> None:
+    intro = _flat(_text(SKILL_MD).split("## Which mode", 1)[0])
+    assert "Type no `$`, backtick or double quote inside a double-quoted argument" in intro
+    assert "85 million US dollars" in intro
+
+
 # --- 4. The checklist and the questions at the start ----------------------------------------
 
 

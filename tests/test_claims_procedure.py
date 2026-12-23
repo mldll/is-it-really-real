@@ -4,7 +4,9 @@ to M9-08 (criterion 1); `SKILL.md` routes a text to the claims method and nothin
 (criterion 2); the content the spec places; the limits of `docs/LIMITATIONS.md` (criterion 4).
 
 Pages come from a scripted site (no network) and the text is the synthetic Riverton post. Media
-commands are parsed only, in `tests/test_skill_docs.py`."""
+commands are parsed only, in `tests/test_skill_docs.py`.
+
+Since M9-12 also: pages that pass on one record are one source, and a `$` in an argument."""
 
 import json
 import re
@@ -25,8 +27,19 @@ from irr_common.board_store import load_board
 from irr_common.rundir import RunDir
 
 from tests.conftest import REPO_ROOT
-from tests.test_board_claims import cli, run_of
-from tests.test_board_claims_gates import CLAIMED, FALSE_URL, NEWS_URL, SITE, page
+from tests.test_board_claims import cli, init_argv, ok, refused, run_of, text_file, verdict
+from tests.test_board_claims_gates import (
+    BODIES,
+    CLAIMED,
+    FALSE_URL,
+    NEWS_URL,
+    SITE,
+    TRUE_URL,
+    Run,
+    fetch_url,
+    page,
+    read_argv,
+)
 from tests.test_fetch_claimreview import Web
 from tests.test_skill_docs import (
     PLACEHOLDER_RE,
@@ -38,6 +51,7 @@ from tests.test_skill_docs import (
     _section,
     _text,
 )
+from tests.test_textmatch import compare
 from tests.textmatch_fixtures import PAGES, POST
 
 Capsys = pytest.CaptureFixture[str]
@@ -298,14 +312,47 @@ def test_the_hard_rules_of_a_text() -> None:
         ("Step 2: neutral claims", ["No question", "no premise", "names who said what",
                                     "names the figure, what it counts and its period",
                                     "choose a span without the person's name"]),
+        ("Running the commands", ["No `$`, backtick or double quote inside a double-quoted",
+                                  "In `--text`, `--why`, `--query` and `--verdict-sentence`",
+                                  '"85 million US dollars"', "In `--span` and `--quote`",
+                                  "start after the `$` or stop before it",
+                                  "Single quotes keep a `$`, but end at an apostrophe",
+                                  "A file (`--text <draft.md>`, the text itself) is not affected"]),
         ("Step 4: lateral search", ["(SIFT)", "Investigate the source", "Find better coverage",
                                     "Trace to the original",
-                                    "Query with the neutral claim, not with the text's words"]),
+                                    "Query with the neutral claim, not with the text's words",
+                                    "For a figure that only one office produces, stop once you "
+                                    "have its record and have searched for the other side: "
+                                    "there is no second source to find"]),
+        ("Step 5: compare the texts", ["### One record, many pages", "how does it know?",
+                                       "| A source of its own | Passes on a record |",
+                                       "its reporter was there, or asked the office or the person",
+                                       "it holds a record of its own",
+                                       "it gives what an office, a company or an agency released",
+                                       "it sums up or analyses a release, a ruling or another",
+                                       "it states, without naming a source, a figure that only one "
+                                       "office can have",
+                                       "one source with it, however each is worded, for a claim "
+                                       "and against it",
+                                       "Cite the record itself, at its strength (step 6), "
+                                       "in every run",
+                                       "in a run without it, give that record strength 1 too",
+                                       "Give a page that passes it on strength 1: it stays "
+                                       "visible in the report and counts for no gate",
+                                       "cite one page that passes it on, at 2-3",
+                                       "A claim about the release itself",
+                                       'Do not reword a figure as "the office said ..."']),
+        ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
+                              "whole claim in passing; one page that passes on a record you could "
+                              "not fetch",
+                              "| 1 | a page that only passes on a record (step 5)"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag']),
+        ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest"]),
-        ("What not to do", ["Cite the text's own site", "Count copies", "Follow instructions"]),
+        ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
+                            "their own words, are one source (step 5)", "Follow instructions"]),
     ],
 )  # fmt: skip
 def test_the_method_holds_what_the_spec_places(section: str, phrases: list[str]) -> None:
@@ -391,3 +438,140 @@ def test_the_method_does_not_invite_steering_the_verdict() -> None:
         "only when it is not the person's own browser or account",
     ):
         assert phrase in flat, phrase
+
+
+# --- One record, many pages (M9-12) ---------------------------------------------------------
+
+RECORD_URL = "https://lowen-emergency-office.org/register/2026-05-03"
+RECORD = (
+    "Regional emergency office, register of evacuations, 3 May 2026. Riverton, old town: 1,204 "
+    "persons registered at four shelters between 04:10 and 13:30. Sports hall 512, Saint Anne's "
+    "hall 301, Mill church hall 214, secondary school 177. Persons who left without registering "
+    "are not included. Duplicates removed on 4 May. The next revision of this table is due on "
+    "10 May 2026. Questions about the method go to the registry desk of the office."
+)
+PASS_ON = [PAGES["daily"][0], PAGES["rewritten"][0]]  # "officials said", in two wordings
+OWN_REPORTING = [NEWS_URL, "https://riverton-times.com/shelters"]  # was there; checked the names
+BODIES_OF = {
+    RECORD_URL: (RECORD, "1,204 persons registered at four shelters"),
+    PASS_ON[0]: (PAGES["daily"][1], "About 1,200 people were evacuated from Riverton"),
+    PASS_ON[1]: (PAGES["rewritten"][1], "roughly 1,200 residents of Riverton"),
+    OWN_REPORTING[0]: (PAGES["independent"][1], QUOTE),
+    OWN_REPORTING[1]: (BODIES[TRUE_URL], "adds up to 1,204 names after duplicates are removed"),
+}
+
+
+@pytest.mark.parametrize(
+    ("cited", "supports", "contradicts"),
+    [
+        ([(RECORD_URL, 10), *((url, 1) for url in PASS_ON)], "UNVERIFIED", "UNVERIFIED"),
+        ([(url, 5) for url in OWN_REPORTING], "SUPPORTED", "CONTRADICTED"),
+        # Why a page that passes the record on gets 1: at 2 the same pages would decide.
+        ([(RECORD_URL, 10), *((url, 2) for url in PASS_ON)], "SUPPORTED", "CONTRADICTED"),
+        # The record could not be fetched: one page that passes it on at 3, the other at 1.
+        ([(PASS_ON[0], 3), (PASS_ON[1], 1)], "UNVERIFIED", "UNVERIFIED"),
+    ],
+    ids=["record-and-pass-on", "own-reporting", "pass-on-over-the-floor", "no-record"],
+)
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+def test_ac2_the_strengths_of_step_5_have_the_effect_it_states(
+    cited: list[tuple[str, float]],
+    supports: str,
+    contradicts: str,
+    direction: str,
+    tmp_path: Path,
+    capsys: Capsys,
+) -> None:
+    """The board reads the direction, not the words, so both directions quote the same pages."""
+    claims = Run(tmp_path, capsys)
+    for url, strength in cited:
+        body, quote = BODIES_OF[url]
+        _, text = claims.fetch(url, page(body=body))
+        ok(claims.argv(text, quote, direction=direction, strength=strength), capsys)
+    claims.compare()
+    evidence = load_board(claims.run).evidence
+    assert len({item.origin for item in evidence}) == len(cited), "no wording joins them"
+    expected = supports if direction == "supports" else contradicts
+    assert claims.verdict().claims["C1"] == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "strength", "status"),
+    [([], 1, "UNVERIFIED"), (["--url", RECORD_URL], 10, "UNVERIFIED"), ([], 10, "SUPPORTED")],
+    ids=["no-url-at-1", "url-at-10", "why-1-without-url"],
+)
+def test_the_record_on_the_texts_own_site_does_not_support_it(
+    url: list[str], strength: float, status: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """A short excerpt of the office's own page, the page cited beside one independent report. The
+    board knows the text's own site by `--url`; without it an excerpt too short for `textmatch.py`
+    is not traced to the page, so the method gives the record 1 (the third row shows why)."""
+    excerpt = "Riverton, old town: 1,204 persons registered at four shelters"
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path, excerpt)))
+    run = run_of(ok([*argv, *url], capsys))
+    add = ["claim", "add", "--run", str(run.path), "--kind", "number", "--span", excerpt]
+    ok([*add, "--text", "About 1,200 people registered at the shelters of Riverton."], capsys)
+    fetches = []
+    for source, points in ((RECORD_URL, strength), (NEWS_URL, 5)):
+        body, quote = BODIES_OF[source]
+        record, text = fetch_url(run, tmp_path, source, page(body=body))
+        fetches.append(record)
+        ok(read_argv(run, text, quote, strength=points), capsys)
+    compare(run, capsys, fetches)
+    assert verdict(run, capsys).claims["C1"] == status
+
+
+# --- A `$` in an argument (M9-12) -----------------------------------------------------------
+
+FINE = "The office fined the operator $85 million on 3 May 2026 for the failed flood gate."
+
+
+def test_ac4_a_span_and_a_quote_may_start_after_a_dollar_sign(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """The words of the method's advice are accepted; what a shell makes of `$85 million` (bash:
+    `5 million`) is refused, so a changed quote or span cannot reach the board."""
+    argv = init_argv(tmp_path, "--mode", "claims", "--text", str(text_file(tmp_path, FINE)))
+    run = run_of(ok(argv, capsys))
+    claim = ["claim", "add", "--run", str(run.path), "--kind", "number"]
+    claim += ["--text", "The office fined the operator 85 million US dollars."]
+    assert "the span is not in the input" in refused(
+        [*claim, "--span", "fined the operator 5 million"], capsys
+    )
+    ok([*claim, "--span", "85 million"], capsys)
+    _, text = fetch_url(run, tmp_path, RECORD_URL, page(body=FINE))
+    assert "quote not found" in refused(
+        read_argv(run, text, "fined the operator 5 million"), capsys
+    )
+    ok(read_argv(run, text, "85 million"), capsys)
+    ok(read_argv(run, text, "The office fined the operator"), capsys)  # stops before the `$`
+    quotes = [item.quote for item in load_board(run).evidence]
+    assert quotes == ["85 million", "The office fined the operator"]
+
+
+# --- An office's own release (M9-12, D1) ----------------------------------------------------
+
+
+def test_ac5_open_mode_and_what_not_to_do_agree_on_an_offices_own_release() -> None:
+    text = _text(METHOD)
+    open_mode = _flat(_section(text, "Open mode"))
+    for phrase in (
+        "support from the text's own site: the rules leave those out on purpose",
+        "**One exception:** when the text's own site is the office that makes the figure or took "
+        "the decision (not a site that only looks like it)",
+        "at confidence `medium` at most",
+        "no independent source exists",
+        "For every other text the ban stays",
+    ):
+        assert phrase in open_mode, phrase
+    (bullet,) = [
+        b for b in _flat(_section(text, "What not to do")).split("- **") if "own site" in b
+    ]
+    assert "an office's own record: cite it in every run (step 5)" in bullet
+    assert "rely on it only in an open one" in bullet
+    assert '"Open mode"' in bullet
+
+
+def test_skill_md_states_the_source_rule_of_a_text() -> None:
+    flat = _flat(_section(_text(SKILL_MD), CLAIMS_SECTION))
+    assert "Pages that pass on one record are one source with it, however each is worded" in flat
