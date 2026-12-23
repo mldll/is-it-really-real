@@ -169,7 +169,7 @@ def test_ac2_a_strict_report_matches_its_golden_file(
     assert f"The rules give: {name} (" in markdown
     assert f"The rules give: {name} (" in answer
     check_golden(f"claims-{name.lower()}", markdown)
-    check_golden(f"claims-{name.lower()}-answer", answer.replace(str(tmp_path), "<tmp>"))
+    check_golden(f"claims-{name.lower()}-answer", answer.replace(tmp_path.as_posix(), "<tmp>"))
 
 
 OPEN = ("--verdict", "MISLEADING", "--nearest", "SUPPORTED", "--confidence", "medium",
@@ -192,7 +192,7 @@ def test_ac2_an_open_label_with_its_nearest_matches_its_golden_file(
     assert "The agent's verdict differs from the rules'." in answer
     assert len(re.findall(r"(?m)^## Claims$", markdown)) == 1  # the draft's own is marked
     check_golden("claims-open-label", markdown)
-    check_golden("claims-open-label-answer", answer.replace(str(tmp_path), "<tmp>"))
+    check_golden("claims-open-label-answer", answer.replace(tmp_path.as_posix(), "<tmp>"))
 
 
 def test_ac2_every_section_appears_in_order_when_it_has_content(
