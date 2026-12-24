@@ -325,21 +325,26 @@ def test_adding_after_the_upstream_rerun_hides_the_predicate_error(run: RunDir) 
 def test_spellings_of_one_site_derive_one_origin_and_one_group(run: RunDir) -> None:
     """I3 / section 5 (one source, one spelling; B-013): host case, `www.`, a subdomain, a
     port, a trailing dot and the IDNA form of one site derive one `domain:` key, and the
-    items form one group. Holds."""
+    items form one group. Holds. `fa\u00df.de` and `fass.de` are two sites (ADR-0038 section 4)."""
     urls = [
         "https://WWW.Example.org:443/a",
         "https://example.org./b",
         "https://news.example.org/c?utm=1",
         "https://xn--fa-hia.de/d",
-        "https://fass.de/e",
+        "https://fa\u00df.de/e",
+        "https://fass.de/f",
     ]
     origins = []
     for i, url in enumerate(urls):
         rel = record_fetched_text(run, url, f"Page {i}. {PAGE}")
         origins.append(add(run, file=rel, strength=10.0).origin)
-    assert origins == ["domain:example.org"] * 3 + ["domain:fass.de"] * 2
+    assert origins == ["domain:example.org"] * 3 + ["domain:xn--fa-hia.de"] * 2 + ["domain:fass.de"]
     groups = score_targets(load_board(run))["C1"].groups
-    assert sorted(g.origin for g in groups) == ["domain:example.org", "domain:fass.de"]
+    assert sorted(g.origin for g in groups) == [
+        "domain:example.org",
+        "domain:fass.de",
+        "domain:xn--fa-hia.de",
+    ]
 
 
 def test_typed_outside_origin_on_a_fetched_page_is_refused(run: RunDir) -> None:

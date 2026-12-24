@@ -275,18 +275,18 @@ def test_family_has_one_spelling(a: str, b: str) -> None:
 @pytest.mark.parametrize(
     ("a", "b"),
     [
-        # One site: IDNA 2003 maps the Unicode name to strasse.de, while the A-label browsers
-        # produce for it (IDNA 2008 / UTS 46) is kept as is.
+        # One site: the Unicode name and the A-label browsers produce for it (IDNA 2008).
         ("domain:https://straße.de/artikel", "domain:https://xn--strae-oqa.de/artikel"),
         ("domain:faß.de", "domain:xn--fa-hia.de"),
     ],
 )
 def test_internationalised_domain_has_one_key(a: str, b: str) -> None:
-    """Section 5: one source, one origin key (the origin module claims IDNA 2003 never splits).
+    """Section 5: one source, one origin key.
 
-    `straße.de` normalises to `domain:strasse.de` but its own A-label `xn--strae-oqa.de` (what
-    a browser's address bar or a fetched URL shows) stays `domain:xn--strae-oqa.de`: one site,
-    two origins, two groups.
+    When found, `straße.de` normalised to `domain:strasse.de` but its own A-label
+    `xn--strae-oqa.de` (what a browser's address bar or a fetched URL shows) stayed
+    `domain:xn--strae-oqa.de`: one site, two origins, two groups. Both are the A-label since
+    ADR-0038 section 4.
     """
     assert same_source_or_refused(a, b)
 

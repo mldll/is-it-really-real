@@ -1,6 +1,6 @@
 # M10-03: Origins: names with `ß`, and copies on Google's proxies
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0038-rule-decisions-after-claims-mode.md` sections 4-5, `docs/decisions/0025-rule-decisions-from-m4.md`
@@ -77,6 +77,45 @@ look-alike letters in general.
 
 ## Decisions
 
+- One function writes a host's ASCII form, `urlforms.ascii_host`: `fetch.py`'s recorded URL, the origin and the listed
+  fact-checker lookup (`factcheck_rules._host`) use it, so a look-alike with `ß` is another site in all three
+  (ADR-0038 section 4: shown under its own name). It can only take a listing away.
+- A capital, lunate or mathematical sigma stays `σ`, as before and as in browsers. Python's `lower` writes `Σ` at the end
+  of a word as `ς`, which would now name another site, so `urlforms.plain_host` is applied before a host is lower-cased:
+  in the origin, the recorded URL, the listed search results, `robots.txt` and the HTTP client, which until now connected
+  to the `ς` name (found by the audit: the input's own page counted as a second source).
+- A translated copy without an origin still counts against a merge as the site its host spells
+  (`origin.named_site`, used by the open-redirect and hub checks only), as it did before; otherwise ADR-0025
+  section 5 and ADR-0023 section 1.7 would have become weaker through this task. One exception: a copy whose documented
+  host is a bare public suffix (`1-co-uk` with flag `1`, that is `co.uk`) names no site there any more.
+- `url_names_domain` finds a `ß` target in every spelling, its `ss` one included (casefolding, as before). Cost: a move
+  from `strasse.de` to `straße.de` whose address also names `strasse.de` in its path or query is refused as an open
+  redirect; one owner with both names already counts as two origins (ADR-0038 section 4).
+- Every occurrence of `_x_tr_enc` and `_x_tr_hp` counts, also behind a percent-encoded `?`; the parameter names are matched
+  as documented (case included).
+- The AMP viewer's letter case (B-364) is part of this milestone's scope, decided by the maintainer on 2026-12-24; it
+  extends ADR-0025 amendment A7. `/amp/` and `/s/` match ASCII letters only, and a host with a dot as IDNA reads it (`google。com`) is read as `fetch.py`
+  records it.
+- The AMP page could be opened (the maintainer allowed its host on 2026-12-24) and says something else than the search
+  excerpts: `v` is documented and `r` is not listed. `docs/DATA-SOURCES.md` records the page. The Library of Congress
+  page answers automated requests with a browser check, so its row keeps the excerpts' result.
+
 ## Outcome
 
+- `origin.py` and `urlforms.py`: `ß` and `ς` names are their own sites, the AMP viewer is read in any letter case, and the
+  Translate proxy's parameters are read as Google documents them; a copy that hides its site gives no origin.
+- `http.py`, `robots.py`, `revsearch_common.py`, `factcheck_rules.py` and `board_evidence.py` follow, so the page
+  requested, recorded, credited and listed is one (see "Decisions").
+- `docs/EVIDENCE-RULES.md` section 5, the five rows of `docs/DATA-SOURCES.md` and `docs/ARCHITECTURE.md` are current.
+- Tests: `tests/test_origin_names.py` (new, with the corpus of unchanged names), `tests/test_origin_proxy_forms.py`,
+  `tests/adversarial/test_board_m10_03_attacks.py`. `tests/test_origin_archive_forms.py` needed no change.
+
 ## Follow-ups
+
+- Google's AMP viewer behind a percent-encoded or doubled path (`/%61mp/s/`, `//amp/s/`, `/amp//s/`) stays
+  `domain:google.com`, as before; whether Google serves such an address was not checked. By: M10-99 (plan).
+- An open redirect through an archive short link that names no site (`archive.ph/<id>` in the middle of the chain, the
+  request naming the final site) is not found, as before: compare the step with the next hop that has an origin. By:
+  M10-99 (plan).
+- An internationalised host inside a capture path gives the site when typed and no origin once recorded (percent-encoded),
+  as before; the recorded result is the safe one. By: M10-99 (plan).

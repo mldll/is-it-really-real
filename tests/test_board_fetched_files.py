@@ -275,6 +275,14 @@ def test_a_redirect_from_twitter_to_x_derives_the_final_domain(run: RunDir) -> N
     assert add(run, file=rel).origin == "domain:x.com"
 
 
+def test_the_ss_spelling_is_not_the_origin_of_a_sharp_s_site(run: RunDir) -> None:
+    """ADR-0038 section 4 (M10-03): `stra\u00dfe.de` and `strasse.de` are two sites."""
+    rel = record_fetched_text(run, "https://xn--strae-oqa.de/x", PAGE)
+    message = refused(run, "ORIGIN_MISMATCH", file=rel, origin="domain:strasse.de")
+    assert "must carry origin domain:xn--strae-oqa.de" in message
+    assert add(run, file=rel, origin="domain:stra\u00dfe.de").origin == "domain:xn--strae-oqa.de"
+
+
 def test_an_archive_copy_is_the_archived_sites_origin(run: RunDir) -> None:
     """B-090 (ADR-0023 section 1.5): a Wayback capture is the publisher's page; the archive's own
     pages stay archive.org."""

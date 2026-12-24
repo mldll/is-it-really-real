@@ -508,8 +508,11 @@ def test_add_evidence_rejects_bad_strengths(run: RunDir, value: float) -> None:
         ("domain:http://user@www.example.org/", "domain:example.org"),
         ("domain:b\u00fccher.de", "domain:xn--bcher-kva.de"),
         ("domain:xn--bcher-kva.de", "domain:xn--bcher-kva.de"),
-        ("domain:xn--strae-oqa.de", "domain:strasse.de"),  # A-label decoded first
-        ("domain:stra\u00dfe.de", "domain:strasse.de"),
+        # ADR-0038 section 4: a name with `\u00df` is its own site, not its `ss` spelling.
+        ("domain:xn--strae-oqa.de", "domain:xn--strae-oqa.de"),
+        ("domain:stra\u00dfe.de", "domain:xn--strae-oqa.de"),
+        ("domain:https://www.STRA\u1e9eE.de./x", "domain:xn--strae-oqa.de"),
+        ("domain:strasse.de", "domain:strasse.de"),
         ("  domain:example.com ", "domain:example.com"),
         ("account:X/SomeHandle", "account:x/somehandle"),
         ("account:x/@SomeHandle", "account:x/somehandle"),

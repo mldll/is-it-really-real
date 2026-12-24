@@ -22,6 +22,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from irr_common.cli import BadInputError, RefusedError, UnavailableError
 from irr_common.http import BlockedAddressError, HttpClient, OfflineMissError
+from irr_common.urlforms import plain_host
 
 PRODUCT_TOKEN = "is-it-really-real"  # noqa: S105 - the robots.txt product token, not a secret
 MAX_ROBOTS_BYTES = 500 * 1024  # RFC 9309 section 2.5: parse at least 500 KiB
@@ -114,7 +115,7 @@ class RobotsChecker:
     def rules_for(self, url: str) -> RobotsRules:
         """The rules of the URL's host. OfflineMissError propagates: offline without a recorded
         `robots.txt` the answer is unknown, not "disallowed"."""
-        parts = urlsplit(url)
+        parts = urlsplit(plain_host(url))  # the host the client requests the page from
         origin = f"{parts.scheme.lower()}://{parts.netloc.lower()}"
         cached = self._hosts.get(origin)
         if cached is not None:
@@ -139,7 +140,7 @@ class RobotsChecker:
 
     def known(self, url: str) -> bool:
         """Whether the URL's host has been asked already (no request needed for it)."""
-        parts = urlsplit(url)
+        parts = urlsplit(plain_host(url))
         return f"{parts.scheme.lower()}://{parts.netloc.lower()}" in self._hosts
 
     def allowed(self, url: str) -> bool:

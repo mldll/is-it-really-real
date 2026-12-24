@@ -98,7 +98,9 @@ from irr_common.origin import (
     NetworkMatch,
     archived_url,
     domain_origin,
+    hidden_copy_url,
     host_domain,
+    named_site,
     network_origin,
     normalize_origin,
     url_names_domain,
@@ -120,6 +122,7 @@ from irr_common.textnorm import (
     quote_in_bytes,
     quote_letters,
 )
+from irr_common.urlforms import plain_host
 
 __all__ = [
     "KIND_CAPS",
@@ -953,16 +956,17 @@ def _required_origin(
 
 
 def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
-    """The `domain:` origins that fetch items requested on `requested_domain` were redirected to
-    (final URL on another registrable domain), across the run's recorded `irr.fetch/1` outputs.
-    More than one makes the requested domain a redirect hub (a link shortener, an aggregator,
-    an open redirect; B-091, ADR-0023 section 1.7), whose redirects link nothing."""
+    """The `domain:` origins (`origin.named_site`) that fetch items requested on
+    `requested_domain` were redirected to (final URL on another registrable domain), across the
+    run's recorded `irr.fetch/1` outputs. More than one makes the requested domain a redirect hub
+    (a link shortener, an aggregator, an open redirect; B-091, ADR-0023 section 1.7), whose
+    redirects link nothing."""
     finals: set[str] = set()
     for _, result in recorded_fetch_results(run):
         for item in result.items:
-            if domain_origin(item.requested_url) != requested_domain:
+            if named_site(item.requested_url) != requested_domain:
                 continue
-            final = domain_origin(item.final_url)
+            final = named_site(item.final_url)
             if final is not None and final != requested_domain:
                 finals.add(final)
     return frozenset(finals)
@@ -1101,8 +1105,8 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
     for current, following in itertools.pairwise(chain):
         if not isinstance(current, str) or not isinstance(following, str):
             continue
-        own = {domain_origin(current), _host_origin(current)}
-        names = {domain_origin(following), _host_origin(following)} - own - {None}
+        own = {named_site(current), _host_origin(current)}
+        names = {named_site(following), _host_origin(following)} - own - {None}
         if any(
             name is not None and url_names_domain(current, name.removeprefix("domain:"))
             for name in names
@@ -1112,12 +1116,13 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
 
 
 def _names_copy_host(current: str, following: str) -> bool:
-    """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`) and
-    `current` names that copy's own host, which is not its own host (M9-05 audit): a proxy such
-    as translate.goog writes the site in its host label (`b-org.translate.goog`), where
-    `url_names_domain` does not find `b.org`, and the proxy's registrable domain is the
-    requesting URL's own, so only the literal host names the target."""
-    if archived_url(following) is None:
+    """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`, or a
+    translated one without an origin, `origin.hidden_copy_url`, M10-03) and `current` names that
+    copy's own host, which is not its own host (M9-05 audit): a proxy such as translate.goog writes
+    the site in its host label (`b-org.translate.goog`), where `url_names_domain` does not find
+    `b.org`, and the proxy's registrable domain is the requesting URL's own, so only the literal
+    host names the target."""
+    if archived_url(following) is None and hidden_copy_url(following) is None:
         return False
     host, own = _literal_host(following), _literal_host(current)
     return host is not None and host != own and url_names_domain(current, host)
@@ -1125,7 +1130,7 @@ def _names_copy_host(current: str, following: str) -> bool:
 
 def _literal_host(url: str) -> str | None:
     try:
-        host = urlsplit(url).hostname
+        host = urlsplit(plain_host(url)).hostname
     except ValueError:
         return None
     return None if not host else host.rstrip(".").lower()

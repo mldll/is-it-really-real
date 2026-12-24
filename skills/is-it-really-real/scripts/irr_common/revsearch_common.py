@@ -25,6 +25,7 @@ from irr_common.outputs import recorded_output
 from irr_common.revsearch_model import MAX_URL_CHARS, Candidate
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
+from irr_common.urlforms import plain_host
 
 UPLOAD_PATH = "search/upload/{sha8}.jpg"
 KEYFRAMES_PATH = "intake/keyframes/{sha8}/keyframes.json"
@@ -113,7 +114,7 @@ def normalise_url(raw: str) -> str | None:
     ):
         return None
     try:
-        parts = urlsplit(raw)
+        parts = urlsplit(plain_host(raw))
         host = parts.hostname
         port = parts.port
     except ValueError:
