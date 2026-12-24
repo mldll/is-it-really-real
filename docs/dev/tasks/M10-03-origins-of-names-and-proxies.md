@@ -85,7 +85,7 @@ look-alike letters in general.
   in the origin, the recorded URL, the listed search results, `robots.txt` and the HTTP client, which until now connected
   to the `ς` name (found by the audit: the input's own page counted as a second source).
 - A translated copy without an origin still counts against a merge as the site its host spells
-  (`origin.hidden_copy_url`, used by the open-redirect and hub checks only), as it did before; otherwise ADR-0025
+  (`origin.named_site`, used by the open-redirect and hub checks only), as it did before; otherwise ADR-0025
   section 5 and ADR-0023 section 1.7 would have become weaker through this task.
 - `url_names_domain` finds a `ß` target in every spelling, its `ss` one included (casefolding, as before). Cost: a move
   from `strasse.de` to `straße.de` whose address also names `strasse.de` in its path or query is refused as an open

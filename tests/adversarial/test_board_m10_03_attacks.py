@@ -211,6 +211,10 @@ def test_a_named_copy_whose_label_is_no_site_is_an_open_redirect(host: str) -> N
         "https://b--org-translate-goog.translate.goog/story?_x_tr_hp=l",
         "https://web-archive-org.translate.goog/web/2024/https://b-org.translate.goog/s?_x_tr_hp=l",
         "https://web.archive.org/web/2024/https://b-org.translate.goog/s?_x_tr_hp=l",
+        # hidden at both levels (third audit)
+        "https://0--b--org-translate-goog.translate.goog/s",
+        "https://web-archive-org.translate.goog/web/2024/"
+        "https://0-b-org.translate.goog/s?_x_tr_hp=l",
     ],
 )
 def test_a_nested_hidden_copy_of_the_named_site_is_an_open_redirect(copy: str) -> None:

@@ -100,6 +100,7 @@ from irr_common.origin import (
     domain_origin,
     hidden_copy_url,
     host_domain,
+    named_site,
     network_origin,
     normalize_origin,
     url_names_domain,
@@ -955,7 +956,7 @@ def _required_origin(
 
 
 def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
-    """The `domain:` origins (`_named_site`) that fetch items requested on `requested_domain` were
+    """The `domain:` origins (`origin.named_site`) that fetch items requested on `requested_domain` were
     redirected to (final URL on another registrable domain), across the run's recorded
     `irr.fetch/1` outputs. More than one makes the requested domain a redirect hub (a link
     shortener, an aggregator, an open redirect; B-091, ADR-0023 section 1.7), whose redirects link
@@ -963,9 +964,9 @@ def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
     finals: set[str] = set()
     for _, result in recorded_fetch_results(run):
         for item in result.items:
-            if _named_site(item.requested_url) != requested_domain:
+            if named_site(item.requested_url) != requested_domain:
                 continue
-            final = _named_site(item.final_url)
+            final = named_site(item.final_url)
             if final is not None and final != requested_domain:
                 finals.add(final)
     return frozenset(finals)
@@ -1104,21 +1105,14 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
     for current, following in itertools.pairwise(chain):
         if not isinstance(current, str) or not isinstance(following, str):
             continue
-        own = {_named_site(current), _host_origin(current)}
-        names = {_named_site(following), _host_origin(following)} - own - {None}
+        own = {named_site(current), _host_origin(current)}
+        names = {named_site(following), _host_origin(following)} - own - {None}
         if any(
             name is not None and url_names_domain(current, name.removeprefix("domain:"))
             for name in names
         ) or _names_copy_host(current, following):
             return requested.removeprefix("domain:")
     return None
-
-
-def _named_site(url: object) -> str | None:
-    """The site a step of a redirect chain is on: its `domain_origin`, or for a translated copy
-    without one the site its host spells (`origin.hidden_copy_url`), so that a copy which lost its
-    origin (ADR-0038 section 5) still counts against a merge."""
-    return domain_origin(url) or domain_origin(hidden_copy_url(url))
 
 
 def _names_copy_host(current: str, following: str) -> bool:

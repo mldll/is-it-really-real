@@ -50,6 +50,7 @@ __all__ = [
     "hidden_copy_url",
     "hides_archived_url",
     "host_domain",
+    "named_site",
     "network_of_domain",
     "network_of_url",
     "network_origin",
@@ -458,8 +459,8 @@ def hidden_copy_url(url: object) -> str | None:
     its host is not the whole name (`_translated_host`): the address its host spells by itself,
     without the query. None for every other URL.
 
-    Only for the checks that refuse a merge (an open redirect, a redirect hub), where a site named
-    too often is the safe side. It is not the copy's origin: the name can be incomplete."""
+    It is not the copy's own address: the name can be incomplete (`named_site` says where it may be
+    used)."""
     if not isinstance(url, str) or domain_origin(url) is not None:
         return None
     source = archived_url(url) or url
@@ -468,6 +469,21 @@ def hidden_copy_url(url: object) -> str | None:
         return None
     site = _decoded_label(found[1].removesuffix(f".{_TRANSLATE_DOMAIN}"))
     return None if site is None else f"https://{site}{found[2].partition('?')[0] or '/'}"
+
+
+def named_site(url: object) -> str | None:
+    """The site a step of a redirect chain is on: its `domain_origin`, or for a translated copy
+    without one the site its host spells (`hidden_copy_url`, at every level of a copy of a copy),
+    so that a copy which lost its origin (ADR-0038 section 5) still counts against a merge.
+
+    Only for the checks that refuse a merge (an open redirect, a redirect hub), where a site named
+    too often is the safe side. Never an item's origin."""
+    for _ in range(_MAX_NESTING + 1):
+        site = domain_origin(url)
+        if site is not None:
+            return site
+        url = hidden_copy_url(url)
+    return None
 
 
 def host_domain(url: object) -> str | None:
