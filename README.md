@@ -72,8 +72,8 @@ and the board limits what it may conclude.
 | `AI_GENERATED` | Synthetic media, established by provenance, not by a detector alone |
 | `UNVERIFIED` | Not enough evidence for any of the above |
 
-A second mode for **checking text claims** (posts and news articles) is planned after the media
-mode ships.
+A second mode **checks text claims** (posts and news articles). Paste the text or give its link;
+the verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`.
 
 ## Why
 

@@ -7,7 +7,9 @@ A claim's status has the names of the verdicts, so each name is read by what it 
 reads every other as said of the text and of each claim named before it. It is a closed list of
 words and forms: a paraphrase passes, and a right sentence in an unusual form may be refused. It
 does not judge the text. Beside the capital names, English is read, and a few verbs and
-conjunctions of German, French and Polish. Standard library and pydantic only.
+conjunctions of German, French and Polish. Four audits each found new unread shapes, so one found
+later is accepted as a limit, unless a draft in the form the hint shows states a wrong status or
+verdict (M9-08). Standard library and pydantic only.
 """
 
 import re

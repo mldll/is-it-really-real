@@ -4,9 +4,8 @@
 
 An open-source **Agent Skill** (`skills/is-it-really-real/`) that helps an AI agent decide whether
 an image or video is what it claims to be: **authentic**, **manipulated**, **AI-generated**, or
-**real but out of context**, and show file-backed evidence for the answer. A second mode for
-checking **text claims** (posts, news) follows in milestone M9. This repository is the umbrella
-for both modes.
+**real but out of context**, and show file-backed evidence for the answer. A second mode
+checks **text claims** (posts, news). This repository is the umbrella for both modes.
 
 The product is the skill folder. Everything else (docs, tests, dev scripts, `.claude/`) supports
 building it.

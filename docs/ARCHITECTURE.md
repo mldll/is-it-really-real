@@ -417,5 +417,5 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 
 ## Future packaging
 
-An MCP server exposing the same functions may be added after M7. It must reuse the
+An MCP server exposing the same functions may be added later. It must reuse the
 script functions, not reimplement them, so CLI and MCP results stay identical.

@@ -1133,9 +1133,8 @@ def test_a_page_merged_with_a_listed_site_does_not_make_a_denial_a_network_item(
     with a listed site republishes one of two independent denials. Its page is not left out of
     the contradicting parts (its own origin is not listed), so the text pair joins the denial
     to the mirror and the redirect joins the mirror to the listed site: the denial becomes a
-    network item and `CONTRADICTED` is lost through the listed site. The spec's follow-up
-    ("decide whether the exclusion should follow declared merges too", M9-06) names this case;
-    the rules as written forbid it, so it is a failing test, not an xfail."""
+    network item and `CONTRADICTED` is lost through the listed site. Since M9-06
+    (decided by the maintainer on 2026-12-21) such a page is left out of these parts too."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent")
     board.read("daily", direction="contradicts")

@@ -347,7 +347,8 @@ any agent, so the scripts read the settings, following "provide a default (with 
 
 The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open
 judgement mode (ADR-0035) and M10 the optional MCP server. "M8's claims mode" in section 1
-reads M9's; the decision is otherwise unchanged.
+reads M9's; the decision is otherwise unchanged. (Since 2026-12-24 the optional MCP server is
+M12.)
 
 ### Amendment (2026-12-14, ADR-0035): the open judgement mode
 

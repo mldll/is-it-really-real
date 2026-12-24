@@ -79,4 +79,5 @@ source (`skills` 1.10.1 from npm: its command reference and its source parser `p
 
 The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open judgement mode (ADR-0035)
 and M10 the optional MCP server. The example of section 2 reads "M7: `v0.1.0`; M8: `v0.2.0`": one minor release per
-milestone, whatever the milestone holds. The decision is otherwise unchanged.
+milestone, whatever the milestone holds. The decision is otherwise unchanged. (Since 2026-12-24 the optional MCP
+server is M12: M10 holds fixes after claims mode and M11 extends it.)

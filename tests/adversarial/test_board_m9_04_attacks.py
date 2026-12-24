@@ -146,9 +146,9 @@ def test_a_merge_joins_contradicting_origins_in_claims_mode(
     recorded redirect links (one site under two names) count as two origins: the claim is
     `CONTRADICTED` without any `FACTCHECK_RATED`, and the verdict is `CONTRADICTED` with `high`
     confidence (ratio 1/400 from "two origins"). In media mode no contradiction needs two
-    origins, so section 5 never had to decide this; the M9-04 Follow-ups record it as an open
-    question. The maintainer decided the fail-closed answer on 2026-12-21 (M9-06): in claims mode
-    merges join contradicting origins too (11.5)."""
+    origins, so section 5 never had to decide this, and M9-04 left it open. The maintainer
+    decided the fail-closed answer on 2026-12-21 (M9-06): in claims mode merges join
+    contradicting origins too (11.5)."""
     run = claims_run(tmp_path, capsys)
     claim(run, capsys)
     two_quoted("contradicts")(run, capsys)
