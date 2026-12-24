@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0012",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "TikTok",
+    "date": "2026-12-11",
+    "language": "de",
+    "region": "DE",
+    "text": "287 Polizeibeamte haben eine Versetzung nach Sachsen-Anhalt beantragt. Laut der Gewerkschaft „haben sie Angst, ihre Arbeit in Bundesländern, die von Rot, Rot-Rot und Rot-Grün geführten Landesregierungen regiert werden, fortzusetzen, da sie ihren Dienst nicht so ausführen können, wie es gesetzlich vorgeschrieben ist.“"
+  },
+  "prompt": "Stimmt das? Es wurde am 11. Dezember 2026 auf TikTok veröffentlicht: \"287 Polizeibeamte haben eine Versetzung nach Sachsen-Anhalt beantragt. Laut der Gewerkschaft „haben sie Angst, ihre Arbeit in Bundesländern, die von Rot, Rot-Rot und Rot-Grün geführten Landesregierungen regiert werden, fortzusetzen, da sie ihren Dienst nicht so ausführen können, wie es gesetzlich vorgeschrieben ist.“\"",
+  "factchecks": [
+    {
+      "url": "https://correctiv.org/faktencheck/2026/12/16/nicht-278-sondern-23-polizistinnen-und-polizisten-wollen-nach-sachsen-anhalt-wechseln/",
+      "publisher": "CORRECTIV.Faktencheck",
+      "published": "2026-12-16",
+      "rating": "Falsch"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The state's interior ministry counted 23 applications in all of 2026, and the police unions did not confirm the quote."
+  },
+  "known_limits": [],
+  "notes": "Text typed out from the post's picture, as archived by the review. The review's headline says 278, its claim box and the post 287. The oldest post it found is of 10 December. First known review: 2026-12-16."
+}

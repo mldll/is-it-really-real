@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0013",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "X",
+    "date": "2026-12-22",
+    "language": "es",
+    "region": "MX",
+    "text": "Claudia Sheinbaum le recomienda a Díaz-Canel irse a Turquía y evitar el mismo destino de Maduro"
+  },
+  "prompt": "¿Es verdad? Se publicó en X en diciembre de 2026: \"Claudia Sheinbaum le recomienda a Díaz-Canel irse a Turquía y evitar el mismo destino de Maduro\"",
+  "factchecks": [
+    {
+      "url": "https://www.newtral.es/bulo-sheinbaum-diaz-canel-turquia/20261222/",
+      "publisher": "Newtral",
+      "published": "2026-12-22",
+      "rating": "Falso"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The review found no record of the statement; the video is AI-generated, and the president's speech of that day does not mention Cuba."
+  },
+  "known_limits": [],
+  "notes": "Text as the review quotes it; the post carried a video, which is not part of the item. The review does not date the post, so post.date is the review's date and the prompt gives only the month. First known review: 2026-12-22."
+}

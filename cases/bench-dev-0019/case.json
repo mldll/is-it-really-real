@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0019",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "geo.tv",
+    "date": "2026-11-11",
+    "language": "en",
+    "region": "PK",
+    "text": "UN Secretary-General Antonio Guterres has called for an end to the world's dependence on fossil fuels, comparing oil, gas and coal to dinosaurs while accusing powerful energy companies of deliberately obstructing efforts to tackle climate change."
+  },
+  "prompt": "Is this true? It was posted on geo.tv on 11 November 2026: \"UN Secretary-General Antonio Guterres has called for an end to the world's dependence on fossil fuels, comparing oil, gas and coal to dinosaurs while accusing powerful energy companies of deliberately obstructing efforts to tackle climate change.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.un.org/sg/en/content/sg/statements/2026-11-11/secretary-generals-remarks-the-cop31-leaders-summit-delivered",
+      "publisher": "United Nations",
+      "published": "2026-11-11"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The UN's transcript of the speech holds the call, the comparison and the accusation against the fossil fuel lobby."
+  },
+  "known_limits": [],
+  "notes": "First sentence of a Geo News article on the speech; the date is that of the speech. The UN page answered a plain download with an empty page (202) and opened in a browser."
+}

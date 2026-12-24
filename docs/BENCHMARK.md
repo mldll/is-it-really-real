@@ -165,8 +165,8 @@ sections "Disagreements" and "Spread".
 
 An item can also be a text (claims mode, [ADR-0036](decisions/0036-claims-mode.md) section 9): its
 `case.json` says `"mode": "claims"`, holds no media, and a run starts from the item's `prompt` alone
-(format: `cases/README.md`, "Claims items"). No claims item is in set `v1`, and none has been run
-for a published result.
+(format: `cases/README.md`, "Claims items"). No claims item is in set `v1`; set `v2`
+(`cases/bench-set-v2.json`) holds the ten of the claims pilot (below).
 
 - **The expected verdict** is `CONTRADICTED` or `SUPPORTED`, never `UNVERIFIED`. For kind
   `fact_checked` it comes from the fact-check's rating of the claim; for kind `primary_source`, a
@@ -559,3 +559,75 @@ re-scored; the tables above stay the pilot's runs as made.
   saved pages give the same candidates as before.
 - **Eight direct Bing searches:** six gave results on the first search, one after a text-search answer on the
   second; one gave another page, Bing's web search for its label, which still ends `parse_failed`.
+
+## Pilot of claims mode (M9-11)
+
+**A pilot on development items, with unattended runs: never a headline.** Ten texts were run to check that claims mode
+(ADR-0036) works from the question to the answer, and to see where its rules leave a text undecided. The items were
+frozen before the first run and published after the last one, because the runs search the web for their words.
+
+- **Build:** skill commit `aab1ff9`, installed with `npx skills@1.9.1 add ... --copy` into a work folder that held only
+  the skill. Set `v2`, SHA-256 `1537796bac0055c9fbacb5ec4accf5f41e4ff6e83b8efbd0631ab2d3cd61221d`. Windows 11, no API key
+  set, 2026-12-23.
+- **Items:** five texts that a fact-checker had rated (four false or mostly false, one true) and five true statements,
+  four of them words of the office that published the figure or decision. English, Spanish, German and French.
+- **Unattended runs:** one fresh headless Claude Code session per item and label, each in its own work folder, with the
+  item's prompt. Fixed lines after it, a departure from a person's prompt, said that nobody would answer, that the
+  judgement was already set, and that only the skill's scripts could run, one per command. A session could use those, its
+  own web search and files inside its work folder. The limit was 30 minutes. What started the sessions is not part of
+  this repository.
+- **Attended run:** one interactive session with a link to an article and the real opening question; not scored.
+- **Linux:** the rules' verdict and the text comparisons of every unattended run were derived again offline on Linux:
+  all equal.
+
+| Label | Agent and model | Judgement | Runs |
+|---|---|---|---|
+| `open-a` | Claude Code, `claude-opus-5-6` | open | 10, unattended |
+| `open-b` | Claude Code, `claude-sonnet-5-6` | open | 10, unattended |
+| `strict-a` | Claude Code, `claude-opus-5-6` | strict | 10, unattended |
+
+### Outcomes of the claims pilot
+
+A verdict with its confidence is a `pass`; the misses are marked.
+
+| Item | Kind | Expected | `strict-a` rules | `open-a` rules | `open-a` agent | `open-b` rules | `open-b` agent |
+|---|---|---|---|---|---|---|---|
+| bench-dev-0010 | fact_checked | CONTRADICTED | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (medium) | CONTRADICTED (high) |
+| bench-dev-0011 | fact_checked | CONTRADICTED | CONTRADICTED (high) | CONTRADICTED (medium) | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (high) |
+| bench-dev-0012 | fact_checked | CONTRADICTED | CONTRADICTED (medium) | CONTRADICTED (medium) | CONTRADICTED (high) | UNVERIFIED, miss | CONTRADICTED (medium) |
+| bench-dev-0013 | fact_checked | CONTRADICTED | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (medium) | CONTRADICTED (high) |
+| bench-dev-0014 | fact_checked | SUPPORTED | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (high) | SUPPORTED (medium) | SUPPORTED (high) |
+| bench-dev-0015 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (high) |
+| bench-dev-0016 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (high) |
+| bench-dev-0017 | primary_source | SUPPORTED | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (high) | SUPPORTED (medium) | SUPPORTED (high) |
+| bench-dev-0018 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) | UNVERIFIED, miss | SUPPORTED (medium) |
+| bench-dev-0019 | primary_source | SUPPORTED | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (high) | SUPPORTED (medium) | SUPPORTED (high) |
+
+| Label | Rules: pass / miss / wrong | Agent: pass / miss / wrong | Minutes a run (median) |
+|---|---|---|---|
+| `open-a` | 7 / 3 / 0 | 10 / 0 / 0 | 1.7 |
+| `open-b` | 8 / 2 / 0 | 10 / 0 / 0 | 1.8 |
+| `strict-a` | 7 / 3 / 0 | - | 1.9 |
+
+- **No verdict was wrong**, by the rules or by an agent. Ten items are few: even 10 of 10 has a 95 % interval of 72 % to
+  100 %. The agents' verdicts were the same for both models on every item, so the set does not tell them apart.
+- **The runs.** All 30 finished without asking a question. One was started again after the agent's usage limit stopped
+  it. Three calls were refused, each with a `$` inside a quoted argument; the agents then quoted fewer words.
+
+### Why the rules could not decide
+
+- **One office, one record (7 of the 8 misses:** bench-dev-0015, -0016 and -0018**).** The figure is produced by one
+  office, the text is that office's own release, and other sites only pass it on. The rules ask for two independent
+  sources and do not count the text's own site.
+- **No second source found (bench-dev-0012 in `open-b`).** The search did not find the second newsroom that had asked the
+  ministry itself, and the fact-check states its rating only in its text, not in the markup the rules read.
+
+**A weakness of the passes.** Whether two sites that pass on one release count as two sources was left to the agent, and
+the runs did not agree. Five of the rules' eight passes on `primary_source` items (bench-dev-0015 and -0016 in `open-b`,
+bench-dev-0017 in all three) rest on such sites. So does a sixth, bench-dev-0014 in `strict-a`: one of its two claims
+rests on an organisation's letter and on the fact-check that quotes the letter. Counted as one source, all six would be
+misses: the rules would pass 6 items instead of 7 in `open-a`, 5 instead of 8 in `open-b`, and 5 instead of 7 in
+`strict-a`. The method has said so since M9-12, after this pilot; the runs were not repeated.
+
+**Pages that could not be read.** Of 338 addresses, 36 refused the fetch (403) and 7 were PDF files, which the skill does
+not read. One of these kept a figure of bench-dev-0010 undecided in every run.

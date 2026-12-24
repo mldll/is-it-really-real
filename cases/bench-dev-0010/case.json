@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0010",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "X",
+    "date": "2026-11-05",
+    "language": "en",
+    "region": "US",
+    "text": "Democrats just flipped control of North Carolina for the first time since 2010 — after processing 1,410,905 new valid voter registrations without proof of citizenship."
+  },
+  "prompt": "Is this true? It was posted on X on 5 November 2026: \"Democrats just flipped control of North Carolina for the first time since 2010 — after processing 1,410,905 new valid voter registrations without proof of citizenship.\"",
+  "factchecks": [
+    {
+      "url": "https://politifact.com/factchecks/2026/dec/10/social-media/did-democrats-flip-control-of-nc-after-registering-1-4m-voters-without-proof-of-citizenship/",
+      "publisher": "PolitiFact",
+      "published": "2026-12-10",
+      "rating": "Mostly False"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The review found that Democrats won the state House but not the state Senate, so control did not flip; the number of registrations is real, and the state has never required proof of citizenship."
+  },
+  "known_limits": [],
+  "notes": "Text as the review quotes it (shortened there). A mixed text: the number holds, the change of control does not. First known review: 2026-12-10."
+}

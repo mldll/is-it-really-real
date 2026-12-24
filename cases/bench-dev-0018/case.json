@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0018",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "insee.fr",
+    "date": "2026-12-15",
+    "language": "fr",
+    "region": "FR",
+    "text": "Au troisième trimestre 2026, les salaires horaires augmentent de 2,5 % sur un an, le coût horaire du travail de 2,9 %"
+  },
+  "prompt": "Est-ce vrai ? Ce texte a été publié sur insee.fr le 15 décembre 2026 : \"Au troisième trimestre 2026, les salaires horaires augmentent de 2,5 % sur un an, le coût horaire du travail de 2,9 %\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.insee.fr/fr/statistiques/9188832",
+      "publisher": "INSEE",
+      "published": "2026-12-15"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The institute's release states both rates."
+  },
+  "known_limits": [],
+  "notes": "Title of the release itself."
+}

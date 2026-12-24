@@ -172,6 +172,8 @@ except:
 or `README.md` in an item's directory, or an item whose `case.json` bytes differ from the set's
 hash ("an item is never edited after its run; add a new item"); exit 0 also when no set file
 exists yet. An item missing from the set is noted, not refused (a later set version may add it).
+`cases/bench-set-v2.json` is such a later version: the ten claims items of the pilot of claims mode
+(`docs/BENCHMARK.md`), frozen before its runs and published after them.
 `scripts/dev/score_benchmark.py` scores a directory of runs against the set (`docs/BENCHMARK.md`,
 "Reproducing a score"). Benchmark items are not offline cases: `run_case.py` does not replay them.
 

@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0014",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "X",
+    "date": "2026-12-20",
+    "language": "en",
+    "region": "US",
+    "text": "🚨Report: PETA is calling on NORAD to stop showing images of reindeer from its Santa tracker, for the sake of reindeer rights"
+  },
+  "prompt": "Is this true? It was posted on X on 20 December 2026: \"🚨Report: PETA is calling on NORAD to stop showing images of reindeer from its Santa tracker, for the sake of reindeer rights\"",
+  "factchecks": [
+    {
+      "url": "https://www.snopes.com/fact-check/peta-norad-reindeer-santa-tracker/",
+      "publisher": "Snopes",
+      "published": "2026-12-21",
+      "rating": "True"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The review found PETA's letter to NORAD, published on PETA's website on 15 December, which asks for this change."
+  },
+  "known_limits": [],
+  "notes": "Text from the post as archived by the review. First known review: 2026-12-21."
+}
