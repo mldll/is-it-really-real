@@ -268,6 +268,8 @@ such words do not stop a false-context rating.
   the report lists them under "What is missing".
 - `not counted: <tag> (E<n>) ...`: a tag on an item that is not a gate item, or from a partial
   timeline.
+- `one source: <publisher> publishes both <a> and <b> ...` (claims mode): sites of one listed
+  fact-checker, which count as one origin.
 - `conflict: ...`: a capture and an AI or edit tag both shown (cited or not); no verdict.
 - `predicate error: ...`: a record whose tags are unknown; `UNVERIFIED` until fixed.
 - `CONTEXT_CONTRA (E<n>): ...`, `FACTCHECK_MATCH (E<n>): ...`, `FACTCHECK_AI (E<n>): ...` and

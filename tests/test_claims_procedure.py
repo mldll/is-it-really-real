@@ -334,6 +334,11 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "it sums up or analyses a release, a ruling or another",
                                        "it states, without naming a source, a figure that only one "
                                        "office can have",
+                                       "Sites of one organisation (two sites of the United "
+                                       "Nations) are one source. The board knows this only for "
+                                       "the listed fact-checkers with several sites",
+                                       "Pages that rest on one denial or statement are one source "
+                                       "with it, however much of it each quotes",
                                        "one source with it, however each is worded, for a claim "
                                        "and against it",
                                        "Cite the record itself, at its strength (step 6), "
@@ -355,7 +360,8 @@ def test_the_hard_rules_of_a_text() -> None:
         ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
                               "whole claim in passing; one page that passes on a record you could "
                               "not fetch",
-                              "| 1 | a page that only passes on a record (step 5)"]),
+                              "| 1 | a page that only passes on a record (step 5); each further "
+                              "page of one organisation, or on one statement (step 5)"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag',

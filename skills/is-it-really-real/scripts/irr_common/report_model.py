@@ -44,6 +44,7 @@ NoteKind = Literal[
     "factcheck_edit",
     "factcheck_rated",  # claims mode (M9-07, M9-08)
     "not_counted",
+    "one_source",  # claims mode (M10-01)
     "missing",
     "open",
 ]

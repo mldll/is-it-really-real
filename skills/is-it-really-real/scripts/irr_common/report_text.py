@@ -79,6 +79,7 @@ __all__ = [
     "OPEN_HINTS",
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
+    "PUBLISHER_SHORT",
     "REFUSED_LABELS",
     "SHARED_SHORT",
     "SKIP_LINE",
@@ -1093,18 +1094,24 @@ def claims_hint(note: str) -> str | None:
 
 
 def network_lines(
-    source: NetworkSource, project_lists: frozenset[str], *, shared: bool = False
+    source: NetworkSource,
+    project_lists: frozenset[str],
+    *,
+    shared: bool = False,
+    publisher: str | None = None,
 ) -> list[str]:
     """Who places the item's site in the network, one sentence per kind of list (ADR-0036 section
     4 rule 1): a published list by its name, an entry of the project's own list
     (`project_lists`, the names of those) by the publishers of the reports it cites. The words
     are the lists' and the publishers'; the skill adds none about the site. `shared`: the item's
-    own site is not the listed one (a merge joins their pages), and the line says so first."""
+    own site is not the listed one (a merge joins their pages), and the line says so first, with
+    the `publisher` whose domains are part of that (M10-01)."""
     published = [name for name in source.lists if name not in project_lists]
     publishers = list(dict.fromkeys(c.publisher for c in source.cited))
+    also = f"; {publisher}" if publisher is not None else ""
     joined = (
         f" its page counts as one source with a page of {source.domain} (near-identical texts or a "
-        "recorded merge, directly or through other pages);"
+        f"recorded merge, directly or through other pages{also});"
         if shared
         else ""
     )
@@ -1131,19 +1138,23 @@ def uncounted_origin_line(
     *,
     attributed: bool,
     shared: bool = False,
+    publisher: str | None = None,
+    publisher_alone: bool = False,
 ) -> str:
     """Why an item taken out by its origin (11.5) counts for nothing, in plain words. For a listed
     network it names no site: the report's section on network lists says who lists it
     (`attributed`). `shared`: the item's own site is not the listed one, or not the input's; only
-    a merge joins its page to one, and the line says that instead."""
+    a merge joins its page to one, and the line says that instead. `publisher`: who publishes
+    the sites that are part of the reason (M10-01), the whole one when `publisher_alone`."""
     if reason == "network":
         where = "see the sources on network lists above" if attributed else f"origin {origin}"
         if shared:
+            also = f"; {publisher}" if publisher is not None else ""
             return (
                 f"{eid} was not counted: its page counts as one source with a page of a site on a "
-                f"network list, by near-identical texts or a recorded merge ({where}). Its own "
-                "site is not the listed one. The item adds no weight and decides nothing, for or "
-                "against a claim."
+                f"network list, by near-identical texts or a recorded merge{also} ({where}). Its "
+                "own site is not the listed one. The item adds no weight and decides nothing, for "
+                "or against a claim."
             )
         if not attributed:
             return (
@@ -1154,10 +1165,17 @@ def uncounted_origin_line(
             f"{eid} was not counted: its site is on a network list ({where}). Such an item adds "
             "no weight and decides nothing, for or against a claim."
         )
-    if shared:
+    if publisher is not None and publisher_alone:
         return (
-            f"{eid} was not counted: its page counts as one source with the checked text or "
-            "its site (near-identical texts or a recorded merge, directly or through other pages), "
+            f"{eid} was not counted: its site and the checked text's are one publisher's "
+            f"({publisher}), so it cannot support the text's own claims. It adds no weight."
+        )
+    if shared:
+        also = f"; {publisher}" if publisher is not None else ""
+        return (
+            f"{eid} was not counted: its page counts as one source with the checked text or its "
+            "site (near-identical texts or a recorded merge, directly or through other pages"
+            f"{also}), "
             "so it cannot support the text's own claims. It adds no weight."
         )
     return (
@@ -1229,6 +1247,7 @@ UNCOUNTED_SHORT: dict[str, str] = {
     "weak_strength": "strength below 1.5",
 }
 
+PUBLISHER_SHORT = "its publisher is the checked text's own"
 UNLISTED_SHORT = "its origin on the board is a network"
 SHARED_SHORT: dict[str, str] = {
     "network": "its page counts as one source with a listed site's",

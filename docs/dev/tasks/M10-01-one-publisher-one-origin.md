@@ -1,6 +1,6 @@
 # M10-01: Claims mode: one fact-checker entry is one origin
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0038-rule-decisions-after-claims-mode.md` sections 1-2, `docs/EVIDENCE-RULES.md` sections 5
@@ -77,6 +77,33 @@ passages.
 
 ## Decisions
 
+- The rule holds for a claim and against it, although two denials on one publisher's domains then weigh as one and the
+  other side can reach a verdict more easily (decided by the maintainer on 2026-12-24, after the review found that the
+  ADR's context said otherwise). ADR-0038 section 1 and EVIDENCE-RULES 11.5 state the cost.
+- A new note form, `one source: <publisher> publishes both <a> and <b>, so E<n>, E<m> count as one origin`, written only
+  where the rule joins origins, so other boards read as before. It names items on two domains, on one side of one claim.
+- `board_textmatch` leaves the pages of every domain of an entry out of the contradicting clusters when a merge joins one
+  of them to a listed site (`with_all_publishers`). Without it an unlisted outlet's denial was dropped as a network item
+  through its shared wording with the publisher's other domain (found by the reviewer and the evidence-auditor).
+- An item both of a listed network and of the input's own origin has the network's note alone;
+  `tests/test_board_claims_networks.py` pinned both notes and was changed to the spec.
+- In `report.json`, a network row has a `publisher` only when one is part of the reason, so other reports keep their bytes.
+
 ## Outcome
 
+Pages on two domains of one entry of `data/factcheckers.json` are one origin in claims mode, for and against a claim and
+for the input's own origin (`publisher_domains`, `_with_publisher_merges`; invariant I31). The verdict and the report name
+the publisher. The method tells the agent to count sites of one organisation, and pages resting on one statement, as one
+source. Media mode and stored boards are unchanged. The evidence-auditor's 33 attacks are in
+`tests/adversarial/test_board_m10_01_attacks.py`.
+
 ## Follow-ups
+
+Each by the milestone close (M10-99), to place or drop:
+
+- In a long chain of merges the report's reason can name a publisher that is joined to the group but does not link the
+  item to the listed site or the input: true, not relevant.
+- `docs/LIMITATIONS.md` does not say that sites of one organisation other than a listed fact-checker, and pages resting on
+  one statement, are the agent's to sort (ADR-0038 section 2).
+- A redirect of a listed site to an outlet's domain, once declared as a merge, takes the outlet's weight, denials included
+  (an older rule, 11.5; it now reaches the publisher's other domain).

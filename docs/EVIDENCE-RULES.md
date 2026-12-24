@@ -1338,6 +1338,11 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   still has the ledger's bytes. No review of a page outside `data/factcheckers.json`, no file the
   agent wrote and no discovery record (`irr.search/1`, `irr.factcheck/1`, `irr.revsearch/1`)
   gives either, and a rating never counts in the direction its class does not support.
+- **I31** (M10-01, ADR-0038 section 1) In claims mode, items from two domains of one entry of
+  `data/factcheckers.json` never count as two origins, for a claim or against it, and an item from
+  one of them never supports a text that comes from another. Merging them never raises the
+  number of gate origins of a claim (leaving a page tied to a listed site out of the
+  contradicting parts can, 11.5), is never written to the board, and does not exist in media mode.
 
 ## 11. Claims mode
 
@@ -1443,8 +1448,9 @@ origin for it. For contradicting items a text cluster joins only pages that stay
 without the input text, a listed site's pages and the pages without a derivable origin, and a
 page that holds the input text joins only by its words outside it: two denials that each quote
 the input, or that a listed site republished, are not joined by that (decided by the maintainer on 2026-12-21, M9-06). Two origin
-rules of ADR-0036 section 4 (M9-05) then narrow the gate items, and a third (M9-06) merges and
-withholds by page text; the board applies them, the agent cannot change them.
+rules of ADR-0036 section 4 (M9-05) then narrow the gate items, a third (M9-06) merges and
+withholds by page text, and a fourth (ADR-0038 section 1, M10-01) merges the domains of one listed
+fact-checker; the board applies them, the agent cannot change them.
 
 - **Influence networks.** `data/influence-networks.json` lists the domains that a published
   source places in an influence network (each list with its source, date and licence; see
@@ -1460,7 +1466,8 @@ withholds by page text; the board applies them, the agent cannot change them.
   (for either direction): an item whose own origin is `network:<id>` or a listed site's
   `domain:` key (one the agent typed where the board derives none), and an item with a listed
   site among the origins merged with its counted one (a site serving a listed site's page);
-  for a contradicting item only a redirect or a declared merge does this, since no text
+  for a contradicting item only a redirect or a declared merge does this (of its own site, or
+  of another domain of the same listed fact-checker, M10-01), since no text
   cluster joins a contradicting item through a listed site's page (the near-identical page
   text rule below; decided by the maintainer on 2026-12-21).
   Nor does it count in the score (section 6), in either direction: the verdict's scores,
@@ -1481,7 +1488,8 @@ withholds by page text; the board applies them, the agent cannot change them.
   <origin>, which does not support its own claims: it adds no weight and counts for no gate (an
   item of it that contradicts a claim still counts)`. A contradicting item of the input's
   origin still counts, in the score and for `CONTRADICTED`. A pasted text without a URL has no
-  origin of its own.
+  origin of its own. An item that is both of a listed network and of the input's own origin gets
+  one `not counted:` note, the network's (M10-01).
 
 - **Near-identical page text** (ADR-0036 section 4 rule 3, M9-06). `textmatch.py` compares the
   visible text (`.txt`) of every fetched page item of the fetch outputs it is given, and the
@@ -1498,7 +1506,8 @@ withholds by page text; the board applies them, the agent cannot change them.
   Contradicting items count over narrower clusters: the parts of each cluster that stay
   connected by its near-identical pairs once these are left out, each part of two pages or
   more: the input text; every page of a listed site, or of a site a recorded redirect or
-  declared merge joins to a listed site; and every page whose origin no longer derives (its
+  declared merge joins to a listed site (or to which it joins another domain of the same listed
+  fact-checker, M10-01); and every page whose origin no longer derives (its
   fetch output gone, an archive link that hides the page's URL), which no item can count. A
   pair that touches a page pairing with the input text (the input's own page, a repost, a
   debunk quoting the post) counts only when the two texts still match with every shingle of
@@ -1550,6 +1559,28 @@ withholds by page text; the board applies them, the agent cannot change them.
   Clusters merge whole domains, so a page that reproduces several stories, such as an
   aggregator, can join independent reports into one origin: a claim can then stay `UNVERIFIED`
   although two outlets reported or denied it independently.
+
+- **One publisher's domains** (ADR-0038 section 1, M10-01; decided by the maintainer on
+  2026-12-24). The registrable domains of one entry of `data/factcheckers.json` (`ap.org` and
+  `apnews.com`; `reuters.com` and `reutersagency.com`) are one origin, for a claim and against
+  it. After the declared and the text merges, the origins `domain:<d>` of an entry's domains that
+  are present on the board (an active item's origin, an origin in a merge or in a text cluster,
+  the input's origin or that of its URL) are merged when there are two or more, in the map of
+  each direction; the canonical key is the smallest, as in section 5, and every rule for merged
+  origins applies: one group's weight, the input's own origin (a text from one domain is not
+  supported by the other), a listed network joined to one of them. A host an entry gives on a
+  shared domain (`poligrafo.sapo.pt`) is not joined: its pages' origin is the shared domain.
+  The board derives this from the installed table on every read; nothing is stored or declared.
+  The verdict says so where an item's origin is concerned: `one source: <publisher> publishes
+  both <a> and <b>, so E<n>, E<m> count as one origin`. Which domains belong to one owner is
+  known for listed fact-checkers only: the method asks the agent for any other organisation, and
+  for pages that rest on one statement (ADR-0038 section 2). One false rating of a listed
+  fact-checker still decides alone (11.6). Stated cost (kept by the maintainer on 2026-12-24):
+  the rule takes weight from the side the publisher is on, so two denials on one publisher's
+  domains weigh as one, and the other side can reach `SUPPORTED` (or, when the publisher
+  supports, `CONTRADICTED`) where two origins would have left the claim `UNVERIFIED`; and a
+  redirect or declared merge that joins a listed site to one of the domains takes the weight of
+  both, for and against a claim.
 
 A listed site says who placed it in the network on the list's date; it says nothing about one
 page, and a site of a network that no bundled list names is unknown to the skill. A change of the

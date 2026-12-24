@@ -245,6 +245,10 @@ page ask: how does it know?
 
 - Pages that pass on one record are one source with it, however each is worded, for a claim and
   against it.
+- Sites of one organisation (two sites of the United Nations) are one source. The board knows this
+  only for the listed fact-checkers with several sites, so sort the others yourself.
+- Pages that rest on one denial or statement are one source with it, however much of it each quotes,
+  also when neither is a listed fact-checker.
 - Cite the record itself, at its strength (step 6), in every run. Give a page that passes it on
   strength 1: it stays visible in the report and counts for no gate.
 - When the record is on the text's own site, its support must not count. The board sees to that when
@@ -278,7 +282,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1
 | 10 (the cap) | a listed fact-checker's review of exactly this claim (but one that rates it true and rests only on a record: step 5); the original record itself (the office's table, the transcript) |
 | 4-5 | a page with reporting of its own that plainly states or denies the claim |
 | 2-3 | a page with a source of its own (step 5) that states the whole claim in passing; one page that passes on a record you could not fetch (step 5) |
-| 1 | a page that only passes on a record (step 5); a page that confirms only part of the claim (the flood, but not the place or the day): below 1.5 it counts for no gate |
+| 1 | a page that only passes on a record (step 5); each further page of one organisation, or on one statement (step 5); a page that confirms only part of the claim (the flood, but not the place or the day): below 1.5 it counts for no gate |
 
 Two sources for two halves of a claim are not two sources for the claim. When the parts matter,
 make them claims of their own.

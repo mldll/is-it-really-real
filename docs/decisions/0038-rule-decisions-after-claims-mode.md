@@ -12,7 +12,8 @@
 
 The first claims-mode pilot and the reviews of its tasks left open cases in which the rules count one source twice,
 read a rating as its opposite, or credit a page to the wrong site. Each change below makes a verdict harder to reach,
-except section 4, which separates two sites that were read as one.
+except section 1 where the publisher is on the other side (see its cost) and section 4, which separates two sites that
+were read as one.
 
 ## Decision
 
@@ -23,6 +24,10 @@ An entry of `data/factcheckers.json` can list several domains of one publisher (
 claim and against it. The board derives it from the installed table; the agent declares nothing and nothing is stored.
 The input's own origin follows the same rule: a text from one domain of an entry is not supported by another. Media
 mode is unchanged.
+
+The cost (found in M10-01; the maintainer kept the rule for both sides on 2026-12-24): two denials on one publisher's
+domains weigh as one, so the other side can reach a verdict where two origins would have left the claim `UNVERIFIED`.
+It is one newsroom, whichever side it is on.
 
 ### 2. Other organisations, and quoted denials, stay with the agent
 
