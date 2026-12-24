@@ -99,6 +99,8 @@ source. Media mode and stored boards are unchanged. The evidence-auditor's 33 at
 
 ## Follow-ups
 
+Each by the milestone close (M10-99), to place or drop:
+
 - In a long chain of merges the report's reason can name a publisher that is joined to the group but does not link the
   item to the listed site or the input: true, not relevant.
 - `docs/LIMITATIONS.md` does not say that sites of one organisation other than a listed fact-checker, and pages resting on
