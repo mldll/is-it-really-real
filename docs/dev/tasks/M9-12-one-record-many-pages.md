@@ -129,6 +129,10 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
 - **D7. A fact-checker's "true" review that rests only on the office's record is one source with it** (decided by the
   maintainer on 2026-12-23, after the merge): strength 1 beside the record. A review that rates a claim false is not
   part of the decision and still decides alone at 10 (EVIDENCE-RULES section 11).
+- **D8. The same when the record is not cited** (decided by the maintainer on 2026-12-24): several "true" reviews that
+  rest on one record are one source, so the record is fetched and cited. When it cannot be fetched, such a review, or
+  one of several, is the one page cited in its place, and every other page that passes the record on gets 1. Its
+  strength is that of any page in a record's place, 2-3 (step 5, unchanged).
 
 ## Outcome
 
@@ -142,8 +146,6 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
 
 By M9's close:
 
-- D7 speaks of a review beside the record. Two cases were not asked: such a review when the record cannot be fetched,
-  and two "true" reviews that rest on one record that is not cited.
 - The notes of `board.py verdict` and the report ask for "two independent sources" also for a figure only one office
   produces, where the method says that there is no second one to find.
 - The strict answer: `SKILL.md`, "Answer", says to relay `answer.md` and add no evidence, and for a text to link the
