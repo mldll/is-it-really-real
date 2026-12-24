@@ -773,7 +773,7 @@ class Throttle:
     def wait(self, url: str) -> None:
         if not self._enabled:
             return
-        host = (urlsplit(url).hostname or "").lower()
+        host = (urlsplit(plain_host(url)).hostname or "").lower()
         last = self._last.get(host)
         now = self._clock()
         if last is not None and now - last < HOST_INTERVAL_S:

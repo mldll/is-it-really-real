@@ -493,8 +493,8 @@ value.
   archive or proxy (section 5, step 3) is also read with the copy's own host, which a proxy
   that writes the site into its host names in no other way
   (`a-org.translate.goog/out?url=https://b-org.translate.goog/story`; M9-05). A translate.goog
-  copy that gives no origin because its host is not the whole name (step 3) is read here, and as
-  a target of the hub rule above, as the site its host spells: for these two checks only. Hops
+  copy that gives no origin because its host is not the whole name (step 3) is read here, and by
+  the hub rule above, as the site its host spells: for these two checks only. Hops
   already on the site stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
   site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated

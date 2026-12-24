@@ -47,7 +47,7 @@ __all__ = [
     "check_origin",
     "domain_origin",
     "extractor",
-    "hidden_copy_site",
+    "hidden_copy_url",
     "hides_archived_url",
     "host_domain",
     "network_of_domain",
@@ -284,7 +284,7 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
         return None
     if not host.isascii():  # as `fetch.py` records it: `google\u3002com` is google.com
         with contextlib.suppress(UnicodeError):
-            host = ascii_host(host)
+            host = ascii_host(host).rstrip(".")
     if parts.scheme.lower() not in ("http", "https") or not host:
         return None
     rest = parts.path + (f"?{parts.query}" if parts.query else "")
@@ -453,10 +453,10 @@ def domain_origin(url: object) -> str | None:
         return None
 
 
-def hidden_copy_site(url: object) -> str | None:
+def hidden_copy_url(url: object) -> str | None:
     """For a translate.goog copy that gives no origin because its parameters or prefix say that
-    its host is not the whole name (`_translated_host`): the `domain:` key its host alone spells.
-    None for every other URL.
+    its host is not the whole name (`_translated_host`): the address its host spells by itself,
+    without the query. None for every other URL.
 
     Only for the checks that refuse a merge (an open redirect, a redirect hub), where a site named
     too often is the safe side. It is not the copy's origin: the name can be incomplete."""
@@ -467,7 +467,7 @@ def hidden_copy_site(url: object) -> str | None:
     if found is None or found[0] != "translate":
         return None
     site = _decoded_label(found[1].removesuffix(f".{_TRANSLATE_DOMAIN}"))
-    return None if site is None else domain_origin(f"https://{site}{found[2]}")
+    return None if site is None else f"https://{site}{found[2].partition('?')[0] or '/'}"
 
 
 def host_domain(url: object) -> str | None:

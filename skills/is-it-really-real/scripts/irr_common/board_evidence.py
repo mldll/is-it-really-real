@@ -98,7 +98,7 @@ from irr_common.origin import (
     NetworkMatch,
     archived_url,
     domain_origin,
-    hidden_copy_site,
+    hidden_copy_url,
     host_domain,
     network_origin,
     normalize_origin,
@@ -121,6 +121,7 @@ from irr_common.textnorm import (
     quote_in_bytes,
     quote_letters,
 )
+from irr_common.urlforms import plain_host
 
 __all__ = [
     "KIND_CAPS",
@@ -962,7 +963,7 @@ def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
     finals: set[str] = set()
     for _, result in recorded_fetch_results(run):
         for item in result.items:
-            if domain_origin(item.requested_url) != requested_domain:
+            if _named_site(item.requested_url) != requested_domain:
                 continue
             final = _named_site(item.final_url)
             if final is not None and final != requested_domain:
@@ -1115,19 +1116,19 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
 
 def _named_site(url: object) -> str | None:
     """The site a step of a redirect chain is on: its `domain_origin`, or for a translated copy
-    without one the site its host spells (`origin.hidden_copy_site`), so that a copy which lost its
+    without one the site its host spells (`origin.hidden_copy_url`), so that a copy which lost its
     origin (ADR-0038 section 5) still counts against a merge."""
-    return domain_origin(url) or hidden_copy_site(url)
+    return domain_origin(url) or domain_origin(hidden_copy_url(url))
 
 
 def _names_copy_host(current: str, following: str) -> bool:
     """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`, or a
-    translated one without an origin, `origin.hidden_copy_site`, M10-03) and `current` names that
+    translated one without an origin, `origin.hidden_copy_url`, M10-03) and `current` names that
     copy's own host, which is not its own host (M9-05 audit): a proxy such as translate.goog writes
     the site in its host label (`b-org.translate.goog`), where `url_names_domain` does not find
     `b.org`, and the proxy's registrable domain is the requesting URL's own, so only the literal
     host names the target."""
-    if archived_url(following) is None and hidden_copy_site(following) is None:
+    if archived_url(following) is None and hidden_copy_url(following) is None:
         return False
     host, own = _literal_host(following), _literal_host(current)
     return host is not None and host != own and url_names_domain(current, host)
@@ -1135,7 +1136,7 @@ def _names_copy_host(current: str, following: str) -> bool:
 
 def _literal_host(url: str) -> str | None:
     try:
-        host = urlsplit(url).hostname
+        host = urlsplit(plain_host(url)).hostname
     except ValueError:
         return None
     return None if not host else host.rstrip(".").lower()

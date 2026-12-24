@@ -82,10 +82,10 @@ look-alike letters in general.
   (ADR-0038 section 4: shown under its own name). It can only take a listing away.
 - A capital, lunate or mathematical sigma stays `σ`, as before and as in browsers. Python's `lower` writes `Σ` at the end
   of a word as `ς`, which would now name another site, so `urlforms.plain_host` is applied before a host is lower-cased:
-  in the origin, in the recorded URL and in the HTTP client, which until now connected to the `ς` name (found by the
-  audit: the input's own page counted as a second source).
+  in the origin, the recorded URL, the listed search results, `robots.txt` and the HTTP client, which until now connected
+  to the `ς` name (found by the audit: the input's own page counted as a second source).
 - A translated copy without an origin still counts against a merge as the site its host spells
-  (`origin.hidden_copy_site`, used by the open-redirect and hub checks only), as it did before; otherwise ADR-0025
+  (`origin.hidden_copy_url`, used by the open-redirect and hub checks only), as it did before; otherwise ADR-0025
   section 5 and ADR-0023 section 1.7 would have become weaker through this task.
 - `url_names_domain` finds a `ß` target in every spelling, its `ss` one included (casefolding, as before). Cost: a move
   from `strasse.de` to `straße.de` whose address also names `strasse.de` in its path or query is refused as an open

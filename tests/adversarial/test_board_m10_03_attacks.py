@@ -6,9 +6,13 @@ A passing test is an attack that held. Each docstring names the rule it attacks.
 
 from pathlib import Path
 
+import httpx
 import pytest
 from irr_common.board_evidence import open_redirect
+from irr_common.http import HttpClient
 from irr_common.origin import check_origin, domain_origin, normalize_origin
+from irr_common.revsearch_common import normalise_url
+from irr_common.robots import RobotsChecker
 from irr_common.urlforms import ascii_url
 
 from tests.conftest import record_fetch
@@ -153,6 +157,100 @@ def test_the_amp_viewers_s_is_an_ascii_letter() -> None:
     """Section 5: `/amp/` and `/s/` in any letter case. `re.IGNORECASE` alone also matches the long
     s (U+017F), whose recorded form (`%C5%BF`) names no site."""
     url = "https://www.google.com/amp/\u017f/a.org/x"
+    recorded = ascii_url(url)
+    assert recorded is not None
+    assert domain_origin(url) == domain_origin(recorded)
+
+
+# Found by the second audit and fixed: other readers of a host, and nested or partial copies
+
+
+def test_a_candidate_address_keeps_its_site() -> None:
+    """Section 5: a listed result's address and its normalised form are one origin."""
+    normal = normalise_url(SIGMA_URL)
+    assert normal is not None
+    assert domain_origin(normal) == domain_origin(SIGMA_URL)
+
+
+def test_robots_is_asked_of_the_site_that_is_fetched(tmp_path: Path) -> None:
+    """One host for the `robots.txt` request and the page request."""
+    seen: list[bytes] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_host)
+        return httpx.Response(200, content=b"User-agent: *\nDisallow:\n")
+
+    client = HttpClient(
+        cache_dir=tmp_path / "c",
+        transport=httpx.MockTransport(answer),
+        resolver=lambda _: ["93.184.216.34"],
+    )
+    robots = RobotsChecker(client)
+    assert robots.allowed(SIGMA_URL)
+    assert robots.known(SIGMA_URL)
+    client.get(SIGMA_URL)
+    assert len(seen) == 2
+    assert len(set(seen)) == 1
+
+
+@pytest.mark.parametrize("host", ["co-uk.translate.goog", "1-2-3-4.translate.goog"])
+def test_a_named_copy_whose_label_is_no_site_is_an_open_redirect(host: str) -> None:
+    """ADR-0025 section 5: the request names the copy's own host."""
+    copy = f"https://{host}/go?_x_tr_hp=l"
+    item = {
+        "requested_url": f"https://a-org.translate.goog/out?url={copy}",
+        "redirects": [copy],
+        "final_url": "https://b-site.org/story",
+    }
+    assert open_redirect(item) == "a.org"
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "https://b--org-translate-goog.translate.goog/story?_x_tr_hp=l",
+        "https://web-archive-org.translate.goog/web/2024/https://b-org.translate.goog/s?_x_tr_hp=l",
+        "https://web.archive.org/web/2024/https://b-org.translate.goog/s?_x_tr_hp=l",
+    ],
+)
+def test_a_nested_hidden_copy_of_the_named_site_is_an_open_redirect(copy: str) -> None:
+    """ADR-0025 section 5: the step is onto a copy of the site the request names."""
+    item = {
+        "requested_url": "https://a-site.org/out?url=https://b.org/story",
+        "redirects": [copy],
+        "final_url": "https://b.org/story",
+    }
+    assert open_redirect(item) == "a-site.org"
+
+
+def test_a_hub_requested_through_a_hidden_copy_is_a_hub(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-0023 section 1.7: both requests are on a-site.org, one through its hidden copy."""
+    run = claims_run_with_claim(tmp_path, capsys)
+    record_fetch(
+        run, "https://c-site.org/story", "Another page.\n",
+        requested_url="https://a--site-org.translate.goog/r/1?_x_tr_hp=l",
+    )  # fmt: skip
+    _, merge_file = record_fetch(
+        run, "https://b-site.org/story", "A copy.\n", requested_url="https://a-site.org/r/2"
+    )
+    err = refused(
+        merge_argv(run.path, merge_file, "domain:a-site.org", "domain:b-site.org"), capsys
+    )
+    assert "redirect hub" in err
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://a-org.translate.goog\u3002/x",
+        "https://www.google.com\uff61/amp/s/a.org/x",
+        "https://archive.ph\u3002/abc",
+    ],
+)
+def test_a_trailing_idna_dot_on_a_proxy_is_no_second_origin(url: str) -> None:
+    """Section 5: a trailing dot on the archive's host reads the same, in every IDNA spelling."""
     recorded = ascii_url(url)
     assert recorded is not None
     assert domain_origin(url) == domain_origin(recorded)
