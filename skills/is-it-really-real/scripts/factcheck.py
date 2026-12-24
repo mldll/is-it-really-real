@@ -36,6 +36,10 @@ exists, that it is about this picture, or that its rating is right. Fetch the re
 only when its page shows the picture (ADR-0026). A record gives no gate tag and cannot be
 quoted; no result says no fact-check exists.
 
+In a claims run (a text, no picture) a review counts by its rating instead: fetch the review
+pages without pictures (`--page-pictures 0`), quote the review and compare the page texts
+(`textmatch.py`). `api` and `import` print the next step of the run's mode.
+
 Example:
     uv run scripts/factcheck.py links --run irr-runs/20260101T000000Z-1a2b3c4d --language es
     uv run scripts/factcheck.py api --run irr-runs/20260101T000000Z-1a2b3c4d \\
@@ -118,6 +122,14 @@ SUMMARY_REVIEWS = 10
 NEXT_STEP = (
     "Fetch the review pages (fetch.py --candidates <this file>) and compare their pictures\n"
     "(match.py): a review counts only when its page shows the picture (ADR-0026)."
+)
+# Both next steps, for the help texts; `api` and `import` print the one of the run's mode.
+NEXT_STEP_BY_MODE = (
+    "Next, in a media run: fetch.py --candidates <record> --top <n> --page-pictures "
+    f"{IMPORT_PAGE_PICTURES}, then match.py (a review counts only when its page shows the "
+    "picture). In a claims run: fetch.py --candidates <record> --top <n> --page-pictures 0, then "
+    "quote the review (board.py evidence add --kind read --quote) and run textmatch.py (a review "
+    "counts by its rating, and no picture is fetched)."
 )
 
 
@@ -561,7 +573,30 @@ def _write(
 # --- CLI -------------------------------------------------------------------------------------
 
 
-def import_summary(doc: Envelope[FactcheckResult], record: str | None) -> list[str]:
+def is_claims_run(run: RunDir) -> bool:
+    """Whether the run checks a text. False also when the board cannot be read: the record is
+    written by then, and its next step is printed as in a media run."""
+    try:
+        return load_board(run).mode == "claims"
+    except IrrError:
+        return False
+
+
+def claims_next_step(count: int, record: str | None) -> list[str]:
+    """What to do with `count` reviews in a claims run: fetch them all without pictures, quote,
+    compare the texts (`references/claims-method.md`, steps 3 to 6). Nothing without a review."""
+    if not count:
+        return []
+    return [
+        f"next: fetch.py --run <run> --candidates {record or '<this file>'} --top {count} "
+        "--page-pictures 0, then quote the review (board.py evidence add --kind read --quote) and "
+        "run textmatch.py with every fetch output: a review counts by its rating"
+    ]
+
+
+def import_summary(
+    doc: Envelope[FactcheckResult], record: str | None, *, claims: bool = False
+) -> list[str]:
     """The reviews of an import record, and the commands that fetch and compare their pages
     (`--top` the number kept, so `fetch.py`'s default of 20 leaves none out)."""
     reviews = doc.result.reviews
@@ -572,7 +607,9 @@ def import_summary(doc: Envelope[FactcheckResult], record: str | None) -> list[s
     if len(reviews) > SUMMARY_REVIEWS:
         lines.append(f"... {len(reviews) - SUMMARY_REVIEWS} more reviews in the record")
     lines += doc.warnings[:3]
-    if reviews:
+    if claims:
+        lines += claims_next_step(len(reviews), record)
+    elif reviews:
         lines.append(
             f"next: fetch.py --run <run> --candidates {record or '<this file>'} "
             f"--top {len(reviews)} --page-pictures {IMPORT_PAGE_PICTURES}, then match.py: "
@@ -581,7 +618,11 @@ def import_summary(doc: Envelope[FactcheckResult], record: str | None) -> list[s
     return lines
 
 
-def summary_lines(doc: Envelope[FactcheckResult], record: str | None = None) -> list[str]:
+def summary_lines(
+    doc: Envelope[FactcheckResult], record: str | None = None, *, claims: bool = False
+) -> list[str]:
+    """The summary of a record at run-relative `record`; `claims`: the next step of a claims run
+    instead of a media run's."""
     result = doc.result
     lines: list[str] = []
     if result.query is not None:
@@ -600,7 +641,7 @@ def summary_lines(doc: Envelope[FactcheckResult], record: str | None = None) -> 
         lines.append("note: links are places to look, not findings; nothing was sent or fetched")
         return lines
     if result.mode == "import":
-        return lines + import_summary(doc, record)
+        return lines + import_summary(doc, record, claims=claims)
     lines.append(f"reviews reported: {len(result.reviews)} (leads from the index, untrusted)")
     for review in result.reviews[:SUMMARY_REVIEWS]:
         publisher = review.listed_publisher or (
@@ -612,7 +653,7 @@ def summary_lines(doc: Envelope[FactcheckResult], record: str | None = None) -> 
     if len(result.reviews) > SUMMARY_REVIEWS:
         lines.append(f"... {len(result.reviews) - SUMMARY_REVIEWS} more reviews in the record")
     lines += doc.warnings[:2]
-    lines.append(NEXT_STEP)
+    lines += claims_next_step(len(result.reviews), record) if claims else [NEXT_STEP]
     return lines
 
 
@@ -622,8 +663,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Google's ClaimReview index holds (any site owner can publish such markup). Neither is "
         "evidence that a fact-check exists, that it is about this picture, or that its rating is "
         "right, and no result does not mean no fact-check exists. A record gives no gate tag and "
-        "cannot be quoted: fetch the review pages (fetch.py --candidates <record>) and compare "
-        "their pictures (match.py); a review counts only when its page shows the picture."
+        "cannot be quoted: fetch the review pages. " + NEXT_STEP_BY_MODE
     )
     parser = argparse.ArgumentParser(
         prog="factcheck.py",
@@ -675,8 +715,7 @@ def build_parser() -> argparse.ArgumentParser:
             "lines and lines starting with # are ignored) as reviews to fetch, in the file's "
             f"order, at most {MAX_REVIEWS}. For review pages found by text: an agent's own web "
             "search or a person's link. The file is copied into the run (factcheck/imported/). "
-            "Sends nothing. The record is neither an index's answer nor a reverse search; next, "
-            "fetch.py --candidates <record> --top <n> --page-pictures 8, then match.py."
+            "Sends nothing. The record is neither an index's answer nor a reverse search."
         ),
         epilog=meaning + " Exit codes: 2 a missing, unreadable, oversized or non-UTF-8 results "
         "file, a bad --language or an empty --query; 4 an --out path outside the rules, inside "
@@ -725,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
             out=args.out,
             offline=args.offline,
         )
-    print_summary(summary_lines(doc, run.relative(path)), path)
+    print_summary(summary_lines(doc, run.relative(path), claims=is_claims_run(run)), path)
     return int(ExitCode.OK)
 
 

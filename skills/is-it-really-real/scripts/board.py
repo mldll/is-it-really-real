@@ -77,6 +77,7 @@ import difflib
 import json
 import re
 import sys
+import textwrap
 import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
@@ -143,6 +144,7 @@ from irr_common.board_store import (
     write_board_record,
 )
 from irr_common.cli import (
+    SUMMARY_MAX_LINES,
     BadInputError,
     ExitCode,
     RefusedError,
@@ -164,6 +166,8 @@ from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
 CONTEXT_PREVIEW_CHARS = 200
+WHOLE_NOTES = ("missing: ", "open: ")  # printed whole in a claims run
+NOTE_WIDTH = 200  # characters of a line of such a note
 CHECK_SCHEMA = "irr.check/1"
 RANK_SCHEMA = "irr.rank/1"
 DESCRIPTION = (
@@ -1317,7 +1321,44 @@ def cmd_rank(args: argparse.Namespace) -> int:
     return int(ExitCode.OK)
 
 
+def whole_note(note: str) -> str:
+    """A verdict note in full, wrapped at words, continuation lines indented (M10-04): in a
+    claims run `missing:` and `open:` notes are what the agent searches by next. A word longer
+    than a line (an address) is never broken."""
+    return "\n".join(
+        textwrap.wrap(
+            f"note: {one_line(note, len(note))}",
+            NOTE_WIDTH,
+            subsequent_indent="  ",
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+    )
+
+
+def fit_claims_summary(entries: Sequence[str], out: str) -> list[str]:
+    """`entries` (each one or more lines) as far as they fit a summary, never one in part; when
+    some are left out, a last line counts them by kind and names `out`, which holds all."""
+    budget = SUMMARY_MAX_LINES - 1  # the `-> <path>` line
+    sizes = [entry.count("\n") + 1 for entry in entries]
+    if sum(sizes) <= budget:
+        return list(entries)
+    shown = used = 0
+    while used + sizes[shown] <= budget - 1:
+        used += sizes[shown]
+        shown += 1
+    left = {"note": 0, "warning": 0, "other line": 0}
+    for entry in entries[shown:]:
+        kind = next((k for k in ("note", "warning") if entry.startswith(k)), "other line")
+        left[kind] += 1
+    parts = [f"{n} {kind}{'s' if n > 1 else ''}" for kind, n in left.items() if n]
+    return [*entries[:shown], f"... not shown: {', '.join(parts)}, whole in {out}"]
+
+
 def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue]) -> list[str]:
+    """The entries of the `verdict` summary. An entry holds several lines only for a claims
+    run's `missing:` and `open:` notes (`whole_note`); every other text is cut at 400
+    characters (`report/verdict.json` has it whole)."""
     kinds = {c.id: c.kind for c in board.claims}
     lines = [
         f"verdict: {report.verdict}" + (" (claims mode)" if report.mode == "claims" else ""),
@@ -1332,7 +1373,10 @@ def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue
         extra = f"; corroborated by {', '.join(use.corroborated_by)}" if use.corroborated_by else ""
         lines.append(f"deciding: {use.tag} for {use.target} ({', '.join(use.evidence_ids)}{extra})")
     lines += [f"secondary: {one_line(f, 400)}" for f in report.secondary_findings]
-    lines += [f"note: {one_line(n, 400)}" for n in report.notes]
+    whole = WHOLE_NOTES if report.mode == "claims" else ()
+    lines += [
+        whole_note(n) if n.startswith(whole) else f"note: {one_line(n, 400)}" for n in report.notes
+    ]
     lines += [issue_line(w) for w in warnings]
     return lines
 
@@ -1379,7 +1423,10 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
     else:
-        print_summary(verdict_lines(report, board, result.warnings), out)
+        lines = verdict_lines(report, board, result.warnings)
+        if report.mode == "claims":
+            lines = fit_claims_summary(lines, run.relative(out))
+        print_summary(lines, out)
     return int(ExitCode.OK)
 
 

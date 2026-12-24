@@ -152,7 +152,7 @@ def fetched_input(
         raise BadInputError(
             f"invalid --pointer {pointer!r}: the input is one fetch item, /result/items/<i>"
         )
-    path, canonical = resolve_cited_file(run, fetch_file)
+    path, canonical = resolve_cited_file(run, fetch_file, flag="--fetch")
     sha256, data = read_cited_file(path, canonical, keep=True)
     key = run.relative(run.path / canonical)
     if data is None or recorded_output(run, key, sha256, FETCH_SCHEMA) is None:

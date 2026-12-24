@@ -34,8 +34,8 @@ whom, not that either is true. A pair not found says nothing: a translated, summ
 rewritten copy shares few shingles, and a text under 40 words is not compared.
 
 Example:
-    uv run scripts/textmatch.py --run irr-runs/20260101T000000Z-1a2b3c4d \
-        --fetch fetch/1a2b3c4d5e6f.json --fetch fetch/0f1e2d3c4b5a.json
+    uv run scripts/textmatch.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --fetch pages/fetch-1a2b3c4d.json --fetch pages/fetch-0f1e2d3c.json
 """
 
 import argparse
@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
             f"changed or not UTF-8, more than {MAX_TEXTS} page texts; 4 a --fetch or --out path "
             "outside the run or the rules, a text over the size limit, --out on board.json or "
             "another script's output. Example: textmatch.py --run irr-runs/<run> --fetch "
-            "fetch/<sha12>.json --fetch fetch/<sha12>.json"
+            "pages/fetch-<sha8>.json --fetch pages/fetch-<sha8>.json"
         ),
     )
     add_run_arguments(parser, out_default=None)
