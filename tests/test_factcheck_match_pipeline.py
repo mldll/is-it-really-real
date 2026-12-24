@@ -281,7 +281,7 @@ def test_a_same_domain_picture_carries_no_review(tmp_path: Path) -> None:
          "attributions": [], "ai_statements": [], "image_urls": [], "candidate": None,
          "found_on": None, "notes": [], "requested_as": "page",
          "claim_reviews": [{"url": FULLFACT_URL, "date_published": None,
-                            "claim_reviewed": {"text": "x" * 300, "untrusted": True},
+                            "claim_reviewed": {"text": "x" * 500, "untrusted": True},
                             "rating": None, "author": None, "image_urls": []}],
          "lead_image_urls": [FULLFACT_IMAGE]}
     )  # fmt: skip
@@ -296,7 +296,7 @@ def test_a_same_domain_picture_carries_no_review(tmp_path: Path) -> None:
         if expected:
             (copied,) = fields["page_claim_reviews"]
             assert copied.claim_reviewed is not None
-            assert len(copied.claim_reviewed.text) == 200
+            assert len(copied.claim_reviewed.text) == 500  # all fetch.py stores (M10-02)
             assert fields["page_final_url"] == FULLFACT_URL
             assert fields["image_requested_url"] == FULLFACT_IMAGE
     image = page.model_copy(update={"kind": "image", "page_origin_basis": "listed"})

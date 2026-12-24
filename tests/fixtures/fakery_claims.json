@@ -1,0 +1,274 @@
+{
+  "about": "Claims that real reviews checked, for the word list `fakery_claims` of data/factcheck-ratings.json (M10-02, ADR-0038 section 3). Collected on 2026-12-24 by ordinary web search, never the keyed Fact Check Tools API; the links are in the table's `checked`. `source`: `claimReviewed` read in the page's own markup, the claim as the page's headline states it without the site's own words around it (such as \"Fake:\"), or the page's text. Some headlines were read as the title of a search result or in the site's own list of articles, not on the page. They say what was claimed, not what is true.",
+  "fakery": [
+    {
+      "language": "en",
+      "source": "headline",
+      "text": "UN Report Suggests Bucha Massacre Was Staged Provocation"
+    },
+    {
+      "language": "es",
+      "source": "headline",
+      "text": "La foto con los libros de la historia de Ucrania es un fotomontaje"
+    },
+    {
+      "language": "es",
+      "source": "headline",
+      "text": "Vídeos y fotos de la masacre de los civiles de la región de Kyiv son una puesta en escena"
+    },
+    {
+      "language": "es",
+      "source": "headline",
+      "text": "El ataque aéreo con misiles en las casas residenciales de la región de Odesa fue escenificado"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "Le massacre des civils dans la région de Kiev était une «mise en scène»"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "le massacre de Boutcha, l’attaque chimique en Syrie et le travail des Casques blancs sont des «mises en scène» de l’Occident"
+    },
+    {
+      "language": "de",
+      "source": "page text",
+      "text": "Ein Foto mit Mario Voigt, Michael Kretschmer und Sven Schulze sei mit Künstlicher Intelligenz manipuliert worden."
+    },
+    {
+      "language": "de",
+      "source": "page text",
+      "text": "Ein Foto aus Gaza, das Frauen mit Töpfen in den Händen bei einer Essensausgabe zeigt, sei „fake“ und KI-generiert."
+    },
+    {
+      "language": "de",
+      "source": "claimReviewed",
+      "text": "Fotos von Flüchtlingen auf Lesbos sind inszeniert"
+    },
+    {
+      "language": "de",
+      "source": "headline",
+      "text": "Die Opfer des Beschusses der Entbindungsklinik von Mariupol sind inszeniert"
+    },
+    {
+      "language": "pt",
+      "source": "headline",
+      "text": "fotos de Flávio e Trump são de IA"
+    },
+    {
+      "language": "uk",
+      "source": "claimReviewed",
+      "text": "Падіння російського дрона в Молдові виявилося постановним"
+    },
+    {
+      "language": "uk",
+      "source": "claimReviewed",
+      "text": "Юлія Свириденко опублікувала відретушоване фото наслідків удару по Кабміну"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "постраждалі породіллі унаслідок обстрілу пологового будинку у Маріуполі — це постановка"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "Журналіста ВВС «зловили на зйомці постановних відео» про війну Росії проти України"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "Мер Лондона інсценував свою вакцинацію"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "Масові жертви серед мирного населення Київської області - інсценування"
+    }
+  ],
+  "fakery_missed": [
+    {
+      "language": "en",
+      "source": "headline",
+      "text": "Victims of Russian Shelling of Mariupol Maternity Hospital Staged"
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "Widely-used images of a Ukrainian woman wounded following an airstrike near Kharkiv actually depict events from 2018."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "The Same 'Actor With a Little Dog' Keeps Appearing in Photos After Russian Strikes"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "El vídeo de Zelenski desde Kupiansk fue grabado con croma"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Las imágenes de la mujer quemando una foto del ayatolá Jamenei y encendiéndose un cigarro son antiguas y no se corresponden con las protestas de enero"
+    },
+    {
+      "language": "uk",
+      "source": "claimReviewed",
+      "text": "Після російських ударів по Україні знімають одного й того ж «актора з собачкою»"
+    }
+  ],
+  "ordinary": [
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "A photo shows Palestinians celebrating in the streets after the announcement of the recent Gaza ceasefire deal."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "A photo features Israeli children drawing on shells that will be used on Gaza."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "A photo shows thousands of people in South Korea protesting the declaration of martial law on 3 December 2024."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "Videos and stills show an Iranian attack on a power plant in Haifa, Israel."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "An image shows a photo of a pro-refugee protest in France in 2016 and another of the recent riots in the country."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "A photo shows the aftermath of an explosion on a German warship that was retreating from Yemen after a failed mission."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "A video shows an elaborate Christmas drone show over Tower Bridge in central London."
+    },
+    {
+      "language": "en",
+      "source": "claimReviewed",
+      "text": "Photo shows Malabar gold showroom empty after #BoycottMalabarGold campaign"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Así han quedado las calles de Madrid después de celebrar el orgullo"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Millones de personas inundan las calles de EEUU en protestas masivas contra sus políticas autoritarias y divisivas"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Fira de Barcelona en llamas por los disturbios"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Pillado un rayo láser que proviene de un dron incendiando un bosque en León"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Una mujer lleva una bandera de la Falange Española en una mesa informativa de Vox"
+    },
+    {
+      "language": "es",
+      "source": "claimReviewed",
+      "text": "Foto de Feijóo y Marcial Dorado haciendo barbacoas"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "Un grand nombre de blessés et de morts arrivent à Kyiv à cause de la contre-offensive - photo"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "Les premières photos de l’hélicoptère ukrainien «abattu»"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "«Une vidéo de la BBC prouve que Kramatorsk a été bombardé par l’armée ukrainienne»"
+    },
+    {
+      "language": "fr",
+      "source": "headline",
+      "text": "Euronews a fait état d’un grave accident de la route en Italie causé par un réfugié ukrainien en état d’ébriété"
+    },
+    {
+      "language": "de",
+      "source": "claimReviewed",
+      "text": "Foto von verletzter Frau, die angeblich von George Floyd geschlagen wurde"
+    },
+    {
+      "language": "de",
+      "source": "claimReviewed",
+      "text": "Vielleicht ein Grund, dass alle mal Zuhause bleiben. So schauts in Italien aus."
+    },
+    {
+      "language": "de",
+      "source": "headline",
+      "text": "In Plauen (Deutschland) haben Ukrainer und Russen fünf deutsche Schüler zusammengeschlagen"
+    },
+    {
+      "language": "de",
+      "source": "headline",
+      "text": "Euronews berichtete von einem schweren Verkehrsunfall in Italien, der von einem betrunkenen ukrainischen Flüchtling verursacht worden sei"
+    },
+    {
+      "language": "pt",
+      "source": "claimReviewed",
+      "text": "Ontem na 25 de março!"
+    },
+    {
+      "language": "pt",
+      "source": "headline",
+      "text": "Foto antiga de prédio pichado circula nas redes como se mostrasse a USP"
+    },
+    {
+      "language": "pt",
+      "source": "headline",
+      "text": "Imagem de conflito na Grécia em 2009 circula como se fosse de protesto recente no Brasil"
+    },
+    {
+      "language": "pt",
+      "source": "headline",
+      "text": "Fotos antigas são atribuídas a comício recente de Lula em Natal"
+    },
+    {
+      "language": "uk",
+      "source": "claimReviewed",
+      "text": "Супутниковий знімок доводить удар «Орешника» по аеродрому в Білій Церкві"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "«Кадри сьогоднішньої повені на Західній Україні облетіли весь світ»"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "Українська мережа гіпермаркетів «Епіцентр» припиняє роботу через російські удари"
+    },
+    {
+      "language": "uk",
+      "source": "headline",
+      "text": "У німецькому Плауені українці та росіяни побили п’ятьох німецьких школярів"
+    }
+  ]
+}

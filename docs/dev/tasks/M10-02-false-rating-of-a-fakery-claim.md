@@ -1,6 +1,6 @@
 # M10-02: A "false" rating of a fakery claim gives no `FACTCHECK_MATCH`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0038-rule-decisions-after-claims-mode.md` section 3, `docs/EVIDENCE-RULES.md` section 7
@@ -78,6 +78,49 @@ calls to the keyed API; the benchmark's published results.
 
 ## Decisions
 
+- **A match row keeps 500 characters of the reviewed claim** (`PAGE_REVIEW_CLAIM_CHARS`, was 200). ADR-0038 section 3
+  says that the stored 500 characters are read, but the gate reads the match row, which kept only 200. The verdict note
+  still shows 200. Older match records give no fact-check tag anyway, since the rating table's hash changed.
+- **The word list goes beyond the starting list**: plain inflections, wordings met in real reviews and other ways to say
+  AI-made or "the photo is fake" ("generated with AI", "AI-made", "KI generiert", "foto es falsa"). They can only remove
+  tags. Four additions with a common ordinary sense were dropped after the review: "are staged", "been staged", "mis en
+  scène" and "постановк*" (replaced by "це постановка" and three phrases like it).
+- **No starting pattern was dropped**: none hit an ordinary caption among the real claims compared. The reviewer made up
+  captions that some of them hit in the word's ordinary sense ("a protest was staged in London", "montaje del escenario",
+  "монтаж сонячних панелей", "elecciones manipuladas", "centro de datos de IA"). They stay because the list was decided;
+  the cost is stated in the table, `docs/EVIDENCE-RULES.md` section 7 and `docs/DATA-SOURCES.md`. A lost tag is not
+  always the safe side: see the last decision below.
+- **Real texts used** are in the table's `checked`, with links, and in `tests/fixtures/fakery_claims.json`. For Portuguese
+  only a headline of a fakery claim was found, no `claimReviewed`; `checked` says so. Some fact-checkers' sites could not
+  be reached from the session, so some headlines are titles of search results.
+- **Known misses among the real texts** (the stated cost): "grabado con croma", "the same actor with a little dog", a
+  genuine picture said to be older than it is, and the headline "Hospital Staged".
+- **A claim given as a list or an object** was read as no claim, so the page kept its tag (found by the
+  evidence-auditor). `fetch.py` now keeps its texts in a field of their own (`claim_texts`), which only the match row
+  reads: an ordinary caption keeps its tag in any form, and claims mode's `FACTCHECK_RATED` does not change. A fetch
+  record written before this holds no such texts.
+- **HTML character references in the claim are also read decoded** ("l&#8217;IA"), which the normalisation of ratings
+  does not do. Look-alike letters are not (strict `xfail` in the audit's tests).
+- **No recorded `FACTCHECK_MATCH` was lost** (criterion 8, `tests/test_gates_factcheck_match.py`).
+- **A time claim can become easier to support** (found by the audit and the review; accepted by the maintainer on
+  2026-12-24, option A of the PR; ADR-0038 corrected). The ADR's Context said that each change except sections 1 and 4
+  makes a verdict harder to reach. For section 3 that is not always so. A `match` item against a time claim counts at most 2 unless it carries `FACTCHECK_MATCH` or `EARLIER_COPY`
+  (section 3 of the rules, clamp 1). So when the review loses its tag, a board with strong support for the time claim and
+  a signed capture can move from `UNVERIFIED` to `AUTHENTIC`. That is right for a genuine picture that was called fake,
+  and wrong for an old picture whose caption holds a listed word ("a protest was staged in London"). Pinned in
+  `tests/adversarial/test_board_m10_02_attacks.py`.
+
 ## Outcome
 
+`factcheck_rules.claims_fakery` finds the words of the rating table's new list `fakery_claims` (version 5, six languages)
+and of its AI and edit classes in the claim a review checked. `gates/match.py` (`review_class`) reads a false-context
+rating of such a claim as `ambiguous`, so it gives no tag and withholds the page's others. Rule and costs:
+`docs/EVIDENCE-RULES.md` section 7 and I32. Beyond the spec: match rows keep 500 characters of the claim, `fetch.py`
+keeps the texts of a claim given as a list or an object, and `scripts/dev/factcheck_tables.py` follows the rule.
+
 ## Follow-ups
+
+- (backlog) A review typed `"@type": "https://schema.org/ClaimReview"` is not found and leaves no note, so it withholds
+  nothing from its page's other reviews. Older than this task, reported by the evidence-auditor, not tested.
+- (backlog, for the maintainer) Whether starting patterns with a common ordinary sense ("was staged", "montage",
+  "монтаж*", "de ia", "manipulad*", "adulterad*") should be tied to a picture word.

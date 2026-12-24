@@ -12,8 +12,8 @@
 
 The first claims-mode pilot and the reviews of its tasks left open cases in which the rules count one source twice,
 read a rating as its opposite, or credit a page to the wrong site. Each change below makes a verdict harder to reach,
-except section 1 where the publisher is on the other side (see its cost) and section 4, which separates two sites that
-were read as one.
+except section 1 where the publisher is on the other side (see its cost), section 3 on a time claim (see its cost) and
+section 4, which separates two sites that were read as one.
 
 ## Decision
 
@@ -52,6 +52,12 @@ in the table's languages). The rule can only remove a tag. Its costs: an old pho
 photo shows fake ballots") gives no tag either; only the stored 500 characters of the claim are read; a fakery claim in
 other words is still read as before. Ratings of the classes `ai_generated` and `altered`, and claims mode's
 `FACTCHECK_RATED`, are unchanged.
+
+One more cost (found in M10-02; accepted by the maintainer on 2026-12-24): a match item against a time claim counts at
+most 2 unless it carries `FACTCHECK_MATCH` or `EARLIER_COPY`. Without the tag a time claim with strong support can
+therefore be `SUPPORTED`, and with a signed capture that fits it `AUTHENTIC` be reached, where the tag left the board
+`UNVERIFIED`. That is right for a genuine picture that was called fake, and wrong for an old picture whose caption holds
+a listed word ("a protest was staged in London"); such a picture should not have a signed capture that fits the claim.
 
 ### 4. A name with `ß` is its own site
 

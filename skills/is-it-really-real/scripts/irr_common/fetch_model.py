@@ -192,6 +192,9 @@ class ClaimReview(BaseModel):
     not http/https). `date_published` is the markup's `datePublished` when it is an ISO 8601
     date or date-time, as written. `image_urls` are the pictures the review itself names:
     `image` and `itemReviewed.appearance` (only an `ImageObject`), resolved like `<img src>`.
+    `claim_texts` (M10-02) holds the texts of a `claimReviewed` that is a list or an object, joined
+    with ` | ` and cut like `claim_reviewed`, which is null then; only the match row reads it, and
+    `FACTCHECK_RATED` does not. Null in records written before M10-02.
 
     It records what the page's markup states. Any site can publish such markup: it is not
     evidence that the publisher is a fact-checker, that the claim was made, that the rating is
@@ -203,6 +206,7 @@ class ClaimReview(BaseModel):
     url: str | None
     date_published: Annotated[str, Field(pattern=REVIEW_DATE_RE)] | None
     claim_reviewed: UntrustedText | None
+    claim_texts: UntrustedText | None = None
     rating: ReviewRating | None
     author: ReviewAuthor | None
     image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)]

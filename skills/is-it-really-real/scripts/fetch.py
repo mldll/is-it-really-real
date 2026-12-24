@@ -450,6 +450,28 @@ def _review_date(value: Any) -> str | None:
     return raw
 
 
+def _nested_texts(value: Any, depth: int = 0) -> list[str]:
+    """The texts of a JSON-LD value: itself, those of a list's first 20 entries, or an object's
+    `@value`, `name` and `text`, three levels deep; nothing for any other value."""
+    if depth > 3:
+        return []
+    if isinstance(value, list):
+        return [text for entry in value[:20] for text in _nested_texts(entry, depth + 1)]
+    if isinstance(value, dict):
+        named = [value.get(key) for key in ("@value", "name", "text")]
+        return [text for entry in named for text in _nested_texts(entry, depth + 1)]
+    text = _page_text(value, CLAIM_REVIEWED_CHARS)
+    return [] if text is None else [text.text]
+
+
+def _claim_texts(value: Any) -> UntrustedText | None:
+    """The texts of a `claimReviewed` that is a list or an object (M10-02), joined and cut; None
+    for a plain claim, which `claim_reviewed` holds, and when there is no text."""
+    if not isinstance(value, (list, dict)):
+        return None
+    return _page_text(" | ".join(_nested_texts(value)), CLAIM_REVIEWED_CHARS)
+
+
 def _claim_review(node: dict[str, Any], base: str) -> ClaimReview | None:
     """One ClaimReview object as its model, or None when a value breaks the model's limits."""
     rating_node = node.get("reviewRating")
@@ -488,6 +510,7 @@ def _claim_review(node: dict[str, Any], base: str) -> ClaimReview | None:
             url=_resolved(node.get("url"), base),
             date_published=_review_date(node.get("datePublished")),
             claim_reviewed=_page_text(node.get("claimReviewed"), CLAIM_REVIEWED_CHARS),
+            claim_texts=_claim_texts(node.get("claimReviewed")),
             rating=rating,
             author=author,
             image_urls=images[:MAX_REVIEW_IMAGE_URLS],

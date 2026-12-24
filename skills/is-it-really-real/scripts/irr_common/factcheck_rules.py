@@ -6,6 +6,8 @@ Three data files, each closed and dated: `data/factcheckers.json` (IFCN signator
 `data/factcheck-ratings.json` (rating classes over normalised text, several languages) and
 `data/factcheck-generic-slugs.json` (the last path segments that never name one article, and the
 minimum slug length, for the same-article rule of ADR-0031 section 2, M6-27).
+The rating table also lists the words that say a picture is fake, AI-made, edited or staged
+(`fakery_claims`, M10-02), read on the claim a review checked, not on its rating.
 `factcheck.py` uses them for display; the `FACTCHECK_MATCH` predicate of M5-04 and the
 `FACTCHECK_AI` and `FACTCHECK_EDIT` predicates of M6-18 (ADR-0030 section 3) decide with them.
 
@@ -16,6 +18,7 @@ class (an excluding or ambiguous word anywhere in the rating wins).
 """
 
 import functools
+import html
 import json
 import re
 import unicodedata
@@ -41,6 +44,7 @@ __all__ = [
     "TRUE_RATINGS",
     "Publisher",
     "SlugTable",
+    "claims_fakery",
     "classify_rating",
     "denies",
     "factcheckers_sha256",
@@ -67,6 +71,8 @@ ALTERED = "altered"  # FACTCHECK_EDIT (ADR-0030 section 3)
 RATING_CLASSES = frozenset(
     {FALSE_CONTEXT, ALTERED, AI_GENERATED, "satire", "mixed", "true", "ambiguous"}
 )
+# The languages of the ratings table; `fakery_claims` names no other.
+RATING_LANGUAGES = frozenset({"en", "es", "fr", "de", "pt", "uk"})
 # The whole ratings that support a text claim (M9-07, `states_true`), as `normalize_text` writes
 # them. "Correct attribution" is left out: it says who said something, not that it is true.
 TRUE_RATINGS = frozenset(
@@ -206,8 +212,35 @@ def _compile(by_language: dict[str, Any]) -> re.Pattern[str]:
     return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)")
 
 
+@dataclass(frozen=True)
+class RatingTable:
+    """`data/factcheck-ratings.json` compiled: the excluding classes in the table's order, one
+    pattern per class, the `denials` and `fakery_claims` patterns, and the file's sha256."""
+
+    excluding: tuple[str, ...]
+    classes: dict[str, re.Pattern[str]]
+    denials: re.Pattern[str]
+    fakery_claims: re.Pattern[str]
+    sha256: str
+
+
+def _fakery_patterns(found: object) -> dict[str, Any]:
+    """The table's `fakery_claims`, checked: lists of patterns under the table's languages, none
+    empty (`_compile` refuses an empty pattern)."""
+    if not isinstance(found, dict):
+        raise _broken(RATINGS_PATH, "has no `fakery_claims` patterns")
+    for language, patterns in found.items():
+        if language not in RATING_LANGUAGES:
+            raise _broken(RATINGS_PATH, f"names the language {language!r} in `fakery_claims`")
+        if not isinstance(patterns, list) or not patterns:
+            raise _broken(RATINGS_PATH, f"has no `fakery_claims` list for {language!r}")
+        if not all(isinstance(p, str) for p in patterns):
+            raise _broken(RATINGS_PATH, f"holds a `fakery_claims` pattern of {language!r}, no text")
+    return found
+
+
 @functools.cache
-def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], re.Pattern[str], str]:
+def _ratings() -> RatingTable:
     blob = RATINGS_PATH.read_bytes()
     data: Any = json.loads(blob)
     excluding = tuple(data["excluding"])
@@ -216,13 +249,18 @@ def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], re.Pattern[
         raise _broken(RATINGS_PATH, "names other classes than false_context and `excluding`")
     if not isinstance(data.get("denials"), dict):
         raise _broken(RATINGS_PATH, "has no `denials` patterns")
-    compiled = {name: _compile(by_language) for name, by_language in classes.items()}
-    return excluding, compiled, _compile(data["denials"]), sha256_bytes(blob)
+    return RatingTable(
+        excluding=excluding,
+        classes={name: _compile(by_language) for name, by_language in classes.items()},
+        denials=_compile(data["denials"]),
+        fakery_claims=_compile(_fakery_patterns(data.get("fakery_claims"))),
+        sha256=sha256_bytes(blob),
+    )
 
 
 def ratings_sha256() -> str:
     """The sha256 of `data/factcheck-ratings.json`."""
-    return _ratings()[3]
+    return _ratings().sha256
 
 
 def _normal_rating(text: str) -> str:
@@ -254,13 +292,35 @@ def classify_rating(text: object) -> str | None:
     clean = _normal_rating(text)
     if not clean:
         return None
-    excluding, compiled, denials, _ = _ratings()
-    for name in excluding:
-        if compiled[name].search(clean):
-            if name in (AI_GENERATED, ALTERED) and denials.search(clean):
+    table = _ratings()
+    for name in table.excluding:
+        if table.classes[name].search(clean):
+            if name in (AI_GENERATED, ALTERED) and table.denials.search(clean):
                 return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
-    return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
+    return FALSE_CONTEXT if table.classes[FALSE_CONTEXT].search(clean) else None
+
+
+def claims_fakery(text: object) -> bool:
+    """Whether the claim a review checked (`claimReviewed`) says that something is fake, AI-made,
+    edited or staged (ADR-0038 section 3): the text, normalised as a rating is, matches a pattern
+    of the classes `ai_generated` or `altered`, or of the table's `fakery_claims`, in any of its
+    languages, as written or with its HTML character references decoded (a site may escape its
+    markup: "l&#8217;IA"). A "false" rating of such a claim says that the picture is genuine, not
+    that its context is false.
+
+    True says only that the claim holds one of the words: "The photo shows fake ballots" does
+    too. False does not say that the claim is about a context: a fakery claim in other words
+    ("filmed in front of a green screen") is not found. False for a value that is not text."""
+    if not isinstance(text, str):
+        return False
+    spellings = {_normal_rating(text), _normal_rating(html.unescape(text))}
+    table = _ratings()
+    return any(
+        pattern.search(clean) is not None
+        for clean in spellings
+        for pattern in (table.classes[AI_GENERATED], table.classes[ALTERED], table.fakery_claims)
+    )
 
 
 def states_true(text: object) -> bool:
@@ -285,7 +345,7 @@ def denies(text: object) -> bool:
     not found."""
     if not isinstance(text, str) or len(text) > MAX_RATING_CHARS:
         return False
-    return _ratings()[2].search(_normal_rating(text)) is not None
+    return _ratings().denials.search(_normal_rating(text)) is not None
 
 
 @dataclass(frozen=True)
