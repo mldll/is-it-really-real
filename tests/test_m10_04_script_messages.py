@@ -251,15 +251,17 @@ def test_repeated_candidates_are_counted_once_and_the_named_top_fetches_all(
     assert {item.requested_url for item in doc.result.items} == set(urls)
 
 
-def test_a_candidate_whose_addresses_are_all_fetched_is_not_left_out(
+def test_a_candidate_that_pairs_fetched_addresses_anew_is_counted(
     tmp_path: Path, capsys: Capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Found by the audit: the third row adds no address, but gives the picture another page."""
     run = media_run(tmp_path, capsys)
     serve(monkeypatch, tmp_path)
-    page, picture = "https://s0.example.org/a", "https://s0.example.org/p.jpg"
-    rel = revsearch_record(run, [(page, picture), (page, None), (page, picture + "?2")])
-    doc, _, _ = fetch_cli(run, capsys, "--candidates", rel, "--top", "1")
-    assert doc.warnings == ["1 of 2 candidates not fetched (--top 1): run again with --top 3"]
+    page, other, picture = (f"https://s0.example.org/{name}" for name in ("a", "b", "p.jpg"))
+    rows = [(page, None), (other, picture), (page, picture), (other, picture)]
+    rel = revsearch_record(run, [*rows])
+    doc, _, _ = fetch_cli(run, capsys, "--candidates", rel, "--top", "2")
+    assert doc.warnings == ["1 of 3 candidates not fetched (--top 2): run again with --top 3"]
 
 
 def test_the_advice_never_names_a_top_that_fetch_refuses(

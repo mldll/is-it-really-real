@@ -1093,23 +1093,21 @@ def _call_urls(groups: list[list[Request]]) -> int:
 def left_out(groups: list[list[Request]], top: int) -> str | None:
     """The warning for the candidates after the first `top`, or None when none is left out.
 
-    Only a candidate that adds a URL to those before it is counted (an index reports a page once
-    per claim it reviews): fetching the others again would bring nothing. The `--top` named is the
-    smallest that leaves none out: the number of candidates, or more when repeated rows come
+    A candidate with the same page and picture as an earlier one (an index reports a page once per
+    claim it reviews) is counted once, at its first row. One that pairs addresses fetched for
+    others is counted: it can give its picture a page (`page_origin_basis`), or a page alone its
+    page pictures. The `--top` named is the smallest that leaves none out: the number of candidates, or more when repeated rows come
     before the last new one. A call takes at most MAX_URLS URLs: when that `--top` would be
     refused, the largest that is not is named, if it fetches more than this call.
     """
-    seen: set[str] = set()
-    adding: list[int] = []
+    first: dict[tuple[tuple[str, bool], ...], int] = {}
     for row, group in enumerate(groups, start=1):
-        urls = {request.url for request in group}
-        if urls - seen:
-            adding.append(row)
-            seen |= urls
-    missing = [row for row in adding if row > top]
+        if group:
+            first.setdefault(tuple((r.url, r.image) for r in group), row)
+    missing = [row for row in first.values() if row > top]
     if not missing:
         return None
-    told = f"{len(missing)} of {len(adding)} candidates not fetched (--top {top}): "
+    told = f"{len(missing)} of {len(first)} candidates not fetched (--top {top}): "
     fits = [row for row in missing if row <= MAX_URLS and _call_urls(groups[:row]) <= MAX_URLS]
     if len(fits) == len(missing):
         return f"{told}run again with --top {fits[-1]}"

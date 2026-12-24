@@ -69,7 +69,7 @@ Other defaults of `--top`; the text of the references; media-mode notes.
 - **Names the resolver cannot encode** (`https://a..b.org/`, a label over 63 characters) stopped a batch the same way
   (`getaddrinfo` raises `UnicodeError`), so they are "invalid URL" too.
 - **Repeated candidates (item 2).** `--top` still counts the record's rows, so what a call fetches is unchanged. The
-  counts are of candidates that add a URL (the API lists a page once per claim it reviews); the `--top` named is the smallest
+  counts are of distinct candidates, by page and picture (the API lists a page once per claim it reviews); the `--top` named is the smallest
   that leaves none out, which with repeated rows can be more than the number of candidates.
 - **More than one call can fetch (item 2).** A reverse search holds up to 200 candidates of two URLs each, a call takes 50
   URLs: the warning then names the largest `--top` that is not refused, if any, and `--url` for the rest
