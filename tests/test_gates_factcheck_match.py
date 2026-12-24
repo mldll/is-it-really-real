@@ -7,15 +7,20 @@ hashes), the review's picture, its rating and its publisher. The pipeline from a
 page to a verdict is `tests/test_factcheck_match_pipeline.py`.
 """
 
+import json
+import re
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from irr_common.board_gates import GateTag
 from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
 from irr_common.gates import match as match_gates
 from irr_common.match_model import MatchCandidate
 from irr_common.rundir import RunDir
 
+from tests.fixtures.factcheck_fixtures import PAGE_RATINGS, PAGE_URLS, page_bytes
 from tests.gate_records import RUN_ID, SUBJECT, evaluate, make_run
 
 SCHEMA = "irr.match/1"
@@ -313,7 +318,7 @@ def test_other_pointers_give_no_tags(run: RunDir, pointer: str | None) -> None:
 
 
 def test_a_malformed_review_is_a_predicate_error(run: RunDir) -> None:
-    bad = row(review(claim="x" * 201))  # longer than a row keeps
+    bad = row(review(claim="x" * 501))  # longer than a row keeps
     found = evaluate(run, SCHEMA, record(bad), pointer=POINTER)
     assert found.tags == frozenset()
     assert found.warnings
@@ -491,3 +496,137 @@ def test_q13_a_named_row_whose_index_names_another_picture_gives_no_tag(run: Run
     rows = named_row(review("Old photo", images=[SECOND]), review("Old photo", images=[NAMED]),
                      index=0)  # fmt: skip
     assert not factcheck(run, rows)
+
+
+# --- M10-02: a "false" rating of a claim of fakery (ADR-0038 section 3, invariant I32) -----------
+
+FAKERY = "The photo of the celebration is fake"
+FACTCHECK = {C.FACTCHECK_MATCH, C.FACTCHECK_AI, C.FACTCHECK_EDIT}
+# Per language: a "false" rating, a claim that the picture is fake, a claim about its context.
+BY_LANGUAGE = {
+    "en": ("False", "The photo was created with AI", "The photo shows the flood of May 2026"),
+    "es": ("Falso", "La foto es un montaje", "La foto muestra la inundación de esta semana"),
+    "fr": ("Faux", "Cette photo est une mise en scène", "La photo montre Paris en février 2026"),
+    "de": ("Falsch", "Das Foto sei inszeniert", "Ein Foto zeige das Hochwasser vom Januar 2026"),
+    "pt": ("Falso", "A foto é uma montagem", "Foto mostra enchente nesta semana"),
+    "uk": ("Неправда", "Фото згенероване ШІ", "Світлина показує повінь цього тижня"),
+}
+
+
+@pytest.mark.parametrize("language", sorted(BY_LANGUAGE))
+def test_a_false_rating_of_a_fakery_claim_gives_no_tag(run: RunDir, language: str) -> None:
+    rating, fakery, ordinary = BY_LANGUAGE[language]
+    assert tags_of(run, row(review(rating, claim=fakery))) == {C.NEAR_DUP}
+    assert tags_of(run, row(review(rating, claim=ordinary))) == {C.NEAR_DUP, C.FACTCHECK_MATCH}
+
+
+def test_the_correctiv_wording_gives_no_tag(run: RunDir) -> None:
+    """Correctiv, 2026-08-11 (B-343): a genuine photo said to be manipulated with AI."""
+    page = "https://correctiv.org/faktencheck/2026/08/11/keine-ki-foto-von-voigt-ist-echt/"
+    claim = (
+        "Ein Foto mit Mario Voigt, Michael Kretschmer und Sven Schulze sei mit Künstlicher "
+        "Intelligenz manipuliert worden."
+    )
+    fields = {"page_url": page, "page_final_url": page}
+    assert tags_of(run, row(review("Falsch", url=page, claim=claim), **fields)) == {C.NEAR_DUP}
+    other = review("Falsch", url=page, claim="Ein Foto zeige das Treffen vom August 2026")
+    assert factcheck(run, row(other, **fields))
+
+
+@pytest.mark.parametrize("images", [None, [LEAD]], ids=["no-picture", "named-picture"])
+def test_a_fakery_review_withholds_the_pages_other_review(
+    run: RunDir, images: list[str] | None
+) -> None:
+    caption, fakery = review("False", images=images), review("False", claim=FAKERY)
+    assert factcheck(run, row(caption, review("False")))
+    assert tags_of(run, row(caption, fakery)) == {C.NEAR_DUP}
+    assert tags_of(run, row(fakery, caption)) == {C.NEAR_DUP}
+
+
+def test_a_fakery_review_withholds_the_tag_of_a_named_picture(run: RunDir) -> None:
+    named = review(images=[NAMED])
+    assert factcheck(run, named_row(named, review(images=[SECOND])))
+    assert not factcheck(run, named_row(named, review(images=[SECOND], claim=FAKERY)))
+    assert not factcheck(run, named_row(review(images=[NAMED], claim=FAKERY)))
+
+
+@pytest.mark.parametrize(
+    ("rating", "tag"),
+    [("AI-generated", C.FACTCHECK_AI), ("False: AI-generated image", C.FACTCHECK_AI),
+     ("Altered", C.FACTCHECK_EDIT), ("Doctored photo", C.FACTCHECK_EDIT)],
+)  # fmt: skip
+def test_an_ai_or_edit_rating_keeps_its_tag_on_a_fakery_claim(
+    run: RunDir, rating: str, tag: GateTag
+) -> None:
+    for claim in (FAKERY, "The photo is AI-generated", CLAIM):
+        assert tags_of(run, row(review(rating, claim=claim))) == {C.NEAR_DUP, tag}
+
+
+def test_a_review_without_a_claim_is_read_as_before(run: RunDir) -> None:
+    for rating, expected in (("False", {C.FACTCHECK_MATCH}), ("Altered", {C.FACTCHECK_EDIT})):
+        silent = {**review(rating), "claim_reviewed": None}
+        assert tags_of(run, row(silent)) == {C.NEAR_DUP} | expected
+
+
+def test_every_stored_character_of_the_claim_is_read(run: RunDir) -> None:
+    """A row keeps what `fetch.py` stores (500 characters); a word cut off after them is not
+    read (the stated cost)."""
+    from irr_common.fetch_model import CLAIM_REVIEWED_CHARS
+
+    long = ("A photo of the square. " * 40)[: CLAIM_REVIEWED_CHARS - 5] + " fake"
+    assert len(long) == CLAIM_REVIEWED_CHARS
+    assert not factcheck(run, row(review(claim=long)))
+    assert factcheck(run, row(review(claim=long[: CLAIM_REVIEWED_CHARS - 5])))
+
+
+_TEXTS = st.sampled_from(
+    ["False", "Falsch", "Old photo", "Altered", "AI-generated", "Mixture", "True", "Fake",
+     "Unproven", "not", "wrongly", FAKERY, CLAIM, "Das Foto sei inszeniert", "montage", ""]
+)  # fmt: skip
+_REVIEWS = st.lists(
+    st.tuples(_TEXTS | st.text(max_size=30), st.none() | _TEXTS | st.text(max_size=30)),
+    min_size=1,
+    max_size=4,
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(reviews=_REVIEWS, named=st.booleans())
+def test_the_rule_only_ever_removes_a_tag(
+    reviews: list[tuple[str, str | None]], named: bool
+) -> None:
+    """Criterion 6: for any ratings and claims, the fact-check tags with the rule are a subset of
+    those without it, and only `FACTCHECK_MATCH` is ever lost."""
+    listed = [
+        {**review(rating), "claim_reviewed": None if claim is None else text(claim)}
+        for rating, claim in reviews
+    ]
+    make = named_row if named else row
+    candidate = MatchCandidate.model_validate(make(*listed))
+    document = {"result": record(row())}
+
+    def found() -> set[GateTag]:
+        return {
+            tag
+            for tag, wanted in match_gates.FACTCHECK_TAGS.items()
+            if match_gates.factcheck_review(candidate, document, wanted) is not None
+        }
+
+    after = found()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(match_gates, "claims_fakery", lambda _text: False)
+        before = found()
+    assert after <= before
+    assert before - after <= {C.FACTCHECK_MATCH}
+
+
+@pytest.mark.parametrize("name", sorted(PAGE_URLS))
+def test_every_review_of_the_recorded_pages_keeps_its_class(name: str) -> None:
+    """Criterion 8: no claim on a recorded page is one of fakery, so no recorded
+    `FACTCHECK_MATCH` is lost (`tests/test_factcheck_real_pages.py` holds the tags)."""
+    from irr_common.factcheck_rules import claims_fakery
+
+    markup = page_bytes(name).decode("utf-8")
+    claims = re.findall(r'"claimReviewed":\s*("(?:[^"\\]|\\.)*")', markup)
+    assert len(claims) >= len(PAGE_RATINGS[name])
+    assert not any(claims_fakery(json.loads(claim)) for claim in claims)

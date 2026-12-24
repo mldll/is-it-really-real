@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.fetch_model import (
+    CLAIM_REVIEWED_CHARS,
     MAX_CLAIM_REVIEWS,
     MAX_REVIEW_IMAGE_URLS,
     REVIEW_DATE_RE,
@@ -109,13 +110,15 @@ class LocalDifference(BaseModel):
     mask: InputRef
 
 
-PAGE_REVIEW_CLAIM_CHARS = 200  # a review's `claim_reviewed` as a row keeps it (M5-04)
+# A review's `claim_reviewed` as a row keeps it: all `fetch.py` stores (200 until M10-02), because
+# the fact-check tags read it for claims of fakery (ADR-0038 section 3).
+PAGE_REVIEW_CLAIM_CHARS = CLAIM_REVIEWED_CHARS
 
 
 class PageClaimReview(BaseModel):
     """One ClaimReview of the page a row's picture came from, as `match.py` copies it from the
     page's fetch item (ADR-0026 section 6, M5-04): the review's own URL, its rating texts, the
-    claim it rates (cut to 200 characters), its date and the pictures it names. Every text is
+    claim it rates (cut to 500 characters), its date and the pictures it names. Every text is
     the page's markup, untrusted. It records what the page states, not that the publisher is a
     fact-checker, that the rating is right, or that it is about this picture."""
 

@@ -55,7 +55,11 @@ from irr_common.factcheck_rules import (  # noqa: E402 - needs the sys.path inse
 )
 from irr_common.fetch_model import RATING_CHARS  # noqa: E402 - needs the sys.path insert
 from irr_common.firstseen_model import tie_url  # noqa: E402 - needs the sys.path insert
-from irr_common.gates.match import factcheck_review, names_page  # noqa: E402 - needs the sys.path insert
+from irr_common.gates.match import (  # noqa: E402 - needs the sys.path insert
+    factcheck_review,
+    names_page,
+    review_class,
+)
 from irr_common.match_model import (  # noqa: E402 - needs the sys.path insert
     NEAR_DUP_CLASSES,
     MatchCandidate,
@@ -198,7 +202,7 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
     texts = [t.text if t is not None else None for t in found]
     if any(len(t or "") >= RATING_CHARS for t in texts):
         return "a rating was cut"
-    classes = [classify_rating(t) for t in texts]
+    classes = [review_class(r) for r in reviews]  # a "false" fakery claim: ambiguous (M10-02)
     excluding = [c for c in classes if c is not None and c != FALSE_CONTEXT]
     if excluding:
         return f"an excluding rating ({excluding[0]})"

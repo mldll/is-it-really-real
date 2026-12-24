@@ -572,3 +572,19 @@ def test_a_page_quoted_by_text_and_by_claim_review_is_one_group(claims: Run) -> 
     report = claims.verdict()
     assert report.scores["C1"] == pytest.approx(-math.log(4))
     assert report.claims["C1"] == "UNVERIFIED"
+
+
+def test_a_false_rating_of_a_fakery_claim_still_counts_in_claims_mode(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """M10-02, criterion 7 (ADR-0038 section 3): the rule reads a picture's match row only. A text
+    claim "the photo is fake" that a fact-checker rates "False" is contradicted by that rating."""
+    claimed = f"The photo is fake: {CLAIMED}"
+    run = post_run(tmp_path, capsys)
+    argv = ["claim", "add", "--run", str(run.path), "--kind", "number"]
+    ok([*argv, "--text", f"{CLAIMED}.", "--span", SPAN_POST], capsys)
+    url = FALSE_URL
+    record, _ = fetch_url(run, tmp_path, url, page(markup("False", claimed), body=BODIES[url]))
+    ok(read_argv(run, record, claimed, "--pointer", REVIEW, direction="contradicts",
+                 strength=10), capsys)  # fmt: skip
+    assert load_board(run).evidence[-1].gate_tags == [GateTag.FACTCHECK_RATED]

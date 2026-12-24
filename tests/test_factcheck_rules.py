@@ -19,6 +19,7 @@ from irr_common.factcheck_rules import (
     FACTCHECKERS_PATH,
     RATINGS_PATH,
     SITES_PATH,
+    claims_fakery,
     classify_rating,
     load_sites,
     publisher_for,
@@ -36,6 +37,10 @@ from tests.fixtures.factcheck_fixtures import (
 TABLE: dict[str, Any] = json.loads(FACTCHECKERS_PATH.read_text(encoding="utf-8"))
 RATINGS: dict[str, Any] = json.loads(RATINGS_PATH.read_text(encoding="utf-8"))
 ANSWER: dict[str, Any] = json.loads(IFCN_ANSWER.read_text(encoding="utf-8"))
+# Claims real reviews checked (M10-02): of fakery, of fakery in other words, ordinary ones.
+REAL_CLAIMS: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "fakery_claims.json").read_text(encoding="utf-8")
+)
 PUBLISHERS: dict[str, dict[str, Any]] = {entry["name"]: entry for entry in TABLE["publishers"]}
 # The table's order (ADR-0030 section 3, M6-18): the classes that give no tag first, then
 # `ai_generated` (FACTCHECK_AI), then `altered` (FACTCHECK_EDIT).
@@ -504,7 +509,7 @@ def test_checked_names_m7_06_and_the_four_labels() -> None:
     assert "M7-06" in line
     for label in ("Nothing New", "Predates It", "AI Made It", "AI Clip"):
         assert label in line, label
-    assert RATINGS["version"] == 4
+    assert RATINGS["version"] == 5
 
 
 @pytest.mark.parametrize(
@@ -584,8 +589,20 @@ def test_the_table_hashes_name_the_files() -> None:
         (lambda d: d.pop("denials"), "no `denials`"),
         (lambda d: d["classes"]["altered"].update({k: [] for k in d["classes"]["altered"]}),
          "empty pattern list"),
+        # M10-02, criterion 9: `fakery_claims` holds the table's languages and no empty pattern.
+        (lambda d: d.pop("fakery_claims"), "no `fakery_claims`"),
+        (lambda d: d.update(fakery_claims={}), "empty pattern list"),
+        (lambda d: d["fakery_claims"].update(it=["finto"]), "the language 'it'"),
+        (lambda d: d["fakery_claims"].update(de=[]), "no `fakery_claims` list for 'de'"),
+        (lambda d: d["fakery_claims"].update(de="ki"), "no `fakery_claims` list for 'de'"),
+        (lambda d: d["fakery_claims"]["de"].append(""), "the pattern ''"),
+        (lambda d: d["fakery_claims"]["de"].append("*"), "the pattern '\\*'"),
+        (lambda d: d["fakery_claims"]["de"].append("Fake"), "the pattern 'Fake', not normalised"),
+        (lambda d: d["fakery_claims"]["de"].append(None), "pattern of 'de', no text"),
     ],
-    ids=["empty-denials", "no-denials", "empty-class"],
+    ids=["empty-denials", "no-denials", "empty-class", "no-fakery", "empty-fakery",
+         "fakery-language", "fakery-empty-list", "fakery-no-list", "fakery-empty-pattern",
+         "fakery-star", "fakery-upper-case", "fakery-no-text"],
 )  # fmt: skip
 def test_a_table_with_an_empty_list_is_a_broken_install(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: Any, message: str
@@ -642,3 +659,78 @@ def test_the_true_ratings_are_written_as_compared() -> None:
 )  # fmt: skip
 def test_denies_finds_the_tables_denials(rating: object, expected: bool) -> None:
     assert factcheck_rules.denies(rating) is expected
+
+
+# --- M10-02: claims of fakery (ADR-0038 section 3) --------------------------------------------
+
+
+def _real(kind: str) -> list[str]:
+    return [entry["text"] for entry in REAL_CLAIMS[kind]]
+
+
+@pytest.mark.parametrize("claim", _real("fakery"))
+def test_a_real_claim_of_fakery_is_found(claim: str) -> None:
+    assert claims_fakery(claim)
+    assert claims_fakery(claim.upper())
+
+
+@pytest.mark.parametrize("claim", _real("ordinary"))
+def test_an_ordinary_real_claim_is_not_one(claim: str) -> None:
+    assert not claims_fakery(claim)
+
+
+@pytest.mark.parametrize("claim", _real("fakery_missed"))
+def test_a_claim_of_fakery_in_other_words_is_not_found(claim: str) -> None:
+    """The stated cost of ADR-0038 section 3, on real claims."""
+    assert not claims_fakery(claim)
+
+
+def _fakery_cases() -> list[tuple[str, str]]:
+    return [(lang, p) for lang, patterns in RATINGS["fakery_claims"].items() for p in patterns]
+
+
+@pytest.mark.parametrize(("language", "pattern"), _fakery_cases())
+def test_every_fakery_pattern_is_found_as_a_whole_word(language: str, pattern: str) -> None:
+    text = pattern.removesuffix("*")
+    assert normalize_text(text) == text
+    for variant in (text, text.upper(), f"\u00ab{text}\u00bb.", f"x {text} x"):
+        assert claims_fakery(variant), variant
+    if pattern.endswith("*"):
+        assert claims_fakery(f"{text}x")
+
+
+def test_the_fakery_list_covers_every_language_of_the_table_once() -> None:
+    for kind in ("fakery", "ordinary"):  # each compared with real claims of both kinds
+        assert {
+            entry["language"] for entry in REAL_CLAIMS[kind]
+        } == factcheck_rules.RATING_LANGUAGES
+    assert set(RATINGS["fakery_claims"]) == factcheck_rules.RATING_LANGUAGES
+    assert set(RATINGS["classes"]["false_context"]) == factcheck_rules.RATING_LANGUAGES
+    for patterns in RATINGS["fakery_claims"].values():
+        assert len(patterns) == len(set(patterns))
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Protesters staged a sit-in outside parliament",  # "staged" alone is no claim of fakery
+        "The band staged photographs of the war in a museum show, visitors say",
+        "Bearbeitung der Anträge in der Montagehalle", "Fakten zur Impfung",  # parts of words
+        "The minister left the stage", "Unedited footage", "A fakery", "", "   ", None, 5, ["fake"],
+    ],
+)  # fmt: skip
+def test_what_is_no_claim_of_fakery(claim: object) -> None:
+    assert not claims_fakery(claim)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The photo is AI-generated", "A doctored photo", "Deepfake of the president",  # the classes
+        "The photo is fa\u200bke", "\uff26\uff21\uff2b\uff25 photo", "The photo was\nstaged",
+        "The photo shows fake ballots",  # the stated cost: a caption that holds a listed word
+        "x " * 1500 + "fake",  # no length limit: the caller's text is bounded already
+    ],
+)  # fmt: skip
+def test_claims_of_fakery_are_normalised_as_ratings_are(claim: str) -> None:
+    assert claims_fakery(claim)

@@ -56,6 +56,12 @@ ADR-0030 section 3 (M6-18): `FACTCHECK_AI` and `FACTCHECK_EDIT` under every cond
 `FACTCHECK_MATCH`, with R's rating in the class `ai_generated` (`FACTCHECK_AI`) or `altered`
 (`FACTCHECK_EDIT`) instead of `false_context`; each tag's excluding classes are every other
 class of the table (`factcheck_rules.RATING_CLASSES`), so the three tags never meet on one row.
+
+ADR-0038 section 3 (M10-02): a review rated `false_context` whose `claimReviewed` says that the
+picture is fake, AI-made, edited or staged (`factcheck_rules.claims_fakery`) is read as
+`ambiguous` (`review_class`): "false" then says that the picture is genuine. It gives no tag and
+withholds those of the page's other reviews, so the rule only ever removes a tag.
+
 A border overlay row (`overlay: true`, ADR-0030 section 1) is `near_duplicate` and counts as
 any `NEAR_DUP` class.
 """
@@ -81,6 +87,7 @@ from irr_common.factcheck_rules import (
     FALSE_CONTEXT,
     RATING_CLASSES,
     Publisher,
+    claims_fakery,
     classify_rating,
     factcheckers_sha256,
     generic_slugs_sha256,
@@ -102,6 +109,7 @@ __all__ = [
     "match_tags",
     "names_page",
     "page_origin",
+    "review_class",
     "row_origin",
     "same_article",
 ]
@@ -198,6 +206,18 @@ def _rating(review: PageClaimReview) -> str | None:
     """The review's rating text: `alternateName`, else `name` (ADR-0026 section 6)."""
     found = review.rating_alternate_name or review.rating_name
     return found.text if found is not None else None
+
+
+def review_class(review: PageClaimReview) -> str | None:
+    """The class the fact-check tags read for one review of a row: its rating's
+    (`classify_rating`), except that a `false_context` rating of a claim of fakery
+    (`claims_fakery`) is `ambiguous` (ADR-0038 section 3). Only the claim's stored characters are
+    read; a review without `claimReviewed` keeps its rating's class."""
+    found = classify_rating(_rating(review))
+    claim = review.claim_reviewed
+    if found == FALSE_CONTEXT and claim is not None and claims_fakery(claim.text):
+        return "ambiguous"
+    return found
 
 
 def _tables_installed(document: Mapping[str, Any]) -> bool:
@@ -323,7 +343,7 @@ def factcheck_review(
         return None
     if any(len(_rating(r) or "") >= RATING_CHARS for r in reviews):
         return None  # a rating cut by fetch.py: an excluding word may have been cut off
-    classes = [classify_rating(_rating(r)) for r in reviews]
+    classes = [review_class(r) for r in reviews]
     if any(c in RATING_CLASSES - {wanted} for c in classes):
         return None  # a page that also rates the picture otherwise is no clear verdict
     publisher = publisher_for(candidate.page_final_url)

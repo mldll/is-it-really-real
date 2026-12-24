@@ -132,13 +132,16 @@ several languages, but its denials (words such as "wrongly labelled" that keep a
 from giving a tag) are English only: a denial in another language is read as an AI or edit rating
 (stated cost, ADR-0030 section 11). A plain "false" rating, in any language of the table (such as
 "False", "Falsch", "Faux" or "Falso"), is read as false context: the class of a review that debunks the
-picture's stated time, place or event. A review that rates as false the claim that a genuine
-picture is fake, AI-made or edited is read the same way, because the table reads the rating, not
-the claim the review rated. Such a review, on a page that shows a near-duplicate of the picture,
-can then give `FACTCHECK_MATCH` against the picture's stated context, so the agent has to check what
-the review rated before citing it (stated cost, decided by the maintainer on 2026-12-11 for the
-first release; seen in the benchmark's genuine item, where no tag arose: its review page carried no
-ClaimReview markup and its picture matched only as a crop).
+picture's stated time, place or event. When the claim the review checked (`claimReviewed`) says that
+the picture is fake, AI-made, edited or staged, "false" means the opposite, that the picture is
+genuine: such a review gives no `FACTCHECK_MATCH`, and withholds it from the page's other reviews
+(ADR-0038 section 3). The words are the table's AI and edit patterns and its list `fakery_claims`, in
+its six languages; the table's `checked` names the real claims they were compared with (for Portuguese
+only a headline of a fakery claim was found). Stated costs: a claim of fakery in other words ("filmed
+in front of a green screen"), one the page does not state in its markup, or a word cut off after the
+stored 500 characters is still read as false context, so the agent has to check what the review rated
+before citing it; and an old photo whose caption holds a listed word ("the photo shows fake ballots")
+gives no tag.
 
 ## Models (optional)
 

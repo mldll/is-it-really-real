@@ -244,7 +244,11 @@ aside), or the same article slug on the same fact-checker with the same query (t
 `hoax-alert.leadstories.com/...`; a generic last segment such as `index.html`, `amp` or
 `comment-page-2`, or one under 12 characters once decoded, is no slug). One slug under another path of the same fact-checker (`/2025/<slug>`,
 `/2026/<slug>`) also counts as the same page, so check that the review's claim is about this
-picture. A review of another article lends nothing to a body picture,
+picture. A "false" rating of the claim that the picture is fake, AI-made, edited or staged gives
+no tag, and neither does any other review of that page: it says that the picture is genuine. The
+rule finds listed words only, so read what the review checked: a claim of fakery in other words
+("filmed in front of a green screen") can still give `FACTCHECK_MATCH`; do not cite that one. A
+review of another article lends nothing to a body picture,
 and a match record written before this rule (no `factcheck_slugs_sha256` in its `tools`) gets
 no tag by the slug: run `match.py` again onto a new path. A rating
 of AI generation gives `FACTCHECK_AI` (supports `H:ai_generated`, decides `AI_GENERATED` alone),

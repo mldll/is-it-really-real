@@ -43,7 +43,7 @@ Rows with the same body are compared once per call.
 
 A row whose picture came from a fetched page that may stand for it (basis `listed` or
 `engine`) also carries what the page states about itself (M5-04, ADR-0026 section 6): its
-ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters; whether they are
+ClaimReview objects (`page_claim_reviews`, the claim cut to 500 characters; whether they are
 all of the page's, `page_claim_reviews_complete`), its lead pictures
 (`page_lead_image_urls`), its final URL (`page_final_url`) and the URL requested for the
 picture (`image_requested_url`); `tools` records the hashes of the fact-checker, rating
