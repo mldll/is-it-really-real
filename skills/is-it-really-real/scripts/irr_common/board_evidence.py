@@ -956,11 +956,11 @@ def _required_origin(
 
 
 def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
-    """The `domain:` origins (`origin.named_site`) that fetch items requested on `requested_domain` were
-    redirected to (final URL on another registrable domain), across the run's recorded
-    `irr.fetch/1` outputs. More than one makes the requested domain a redirect hub (a link
-    shortener, an aggregator, an open redirect; B-091, ADR-0023 section 1.7), whose redirects link
-    nothing."""
+    """The `domain:` origins (`origin.named_site`) that fetch items requested on
+    `requested_domain` were redirected to (final URL on another registrable domain), across the
+    run's recorded `irr.fetch/1` outputs. More than one makes the requested domain a redirect hub
+    (a link shortener, an aggregator, an open redirect; B-091, ADR-0023 section 1.7), whose
+    redirects link nothing."""
     finals: set[str] = set()
     for _, result in recorded_fetch_results(run):
         for item in result.items:
