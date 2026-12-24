@@ -6,7 +6,7 @@
 
 **Is it real, edited, AI-made, or just out of context?**
 
-> **Status: v0.2.0.** The install command below follows releases: `npx skills update` brings the next one, never unreleased work.
+> **Status: v0.3.0.** The install command below follows releases: `npx skills update` brings the next one, never unreleased work.
 
 An agent skill that checks whether a photo or video is what it claims to be, and shows its
 evidence. Give your coding agent an image or a video plus the claim that came with it

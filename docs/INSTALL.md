@@ -43,7 +43,7 @@ skills, which are marked internal and not offered for installation.
 npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real
 ```
 
-`#stable` names the branch `stable`, which points at the latest release (`v0.2.0` now) and moves
+`#stable` names the branch `stable`, which points at the latest release (`v0.3.0` now) and moves
 only when a release is made. The quotes keep a shell from reading `#` as the start of a comment.
 
 | Form | What it does |
@@ -51,7 +51,7 @@ only when a release is made. The quotes keep a shell from reading `#` as the sta
 | `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real` | installs the latest release into the current project (`./<agent folder>/skills/`) |
 | `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real -g` | installs for the user (`~/<agent folder>/skills/`), for every project |
 | `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real -a claude-code -a codex` | installs only for the named agents (names in section 3) |
-| `npx skills add mldll/is-it-really-real@v0.2.0 --skill is-it-really-real` | installs the release `v0.2.0` exactly, for a reproducible setup |
+| `npx skills add mldll/is-it-really-real@v0.3.0 --skill is-it-really-real` | installs the release `v0.3.0` exactly, for a reproducible setup |
 | `npx skills add mldll/is-it-really-real --skill is-it-really-real` | installs the latest commit of `main`: unreleased work, for testing it |
 | `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real --copy` | copies the folder into each agent's folder instead of linking it |
 | `npx skills add mldll/is-it-really-real --list` | lists the skills offered, without installing |
@@ -60,7 +60,7 @@ By default the CLI keeps one copy in `.agents/skills/is-it-really-real/` (`~/.ag
 with `-g`) and links each agent's folder to it (a symlink; on Windows a directory junction, which
 needs no special rights; where a link fails, the CLI copies instead). `--copy` gives each agent
 its own copy. The skill works either way. The flags combine, for example
-`npx skills add mldll/is-it-really-real@v0.2.0 --skill is-it-really-real -g -a codex --copy`.
+`npx skills add mldll/is-it-really-real@v0.3.0 --skill is-it-really-real -g -a codex --copy`.
 
 ## 3. Where each agent keeps skills
 
@@ -80,7 +80,7 @@ For an agent the CLI does not list, or without Node.js: copy the folder `skills/
 of a checkout or a release archive into the agent's skills folder, keeping its name.
 
 ```bash
-git clone --depth 1 --branch v0.2.0 https://github.com/mldll/is-it-really-real.git
+git clone --depth 1 --branch v0.3.0 https://github.com/mldll/is-it-really-real.git
 mkdir -p ~/.claude/skills
 cp -R is-it-really-real/skills/is-it-really-real ~/.claude/skills/
 ```
@@ -153,7 +153,7 @@ What "new" means depends on how the skill was added:
 |---|---|
 | `#stable` | the latest release |
 | no ref (`mldll/is-it-really-real`) | the latest commit of `main`, released or not |
-| a tag (`@v0.2.0`) | nothing: the install stays on that tag; install a later release with `add` and its tag |
+| a tag (`@v0.3.0`) | nothing: the install stays on that tag; install a later release with `add` and its tag |
 
 **Do not update in the middle of a run.** A run belongs to one skill version: the board's checks
 and tables come from the installed folder, and an update under a run makes `board.py check`
