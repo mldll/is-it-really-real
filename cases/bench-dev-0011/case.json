@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0011",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "social media",
+    "date": "2026-12-14",
+    "language": "es",
+    "region": "ES",
+    "text": "Bill Gates lanza un ultimátum escalofriante en su blog Gates Notes: “Disfrutad de vuestra última Navidad antes de que todo cambie”."
+  },
+  "prompt": "¿Es verdad? Se publicó en redes sociales en diciembre de 2026: \"Bill Gates lanza un ultimátum escalofriante en su blog Gates Notes: “Disfrutad de vuestra última Navidad antes de que todo cambie”.\"",
+  "factchecks": [
+    {
+      "url": "https://www.newtral.es/carta-bill-gates-navidad-todo-cambie/20261217/",
+      "publisher": "Newtral",
+      "published": "2026-12-17",
+      "rating": "Falso"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The review found no record of such a letter, and the foundation told it that the letter is false."
+  },
+  "known_limits": [],
+  "notes": "Text as the review quotes it. The review names social media in general and dates the spread from 13-14 December, so post.date is approximate and the prompt gives only the month. The review says Snopes also rated the letter false. First review read: 2026-12-17."
+}

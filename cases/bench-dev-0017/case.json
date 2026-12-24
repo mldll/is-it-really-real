@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0017",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "gov.uk",
+    "date": "2026-11-25",
+    "language": "en",
+    "region": "GB",
+    "text": "The Competition and Markets Authority (CMA) has fined Firmenich, Givaudan and International Flavors & Fragrances (IFF) a total of £85 million for breaking competition law."
+  },
+  "prompt": "Is this true? It was posted on gov.uk on 25 November 2026: \"The Competition and Markets Authority (CMA) has fined Firmenich, Givaudan and International Flavors & Fragrances (IFF) a total of £85 million for breaking competition law.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.gov.uk/government/news/major-fragrance-suppliers-fined-85-million-by-the-cma-for-illegal-collusion",
+      "publisher": "Competition and Markets Authority",
+      "published": "2026-11-25"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The authority's press release announces the fine."
+  },
+  "known_limits": [],
+  "notes": "Text of the release itself."
+}

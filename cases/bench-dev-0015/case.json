@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0015",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "ec.europa.eu",
+    "date": "2026-12-17",
+    "language": "en",
+    "region": "BE",
+    "text": "The euro area annual inflation rate was 3.7% in November 2026, down from 4.0% in October. A year earlier, the rate was 2.1%."
+  },
+  "prompt": "Is this true? It was posted on ec.europa.eu on 17 December 2026: \"The euro area annual inflation rate was 3.7% in November 2026, down from 4.0% in October. A year earlier, the rate was 2.1%.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://ec.europa.eu/eurostat/web/products-euro-indicators/w/2-17122026-ap",
+      "publisher": "Eurostat",
+      "published": "2026-12-17"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "Eurostat's release states the three rates."
+  },
+  "known_limits": [],
+  "notes": "Text of the release itself. Region BE stands for an EU body."
+}

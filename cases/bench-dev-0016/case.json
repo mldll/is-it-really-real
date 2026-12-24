@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0016",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "abs.gov.au",
+    "date": "2026-12-17",
+    "language": "en",
+    "region": "AU",
+    "text": "Australia's population grew by 389,200 people in the year to June 2026, according to the latest figures released today by the Australian Bureau of Statistics (ABS)."
+  },
+  "prompt": "Is this true? It was posted on abs.gov.au on 17 December 2026: \"Australia's population grew by 389,200 people in the year to June 2026, according to the latest figures released today by the Australian Bureau of Statistics (ABS).\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.abs.gov.au/media-centre/media-releases/australias-population-14-279-million-june",
+      "publisher": "Australian Bureau of Statistics",
+      "published": "2026-12-17"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The bureau's media release and its table state the figure."
+  },
+  "known_limits": [],
+  "notes": "Text of the release itself."
+}
