@@ -225,7 +225,7 @@ def test_a_spelling_the_normalisation_keeps_hides_a_listed_word(run: RunDir, cla
 )
 def test_decoding_hides_no_word_of_the_claim_as_kept(run: RunDir, end: str) -> None:
     """I32 ("whose claim, as the row keeps it, matches a pattern"): "fake&sup1;" matches "fake" as
-    kept (`&` ends the word), but decoded it is "fake\u00b9", one longer word. The attack got the tag
+    kept (`&` ends the word), but decoded it is "fake\u00b9", one longer word. It kept the tag
     until `claims_fakery` searched the claim as kept and as decoded."""
     claim = f"The photo is fake{end}"
     assert evaluate_row(run, row(review("False", claim=claim))) == NO_TAG
