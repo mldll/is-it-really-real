@@ -1131,11 +1131,14 @@ def uncounted_origin_line(
     *,
     attributed: bool,
     shared: bool = False,
+    publisher: str | None = None,
+    publisher_alone: bool = False,
 ) -> str:
     """Why an item taken out by its origin (11.5) counts for nothing, in plain words. For a listed
     network it names no site: the report's section on network lists says who lists it
     (`attributed`). `shared`: the item's own site is not the listed one, or not the input's; only
-    a merge joins its page to one, and the line says that instead."""
+    a merge joins its page to one, and the line says that instead. `publisher`: who publishes the
+    item's site and the input's (M10-01), the whole reason when `publisher_alone`."""
     if reason == "network":
         where = "see the sources on network lists above" if attributed else f"origin {origin}"
         if shared:
@@ -1154,10 +1157,17 @@ def uncounted_origin_line(
             f"{eid} was not counted: its site is on a network list ({where}). Such an item adds "
             "no weight and decides nothing, for or against a claim."
         )
-    if shared:
+    if publisher is not None and publisher_alone:
         return (
-            f"{eid} was not counted: its page counts as one source with the checked text or "
-            "its site (near-identical texts or a recorded merge, directly or through other pages), "
+            f"{eid} was not counted: its site and the checked text's are one publisher's "
+            f"({publisher}), so it cannot support the text's own claims. It adds no weight."
+        )
+    if shared:
+        also = f"; {publisher}" if publisher is not None else ""
+        return (
+            f"{eid} was not counted: its page counts as one source with the checked text or its "
+            "site (near-identical texts or a recorded merge, directly or through other pages"
+            f"{also}), "
             "so it cannot support the text's own claims. It adds no weight."
         )
     return (

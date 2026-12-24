@@ -178,6 +178,8 @@ def _plain(found: Uncounted, weightless: frozenset[str]) -> str:
             found.origin,
             attributed=found.network is not None,
             shared=found.shared,
+            publisher=None if found.publisher is None else found.publisher.text,
+            publisher_alone=found.publisher is not None and found.publisher.alone,
         )
     return uncounted_tag_line(
         item.id,

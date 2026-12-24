@@ -405,11 +405,9 @@ def test_with_a_listed_input_domain_the_whole_network_is_the_inputs_origin(
     gate_item(run, capsys, ["SOURCE_QUOTED"], origin="domain:b.org")
     report = verdict(run, capsys)
     assert report.claims["C1"] == "SUPPORTED"  # a.org and b.org; E1 counts for nothing
-    assert any(
-        f"E1 comes from the input's own origin {NETWORK}, which does not support" in n
-        for n in report.notes
-    )
-    assert any(n.startswith(f"not counted: {VIGINUM} lists pravda-en.com") for n in report.notes)
+    # One note for an item that is both (M10-01): the network's, which holds in both directions.
+    [note] = [n for n in report.notes if n.startswith("not counted:")]
+    assert note.startswith(f"not counted: {VIGINUM} lists pravda-en.com")
 
 
 def test_a_pasted_text_has_no_origin_of_its_own(

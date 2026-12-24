@@ -152,6 +152,7 @@ _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
     ("FACTCHECK_EDIT (", "factcheck_edit"),
     ("FACTCHECK_RATED (", "factcheck_rated"),
     ("not counted: ", "not_counted"),
+    ("one source: ", "one_source"),
     ("missing: ", "missing"),
     ("open: ", "open"),
 )

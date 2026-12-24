@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from irr_common.hashing import sha256_bytes
-from irr_common.origin import extractor
+from irr_common.origin import domain_origin, extractor
 from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
 
@@ -48,6 +48,7 @@ __all__ = [
     "generic_slugs_sha256",
     "is_article_slug",
     "load_sites",
+    "publisher_domains",
     "publisher_for",
     "ratings_sha256",
     "states_true",
@@ -119,6 +120,30 @@ def _factcheckers() -> tuple[dict[str, Publisher], str]:
 def factcheckers_sha256() -> str:
     """The sha256 of `data/factcheckers.json`: which publisher table a record was made with."""
     return _factcheckers()[1]
+
+
+@functools.cache
+def publisher_domains() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """The listed fact-checkers with two or more registrable domains, as (name, domains), sorted:
+    pages on these domains are one publisher's, so they are one origin in claims mode (ADR-0038
+    section 1).
+
+    An entry's host on a shared domain (`poligrafo.sapo.pt`) is left out: the origin of its pages
+    names the shared domain, which is not the publisher's. A publisher that is missing here can
+    still own several sites; the table lists only what the IFCN page names."""
+    data: Any = json.loads(FACTCHECKERS_PATH.read_bytes())
+    table = _factcheckers()[0]
+    found: list[tuple[str, tuple[str, ...]]] = []
+    for entry in data["publishers"]:
+        own = {
+            domain
+            for domain in entry["domains"]
+            if table[domain].name == entry["name"]  # a domain two entries share is the first's
+            and domain_origin(f"https://{domain}/") == f"domain:{domain}"
+        }
+        if len(own) > 1:
+            found.append((entry["name"], tuple(sorted(own))))
+    return tuple(sorted(found))
 
 
 def _host(url: str) -> str | None:
