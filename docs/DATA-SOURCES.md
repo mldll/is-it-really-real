@@ -142,7 +142,8 @@ in front of a green screen"), one the page does not state in its markup, or a wo
 stored 500 characters is still read as false context, so the agent has to check what the review rated
 before citing it; and an old photo whose caption holds a listed word gives no tag, also when
 the word has its ordinary sense ("a protest was staged in London") or belongs to another language
-("a montage of photos").
+("a montage of photos"). Such a review then weighs little against a time claim, so `AUTHENTIC` can be
+reached with strong support and a signed capture that fits the claim.
 
 ## Models (optional)
 

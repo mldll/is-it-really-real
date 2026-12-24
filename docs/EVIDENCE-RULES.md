@@ -1347,8 +1347,9 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   it, matches a pattern of `ai_generated`, `altered` or `fakery_claims` gives no fact-check tag and
   withholds that of every other review of its page. The rule only removes `FACTCHECK_MATCH`: it
   never adds a tag, and changes neither `FACTCHECK_AI`, `FACTCHECK_EDIT` nor `FACTCHECK_RATED`.
-  Without the tag, clamp (1) of section 3 applies to an item against a time claim (stated cost: the
-  claim can then be `SUPPORTED`, and `AUTHENTIC` be reached, where the tag withheld both).
+  Without the tag, clamp (1) of section 3 applies to an item against a time claim (stated cost,
+  accepted by the maintainer on 2026-12-24: the claim can then be `SUPPORTED`, and `AUTHENTIC` be
+  reached, where the tag withheld both).
 
 ## 11. Claims mode
 
