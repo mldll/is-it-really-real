@@ -844,8 +844,14 @@ def _publisher_notes(view: _View, rules: _Origins) -> list[str]:
             if e.origin in p.origins:
                 sides.setdefault((e.target, e.direction), []).append(e)
         # Named where the rule joins them: on both domains, on one side of one claim.
-        ids = [e.id for s in sides.values() if len({e.origin for e in s}) > 1 for e in s]
-        who = ", ".join(sorted(ids, key=_id_number)) + " count" if ids else "they count"
+        groups = [
+            ", ".join(sorted((e.id for e in side), key=_id_number))
+            for side in sides.values()  # in the order of their first item
+            if len({e.origin for e in side}) > 1
+        ]
+        who = " and ".join(groups) + (" each count" if len(groups) > 1 else " count")
+        if not groups:
+            who = "they count"
         notes.append(f"one source: {p.text()}, so {who} as one origin")
     return notes
 

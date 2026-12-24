@@ -152,6 +152,25 @@ def test_one_domain_on_each_side_is_not_said_to_be_joined(tmp_path: Path, capsys
     assert note == f"{AP_NOTE}, so they count as one origin"
 
 
+def test_the_note_keeps_the_two_sides_apart(tmp_path: Path, capsys: Capsys) -> None:
+    run = board_with(tmp_path, capsys, AP, APNEWS)
+    for origin in (AP, APNEWS):
+        gate_item(run, capsys, ["SOURCE_QUOTED"], origin=origin, direction="contradicts")
+    [note] = starting(verdict(run, capsys), "one source:")
+    assert note == f"{AP_NOTE}, so E1, E2 and E3, E4 each count as one origin"
+
+
+def test_two_denials_of_one_publisher_weigh_once(tmp_path: Path, capsys: Capsys) -> None:
+    """The stated cost (ADR-0038 section 1, kept by the maintainer on 2026-12-24): the rule holds
+    against a claim too, so two AP denials weigh as one and the other side can decide."""
+    run = board_with(tmp_path, capsys, "domain:a.org", "domain:b.org")
+    for origin in (AP, APNEWS):
+        gate_item(run, capsys, ["SOURCE_QUOTED"], origin=origin, direction="contradicts")
+    found = verdict(run, capsys)
+    assert found.scores["C1"] == pytest.approx(math.log(20))
+    assert (found.claims["C1"], found.confidence) == ("SUPPORTED", "medium")
+
+
 def test_one_false_rating_still_decides_alone(tmp_path: Path, capsys: Capsys) -> None:
     """AC4: the rule joins origins; a listed fact-checker's rating needs no second one."""
     run = board_with(tmp_path, capsys)

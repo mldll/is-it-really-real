@@ -1575,7 +1575,12 @@ fact-checker; the board applies them, the agent cannot change them.
   both <a> and <b>, so E<n>, E<m> count as one origin`. Which domains belong to one owner is
   known for listed fact-checkers only: the method asks the agent for any other organisation, and
   for pages that rest on one statement (ADR-0038 section 2). One false rating of a listed
-  fact-checker still decides alone (11.6).
+  fact-checker still decides alone (11.6). Stated cost (kept by the maintainer on 2026-12-24):
+  the rule takes weight from the side the publisher is on, so two denials on one publisher's
+  domains weigh as one, and the other side can reach `SUPPORTED` (or, when the publisher
+  supports, `CONTRADICTED`) where two origins would have left the claim `UNVERIFIED`; and a
+  redirect or declared merge that joins a listed site to one of the domains takes the weight of
+  both, for and against a claim.
 
 A listed site says who placed it in the network on the list's date; it says nothing about one
 page, and a site of a network that no bundled list names is unknown to the skill. A change of the
