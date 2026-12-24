@@ -4,6 +4,8 @@ so `board.py`, which does not load the HTTP client, applies the same rules).
 - `SECRET_PARAMS`: query names whose values are secrets (case-insensitive); `http.record_url`
   and `http.redact_url` redact them, and a claims-mode input URL may not carry them.
 - `carries_secret`: user info or a secret parameter in a URL (or a URL that does not parse).
+- `ascii_host`: a host in the `xn--` form the HTTP client connects to, `\u00df` and `\u03c2` kept as
+  letters of their own (also the name `origin.py` credits a page to, ADR-0038 section 4).
 - `ascii_url`: a URL percent-encoded down to visible ASCII, an IDN host in its `xn--` form (the
   one the HTTP client connects to, also for `ß` and `ς`): the
   form `fetch.py` records (`fetch.safe_url`, which also bounds its length).
@@ -11,11 +13,19 @@ so `board.py`, which does not load the HTTP client, applies the same rules).
 A form says how a URL is written in a record, not what it points to or whether it works.
 """
 
+import encodings.idna
 import re
 import unicodedata
 from urllib.parse import parse_qsl, quote, urlsplit
 
-__all__ = ["SECRET_PARAMS", "URL_SAFE", "ascii_url", "carries_secret"]
+__all__ = [
+    "KEPT_LETTERS",
+    "SECRET_PARAMS",
+    "URL_SAFE",
+    "ascii_host",
+    "ascii_url",
+    "carries_secret",
+]
 
 SECRET_PARAMS = frozenset({"key", "api_key", "apikey", "token", "access_token", "secret"})
 
@@ -37,20 +47,49 @@ def carries_secret(url: str) -> bool:
 
 # The letters IDNA 2008, which the HTTP client connects by, keeps, and Python's `idna` codec
 # (IDNA 2003) maps to others (`ß` to `ss`): the codec would name another host than the one asked.
-_DEVIATIONS = "\u00df\u03c2"
+KEPT_LETTERS = "\u00df\u03c2"
+_DOTS = ".\u3002\uff0e\uff61"  # what IDNA reads as a dot
+_MAX_LABEL = 63  # characters of a DNS label
 
 
-def _ascii_host(host: str) -> str:
+def _prepared(label: str) -> str:
+    """`label` as the `idna` codec prepares it (case, compatibility forms, characters that name
+    nothing), the letters of `KEPT_LETTERS` left as they are."""
+    pieces = re.split(f"([{KEPT_LETTERS}])", label)
+    text = "".join(p if p in KEPT_LETTERS else encodings.idna.nameprep(p) for p in pieces)
+    return unicodedata.normalize("NFKC", text)
+
+
+def _kept_label(label: str) -> str:
+    """The A-label of a label with a letter of `KEPT_LETTERS`. Raises UnicodeError when it has
+    none."""
+    # Twice: the codec knows Unicode 3.2 only, so NFKC can write a letter it would still change.
+    # A label that is not stable then has no single A-label.
+    prepared = _prepared(_prepared(label))
+    encoded = "xn--" + prepared.encode("punycode").decode("ascii")
+    if (
+        _prepared(prepared) != prepared
+        or prepared.startswith("xn--")
+        or any(dot in prepared for dot in _DOTS)
+        or len(encoded) > _MAX_LABEL
+    ):
+        raise UnicodeError(f"{label!r} has no xn-- form")
+    return encoded
+
+
+def ascii_host(host: str) -> str:
     """The lower-case `host` in its `xn--` form, label by label. A label with a letter of
-    `_DEVIATIONS` is encoded as it is (`xn--` and punycode), so a look-alike of a listed site
+    `KEPT_LETTERS` keeps it, as IDNA 2008 does, so a look-alike of a listed site
     (`le\u00dfurligneurs.eu`) never takes its name. Raises UnicodeError for a host with no such
     form."""
-    if not any(letter in host for letter in _DEVIATIONS):
+    if not any(letter in host for letter in KEPT_LETTERS):
         return host.encode("idna").decode("ascii")
-    labels = re.split("[.\u3002\uff0e\uff61]", host)
+    labels = re.split(f"[{_DOTS}]", host)
+    if not all(labels[:-1]):  # as the codec: only a trailing dot may leave an empty label
+        raise UnicodeError(f"{host!r} has an empty label")
     return ".".join(
-        "xn--" + unicodedata.normalize("NFKC", label).encode("punycode").decode("ascii")
-        if any(letter in label for letter in _DEVIATIONS)
+        _kept_label(label)
+        if any(letter in label for letter in KEPT_LETTERS)
         else label.encode("idna").decode("ascii")
         for label in labels
     )
@@ -63,10 +102,10 @@ def ascii_url(url: str) -> str | None:
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
-        ascii_host = _ascii_host(host) if host and not host.isascii() else host
+        named = ascii_host(host) if host and not host.isascii() else host
     except ValueError, UnicodeError:
         return None
-    if ascii_host != host:  # an IDN host in its `xn--` form names the same host
-        netloc = ascii_host + (f":{parts.port}" if parts.port else "")
+    if named != host:  # an IDN host in its `xn--` form names the same host
+        netloc = named + (f":{parts.port}" if parts.port else "")
         url = parts._replace(netloc=netloc).geturl()
     return quote(url, safe=URL_SAFE)

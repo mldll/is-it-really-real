@@ -9,9 +9,11 @@ Registrable domains come from tldextract's bundled Public Suffix List snapshot, 
 only, with no network fetch and no cache on disk. Hosts under a private suffix (`github.io`,
 `blogspot.com`) therefore collapse to that suffix's owner domain: separate sites there count as
 one origin, which can understate independence but never overstates it. Internationalised
-names (and `xn--` A-labels, decoded first) are converted with Python's IDNA 2003 codec
-(`fa\u00df.de` and `xn--fa-hia.de` both become `fass.de`, unlike browsers), which can merge
-distinct sources but gives one source one key. tldextract is pinned exactly (`pyproject.toml`
+names (and `xn--` A-labels, decoded first) are converted with Python's IDNA 2003 codec, which
+gives one source one key. The letters `\u00df` and `\u03c2`, which that codec maps to `ss` and
+`\u03c3`, are kept as IDNA 2008 and browsers keep them (`urlforms.ascii_host`): `fa\u00df.de` and
+`xn--fa-hia.de` are both `xn--fa-hia.de`, another site than `fass.de` (ADR-0038 section 4), so one
+owner who holds both names counts as two origins. tldextract is pinned exactly (`pyproject.toml`
 and every script header that needs it): a newer suffix list can change the canonical form of a
 rare domain, and a board whose stored origins are no longer canonical does not load. The list
 therefore changes only with a skill release that bumps the pin.
@@ -25,13 +27,14 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
 import tldextract
 from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
 from irr_common.networks_model import Citation, InfluenceNetworks, Network, NetworkSource
+from irr_common.urlforms import KEPT_LETTERS, ascii_host
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
@@ -83,8 +86,29 @@ def extractor() -> tldextract.TLDExtract:
     )
 
 
+def _plain_sigmas(text: str) -> str:
+    """`text` with every sigma but a written final one (`\u03c2`) as `\u03c3`, as IDNA maps them:
+    Python's `lower` writes a capital sigma at the end of a word as `\u03c2`, and NFKC the lunate
+    and mathematical ones, which would name another site."""
+    return "".join(
+        "\u03c3"
+        if ch != "\u03c2" and unicodedata.normalize("NFKC", ch).casefold() == "\u03c3"
+        else ch
+        for ch in text
+    )
+
+
+def _unpunycoded(host: str) -> str:
+    """`host` with its `xn--` labels decoded. Raises UnicodeError for a broken one."""
+    return ".".join(
+        label[4:].encode("ascii").decode("punycode") if label.startswith("xn--") else label
+        for label in host.split(".")
+    )
+
+
 def _registrable_domain(value: str) -> str:
     """Return the registrable domain (ASCII, lowercase) of a host or URL, or raise ValueError."""
+    value = _plain_sigmas(value)
     if any(ch.isspace() for ch in value):
         raise ValueError("a domain must not contain whitespace")
     try:
@@ -102,11 +126,10 @@ def _registrable_domain(value: str) -> str:
         raise ValueError(f"{host} is an IP address, not a registrable domain")
     try:
         # A-labels (`xn--...`) are decoded first, so a name and its A-label get one key.
-        labels = [
-            label[4:].encode("ascii").decode("punycode") if label.startswith("xn--") else label
-            for label in host.split(".")
-        ]
-        host = ".".join(labels).encode("idna").decode("ascii").lower()
+        host = _unpunycoded(host)
+        folded = _plain_sigmas(host).lower()  # a capital sharp s becomes the letter
+        kept = any(letter in folded for letter in KEPT_LETTERS)
+        host = ascii_host(folded if kept else host).lower()
     except UnicodeError as err:
         raise ValueError(f"{host!r} is not a valid domain name") from err
     if not _HOST_RE.fullmatch(host):
@@ -130,7 +153,9 @@ def _normalize(raw: str) -> str:
         raise ValueError(f"unknown origin {text!r}")
     rest = rest.strip()
     if prefix == "domain":
-        key = f"domain:{_registrable_domain(rest)}"
+        # From `raw` again: the lower-casing above can write a final sigma that was not there.
+        named = unicodedata.normalize("NFKC", _plain_sigmas(raw)).partition(":")[2]
+        key = f"domain:{_registrable_domain(named.strip())}"
     elif prefix == "account":
         platform, slash, handle = rest.partition("/")
         handle = handle.lstrip("@")
@@ -168,7 +193,8 @@ def normalize_origin(raw: str) -> str:
     `service:<name>`, `network:<id>` (a listed influence network, derived by the board in
     claims mode, ADR-0036 section 4). The result is lowercase; surrounding whitespace is
     dropped. A domain value may be a host or a URL: scheme, user, port, path, query and
-    subdomains are dropped, internationalised names are converted to ASCII (`xn--`), and IP
+    subdomains are dropped, internationalised names are converted to ASCII (`xn--`; a name with
+    `\u00df` or `\u03c2` is its own, never its `ss` or `\u03c3` spelling's), and IP
     addresses, local names and bare public suffixes are refused. Leading `@` of an account
     handle are dropped. Platform, service and network names are words of `[a-z0-9]` joined by
     single hyphens (`x`, `open-meteo`), never domains (`x.com`) or underscore variants
@@ -237,7 +263,9 @@ HIDDEN_ARCHIVE_DOMAINS = frozenset({"ghostarchive.org"})
 # /<collection>/<timestamp>[suffix]/<URL> (`all`, `legacy`, `lcwaNNNN`). The AMP cache
 # (<encoded host>.cdn.ampproject.org) /c|v|i|r/[s/]<host>/<path>; Google's AMP viewer
 # (google.com) /amp/[s/]<host>/<path>; the Google Translate proxy, whose one-label host under
-# translate.goog encodes the site's host (`-` for `.`, `--` for `-`).
+# translate.goog encodes the site's host (`-` for `.`, `--` for `-`). M10-03: the viewer's `/amp/`
+# and `/s/` are read in any letter case, the cache's path as written; the Translate proxy's
+# parameters are read as Google documents them (`_translated_host`).
 _ARQUIVO_HOSTS = frozenset({"arquivo.pt", "www.arquivo.pt"})
 _ARQUIVO_PATH_RE = re.compile(
     r"^/(?:wayback|noFrame/replay)/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
@@ -247,7 +275,7 @@ _LOC_PATH_RE = re.compile(r"^/[a-z0-9_-]{1,32}/[0-9]{1,14}[a-z_]*/(?P<archived>.
 _AMP_CACHE_DOMAIN = "cdn.ampproject.org"
 _AMP_CACHE_PATH_RE = re.compile(r"^/[cvir]/(?:s/)?(?P<archived>[^/?#]+.*)$")
 _GOOGLE_AMP_HOSTS = frozenset({"google.com", "www.google.com"})
-_GOOGLE_AMP_PATH_RE = re.compile(r"^/amp/(?:s/)?(?P<archived>[^/?#]+.*)$")
+_GOOGLE_AMP_PATH_RE = re.compile(r"^/amp/(?:s/)?(?P<archived>[^/?#]+.*)$", re.IGNORECASE)
 _TRANSLATE_DOMAIN = "translate.goog"
 _TRANSLATE_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # The forms whose other paths name no site (no origin); on the other archives' and Google's
@@ -291,18 +319,33 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
     return None
 
 
-def _translated_host(host: str) -> str | None:
+def _translated_host(host: str, query: str) -> str | None:
     """The site's host that a translate.goog host encodes (`www-example--site-org` is
-    `www.example-site.org`), or None when the host is not one label under translate.goog, the
-    label does not decode to a dotted name, or a decoded part is an IDN label: the proxy's
-    spelling of `xn--` names is not documented, so such a copy names no site it can be read as."""
+    `www.example-site.org`), or None when the copy names no site it can be read as: the host is
+    not one label under translate.goog, or the label does not decode to a dotted name.
+
+    Google documents the encoding
+    (<https://developers.google.com/search/docs/appearance/ad-network-and-translation>, read
+    2026-12-24). Two of its forms are not decoded (ADR-0038 section 5): a name too long for one
+    label, whose start stands in the parameter `_x_tr_hp`, which whoever writes the address can
+    set; and an internationalised name (flag `0` in `_x_tr_enc`, host prefix `0-`, or `1-0-`).
+    The prefix `1-` is removed when `_x_tr_enc` holds the flag `1`. Every occurrence of a
+    parameter counts, so a repeated one cannot hide another."""
+    params = parse_qsl(query, keep_blank_values=True)
+    flags = {flag for name, value in params if name == "_x_tr_enc" for flag in value.split(",")}
     label = host.removesuffix(f".{_TRANSLATE_DOMAIN}")
+    if any(name == "_x_tr_hp" for name, _ in params):
+        return None
+    if "0" in flags or label.startswith(("0-", "1-0-")):
+        return None
+    if "1" in flags:
+        label = label.removeprefix("1-")
     if "." in label or not _TRANSLATE_LABEL_RE.fullmatch(label) or "---" in label:
         return None
     decoded = "-".join(piece.replace("-", ".") for piece in label.split("--"))
     parts = decoded.split(".")
     if len(parts) < 2 or not all(parts) or any(p.startswith("xn-") for p in parts):
-        return None  # an IDN label (`xn--`) is spelt another way there: not read (M9-05 review)
+        return None  # not how the proxy spells an IDN label (`xn--`): not read (M9-05 review)
     return decoded
 
 
@@ -325,7 +368,7 @@ def _capture(url: str) -> str | None:
         return None
     archive, host, rest = found
     if archive == "translate":
-        site = _translated_host(host)
+        site = _translated_host(host, rest.partition("?")[2])
         return None if site is None else f"https://{site}{urlsplit(url).path or '/'}"
     pattern = _PATH_FORMS.get(archive)
     match = pattern.match(rest) if pattern is not None else None
@@ -346,8 +389,10 @@ def archived_url(url: str) -> str | None:
     (`arquivo.pt/wayback/<timestamp>/<URL>`, `/noFrame/replay/<timestamp>/<URL>`), the Library of
     Congress (`webarchive.loc.gov/<collection>/<timestamp>/<URL>`), and the proxies that serve a
     site's page under their own host: the AMP cache (`<x>.cdn.ampproject.org/c/s/<host>/...`,
-    also `/v/`, `/i/`, `/r/`), Google's AMP viewer (`google.com/amp/s/<host>/...`) and the Google
-    Translate proxy (`<encoded host>.translate.goog/<path>`, read as `https://<host>/<path>`). A
+    also `/v/`, `/i/`, `/r/`), Google's AMP viewer (`google.com/amp/s/<host>/...`, in any letter
+    case) and the Google Translate proxy (`<encoded host>.translate.goog/<path>`, read as
+    `https://<host>/<path>`; not a copy whose parameters say that its host is not the whole name,
+    `_translated_host`). A
     capture of a capture, on the same archive or another, is unwrapped; the archived URL may lack
     its scheme.
     """
@@ -373,8 +418,8 @@ def hides_archived_url(url: str) -> bool:
     """True for a URL of a listed archive or proxy that matches none of its forms carrying the
     original URL (ADR-0025 section 4; M9-05): a Ghostarchive page, an archive.today short link
     (`/<id>`) or any other archive.today or Archive-It path, any other AMP cache path, and a
-    translate.goog host that encodes no site. Such a copy names no original site, so it gets no
-    origin (`ORIGIN_UNRESOLVED`); the archive or proxy did not publish it either. The other
+    translate.goog copy whose site its host does not give. Such a copy names no original site, so it
+    gets no origin (`ORIGIN_UNRESOLVED`); the archive or proxy did not publish it either. The other
     pages of the Wayback Machine, Arquivo.pt and the Library of Congress stay their own
     (`domain:archive.org`, `domain:arquivo.pt`, `domain:loc.gov`), and Google's other pages
     `domain:google.com`."""
@@ -463,7 +508,8 @@ def url_names_domain(url: str, domain: str) -> bool:
         return False
     needles = {domain.casefold()}
     with contextlib.suppress(UnicodeError):
-        needles.add(domain.encode("ascii").decode("idna").casefold())
+        # Not the `idna` codec: it refuses a name with a sharp s or a final sigma.
+        needles.add(_unpunycoded(domain).casefold())
     haystacks = [_decoded(part) for part in (parts.path, parts.query, parts.fragment) if part]
     return any(_names(h, n) for h in haystacks for n in needles if n)
 

@@ -31,6 +31,7 @@ from irr_common.hashing import sha256_bytes
 from irr_common.origin import domain_origin, extractor
 from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
+from irr_common.urlforms import ascii_host
 
 __all__ = [
     "AI_GENERATED",
@@ -158,13 +159,15 @@ def _host(url: str) -> str | None:
         host = (parts.hostname or "").rstrip(".").lower()
         if parts.scheme.lower() not in ("http", "https") or not host:
             return None
-        ascii_host = host.encode("idna").decode("ascii").lower()
+        # As the origin names the site: a look-alike with a sharp s is not the listed one (ADR-0038
+        # section 4).
+        named = ascii_host(host).lower()
     except ValueError, UnicodeError:
         return None
     # A-labels (`xn--...`) are compared as written, never decoded: a label such as
     # `xn--fullfact-` decodes to plain `fullfact` without being that name, so decoding would
     # let another host pass for a listed one. The table holds ASCII names only.
-    return ascii_host if _HOST_RE.fullmatch(ascii_host) else None
+    return named if _HOST_RE.fullmatch(named) else None
 
 
 def publisher_for(url: object) -> Publisher | None:

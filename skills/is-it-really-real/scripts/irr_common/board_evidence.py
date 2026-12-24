@@ -98,6 +98,7 @@ from irr_common.origin import (
     NetworkMatch,
     archived_url,
     domain_origin,
+    hides_archived_url,
     host_domain,
     network_origin,
     normalize_origin,
@@ -1112,12 +1113,13 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
 
 
 def _names_copy_host(current: str, following: str) -> bool:
-    """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`) and
-    `current` names that copy's own host, which is not its own host (M9-05 audit): a proxy such
-    as translate.goog writes the site in its host label (`b-org.translate.goog`), where
-    `url_names_domain` does not find `b.org`, and the proxy's registrable domain is the
-    requesting URL's own, so only the literal host names the target."""
-    if archived_url(following) is None:
+    """True when `following` is a copy on a listed archive or proxy (`origin.archived_url`, or one
+    that hides its site, `origin.hides_archived_url`, M10-03) and `current` names that copy's own
+    host, which is not its own host (M9-05 audit): a proxy such as translate.goog writes the site in
+    its host label (`b-org.translate.goog`), where `url_names_domain` does not find `b.org`, and the
+    proxy's registrable domain is the requesting URL's own, so only the literal host names the
+    target."""
+    if archived_url(following) is None and not hides_archived_url(following):
         return False
     host, own = _literal_host(following), _literal_host(current)
     return host is not None and host != own and url_names_domain(current, host)

@@ -77,6 +77,16 @@ look-alike letters in general.
 
 ## Decisions
 
+- One function writes a host's ASCII form, `urlforms.ascii_host`: `fetch.py`'s recorded URL, the origin and the listed
+  fact-checker lookup (`factcheck_rules._host`) use it, so a look-alike with `ß` is another site in all three
+  (ADR-0038 section 4: shown under its own name). It can only take a listing away.
+- A capital, lunate or mathematical sigma stays `σ`, as before: Python's `lower` writes `Σ` at the end of a word as `ς`,
+  which would now name another site (`origin._plain_sigmas`).
+- `url_names_domain` reads the Unicode form of a `ß` name too, and an open redirect onto a copy that hides its site is
+  still found by the copy's host (`board_evidence._names_copy_host`): without both, ADR-0025 section 5 would have
+  become weaker through this task's changes.
+- Every occurrence of `_x_tr_enc` and `_x_tr_hp` counts; the parameter names are matched as documented (case included).
+
 ## Outcome
 
 ## Follow-ups

@@ -354,7 +354,9 @@ value.
 - Origin keys are lowercase strings in one of these forms:
   - `subject`: measurements on the subject media itself (metadata, forensics),
   - `domain:<registrable-domain>`: a web page (e.g. `domain:example.com`; subdomains collapse to
-    the registrable domain),
+    the registrable domain; an internationalised name is written in its `xn--` form, and a name
+    with `ß` or `ς` in its own one, `straße.de` as `domain:xn--strae-oqa.de`, another site than
+    `domain:strasse.de`; ADR-0038 section 4),
   - `account:<platform>/<handle>`: a social media account,
   - `service:<name>`: an external dataset or API (e.g. `service:tineye`; the weather record
     of `context.py` declares `domain:open-meteo.com` instead, below),
@@ -423,8 +425,10 @@ value.
      (`webarchive.loc.gov/<collection>/<timestamp>[suffix]/<URL>`).
      Three proxies that serve a site's page under their own host read the same way: the AMP
      cache (`<encoded host>.cdn.ampproject.org/c/[s/]<host>/<path>`, also `/v/`, `/i/`, `/r/`),
-     Google's AMP viewer (`google.com/amp/[s/]<host>/<path>`) and the Google Translate proxy
+     Google's AMP viewer (`google.com/amp/[s/]<host>/<path>`, `/amp/` and `/s/` in any letter
+     case) and the Google Translate proxy
      (`<encoded host>.translate.goog/<path>`, its one label decoded, `-` to `.` and `--` to `-`,
+     after a prefix `1-` is removed when the parameter `_x_tr_enc` holds the flag `1`,
      read as `https://<host>/<path>`) (the two archives and three proxies decided by the
      maintainer on 2026-12-19, M9-05). Any user info, port or trailing dot on the archive's
      host, and a capture of a capture on the same or another listed archive or proxy, read the
@@ -432,9 +436,12 @@ value.
      a.com's page; M9-05). A URL of a listed archive that hides the original URL, or matches none of its forms,
      gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL
      (`ghostarchive.org/archive/<id>`), an archive.today short link (`/<id>`) or any other
-     archive.today path, any other Archive-It capture path, any other AMP cache path, and a
-     translate.goog host that decodes to no site; and a capture nested more than 8 levels deep,
-     whose archived site is not reached. The agent cites the long form or a Wayback capture
+     archive.today path, any other Archive-It capture path, any other AMP cache path, a
+     translate.goog host that decodes to no site, and a translate.goog copy whose host is not the
+     whole name (ADR-0038 section 5: the parameter `_x_tr_hp` is present; or the name is an
+     internationalised one, by the flag `0` in `_x_tr_enc` or the host prefix `0-` or `1-0-`); and
+     a capture nested more than 8 levels deep, whose archived site is not reached. The agent cites
+     the long form or a Wayback capture
      instead. The Wayback Machine's own pages stay `domain:archive.org`, those of Arquivo.pt and
      the Library of Congress `domain:arquivo.pt` and `domain:loc.gov`, and Google's other pages
      `domain:google.com`. Other archives and proxies are not listed: a copy there is that
@@ -483,8 +490,8 @@ value.
   `@`, `\` or the part's ends, after percent-decoding repeated until stable, NFKC and
   casefolding) in its path, query or fragment (`a-site.com/out?url=https://b-site.com/ai`,
   also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). A step onto a copy on a listed
-  archive or proxy (section 5, step 3) is also read with the copy's own host, which a proxy
-  that writes the site into its host names in no other way
+  archive or proxy (section 5, step 3; also one that gives no origin) is also read with the
+  copy's own host, which a proxy that writes the site into its host names in no other way
   (`a-org.translate.goog/out?url=https://b-org.translate.goog/story`; M9-05). Hops already on the site
   stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
