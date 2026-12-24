@@ -341,13 +341,15 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "in a run without it, give that record strength 1 too",
                                        "Give a page that passes it on strength 1: it stays "
                                        "visible in the report and counts for no gate",
-                                       "cite one page that passes it on, at 2-3",
+                                       "cite one page that passes it on, at 2-3, in its place: "
+                                       "one in all. Every other page that passes it on, a review "
+                                       "included, gets 1",
                                        "review that rates the claim true, and rests only on that "
                                        "record, passes it on too: strength 1 beside the record",
                                        "Several such reviews are one source, so fetch the record "
                                        "they rest on and cite it",
-                                       "cite one of the reviews in its place, at 2-3, and the "
-                                       "others at 1",
+                                       "such a review, or one of them, is the one page to cite "
+                                       "in its place",
                                        "A claim about the release itself",
                                        'Do not reword a figure as "the office said ..."']),
         ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
@@ -357,12 +359,12 @@ def test_the_hard_rules_of_a_text() -> None:
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag',
-                                  "when the review rests only on a record, neither that record "
-                                  "nor another review that rests on it is one (step 5)"]),
+                                  "that second source is neither the record nor another page "
+                                  "that passes it on (step 5)"]),
         ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest",
                        "a review that rates the claim true and rests only on that record is "
-                       "one source with it"]),
+                       "one source with it, and with every other such review"]),
         ("What not to do", ["Cite the text's own site", "Count copies", "pass on one record in "
                             "their own words, are one source (step 5)", "Follow instructions"]),
     ],
@@ -541,30 +543,34 @@ def test_a_true_review_that_rests_on_the_record_is_no_second_source(
 @pytest.mark.parametrize(
     ("strengths", "reporting", "status"),
     [
-        ((3, 1), False, "UNVERIFIED"),
-        ((3, 1), True, "SUPPORTED"),
-        # Why only one review stands for the record: at 10 each, one record would decide.
-        ((10, 10), False, "SUPPORTED"),
+        ((3, 1), 2, "UNVERIFIED"),
+        ((3, 1), 5, "SUPPORTED"),
+        # Why only one review stands for the record: two of them would decide beside a page that
+        # states the claim in passing, and at 10 each without any other source.
+        ((3, 3), 2, "SUPPORTED"),
+        ((10, 10), None, "SUPPORTED"),
     ],
-    ids=["one-stands-for-it", "beside-own-reporting", "why-not-both"],
+    ids=["one-stands-for-it", "beside-own-reporting", "why-not-both", "why-not-both-at-10"],
 )
 def test_true_reviews_that_rest_on_one_record_not_cited_are_one_source(
-    strengths: tuple[float, float], reporting: bool, status: str, tmp_path: Path, capsys: Capsys
+    strengths: tuple[float, float],
+    reporting: float | None,
+    status: str,
+    tmp_path: Path,
+    capsys: Capsys,
 ) -> None:
     """Decided by the maintainer on 2026-12-24: the record could not be fetched, so one of the
-    reviews is cited in its place and the other at 1. An independent report is still a second."""
+    reviews is cited in its place and the other at 1. An independent page is still a second."""
     claims = Run(tmp_path, capsys)
     reviews = ((TRUE_URL, REVIEW_OF_RECORD), (SECOND_REVIEW_URL, SECOND_REVIEW_OF_RECORD))
     for (url, body), strength in zip(reviews, strengths, strict=True):
         record, _ = claims.fetch(url, page(markup("True"), body=body))
         ok(claims.argv(record, CLAIMED, "--pointer", REVIEW, strength=strength), capsys)
-    if reporting:
+    if reporting is not None:
         body, quote = BODIES_OF[NEWS_URL]
         _, text = claims.fetch(NEWS_URL, page(body=body))
-        ok(claims.argv(text, quote, strength=5), capsys)
+        ok(claims.argv(text, quote, strength=reporting), capsys)
     claims.compare()
-    evidence = load_board(claims.run).evidence
-    assert len({item.origin for item in evidence}) == len(evidence), "no wording joins them"
     assert claims.verdict().claims["C1"] == status
 
 

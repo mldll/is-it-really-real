@@ -130,8 +130,9 @@ reading PDFs; running the pilot again; `docs/BENCHMARK.md` (the pilot measured t
   maintainer on 2026-12-23, after the merge): strength 1 beside the record. A review that rates a claim false is not
   part of the decision and still decides alone at 10 (EVIDENCE-RULES section 11).
 - **D8. The same when the record is not cited** (decided by the maintainer on 2026-12-24): several "true" reviews that
-  rest on one record are one source, so the record is fetched and cited. When it cannot be fetched, one review is cited
-  in its place and the others get 1. Its strength is that of any page in a record's place, 2-3 (step 5, unchanged).
+  rest on one record are one source, so the record is fetched and cited. When it cannot be fetched, such a review, or
+  one of several, is the one page cited in its place, and every other page that passes the record on gets 1. Its
+  strength is that of any page in a record's place, 2-3 (step 5, unchanged).
 
 ## Outcome
 

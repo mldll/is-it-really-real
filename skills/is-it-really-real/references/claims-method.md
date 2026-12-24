@@ -249,11 +249,12 @@ page ask: how does it know?
   strength 1: it stays visible in the report and counts for no gate.
 - When the record is on the text's own site, its support must not count. The board sees to that when
   the run has the text's `--url` (step 1); in a run without it, give that record strength 1 too.
-- When the record cannot be fetched, cite one page that passes it on, at 2-3 (any other at 1).
+- When the record cannot be fetched, cite one page that passes it on, at 2-3, in its place: one in
+  all. Every other page that passes it on, a review included, gets 1.
 - A listed fact-checker's review that rates the claim true, and rests only on that record, passes it
-  on too: strength 1 beside the record. Several such reviews are one source, so fetch the record they
-  rest on and cite it. When it cannot be fetched, cite one of the reviews in its place, at 2-3, and
-  the others at 1. (One that rates the claim false is cited as step 6 says.)
+  on too: strength 1 beside the record. Several such reviews are one source, so fetch the record
+  they rest on and cite it. When it cannot be fetched, such a review, or one of them, is the one
+  page to cite in its place. (One that rates the claim false is cited as step 6 says.)
 - A claim about the release itself (that it was published, and when) is different: a page that
   reports on the release saw it, and counts.
 - Do not reword a figure as "the office said ..." to get past this. Step 2 decides the claim,
@@ -326,8 +327,8 @@ its page states about yours instead, or leave it out.
 - Only fact-checkers on the bundled list give a rating the board counts. Another site's review,
   and an archived copy of a review, is an ordinary page.
 - One review that rates the claim false is enough for `CONTRADICTED` at strength 10. One that
-  rates it true is one source: `SUPPORTED` needs a second, and when the review rests only on a
-  record, neither that record nor another review that rests on it is one (step 5).
+  rates it true is one source: `SUPPORTED` needs a second. When the review rests only on a record,
+  that second source is neither the record nor another page that passes it on (step 5).
 
 ## Step 7: check and verdict
 
@@ -400,7 +401,7 @@ independent source exists. For every other text the ban stays.
 
 **Your confidence:** `high` when independent sources, or a review and an original record, agree
 and nothing cited speaks against them (a review that rates the claim true and rests only on that
-record is one source with it: step 5); `medium` when it rests on one strong source; `low` when the
+record is one source with it, and with every other such review: step 5); `medium` when it rests on one strong source; `low` when the
 evidence only leans one way. The report prints the rules' own confidence beside yours.
 
 **A mixed text** (some claims hold, one does not) is `CONTRADICTED` by the table above. Say in
