@@ -343,7 +343,7 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "visible in the report and counts for no gate",
                                        "cite one page that passes it on, at 2-3, in its place: "
                                        "one in all. Every other page that passes it on, a review "
-                                       "included, gets 1",
+                                       "that rates the claim true included, gets 1",
                                        "review that rates the claim true, and rests only on that "
                                        "record, passes it on too: strength 1 beside the record",
                                        "Several such reviews are one source, so fetch the record "

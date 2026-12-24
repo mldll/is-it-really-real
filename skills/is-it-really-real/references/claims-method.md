@@ -250,7 +250,7 @@ page ask: how does it know?
 - When the record is on the text's own site, its support must not count. The board sees to that when
   the run has the text's `--url` (step 1); in a run without it, give that record strength 1 too.
 - When the record cannot be fetched, cite one page that passes it on, at 2-3, in its place: one in
-  all. Every other page that passes it on, a review included, gets 1.
+  all. Every other page that passes it on, a review that rates the claim true included, gets 1.
 - A listed fact-checker's review that rates the claim true, and rests only on that record, passes it
   on too: strength 1 beside the record. Several such reviews are one source, so fetch the record
   they rest on and cite it. When it cannot be fetched, such a review, or one of them, is the one
@@ -401,8 +401,9 @@ independent source exists. For every other text the ban stays.
 
 **Your confidence:** `high` when independent sources, or a review and an original record, agree
 and nothing cited speaks against them (a review that rates the claim true and rests only on that
-record is one source with it, and with every other such review: step 5); `medium` when it rests on one strong source; `low` when the
-evidence only leans one way. The report prints the rules' own confidence beside yours.
+record is one source with it, and with every other such review: step 5); `medium` when it rests on
+one strong source; `low` when the evidence only leans one way. The report prints the rules' own
+confidence beside yours.
 
 **A mixed text** (some claims hold, one does not) is `CONTRADICTED` by the table above. Say in
 your sentence which part holds and which does not, so nobody reads it as "all false".
