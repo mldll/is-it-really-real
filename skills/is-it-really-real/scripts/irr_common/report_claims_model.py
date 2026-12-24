@@ -11,9 +11,16 @@ verdict and the cited files say and adds no finding. Text from outside is marked
 the agent's words `agent`. Pydantic and the pydantic-only `irr_common` models only.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from irr_common.board_model import Direction, NotCheckedReason
 from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Confidence
@@ -71,9 +78,19 @@ class ClaimsVerdictSection(BaseModel):
 class NetworkRow(NetworkSource):
     """A verdict's `NetworkSource`, with `shared`: the item's own site is not the listed one; its
     page only counts as one source with a page of `domain` (near-identical text or a recorded
-    merge), so nothing is said to list the item's site."""
+    merge), so nothing is said to list the item's site. `publisher`: who publishes both the
+    item's site and the one so joined to the listed one (M10-01); absent when that is not so."""
 
     shared: bool
+    publisher: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_publisher(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A row without a publisher reads as it did before the field existed."""
+        data: dict[str, Any] = handler(self)
+        if data.get("publisher") is None:
+            data.pop("publisher", None)
+        return data
 
 
 class NetworkOriginRow(BaseModel):

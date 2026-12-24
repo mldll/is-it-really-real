@@ -36,6 +36,9 @@ from tests.test_board_claims import (
     verdict,
 )
 from tests.test_board_claims_networks import SOURCE_SCHEMA, source_origin, tags_from_file
+from tests.test_board_claims_textmatch import Run
+from tests.test_report_claims import undecided
+from tests.textmatch_fixtures import PAGES
 
 Capsys = pytest.CaptureFixture[str]
 AP, APNEWS = "domain:ap.org", "domain:apnews.com"
@@ -142,6 +145,13 @@ def test_a_second_domain_changes_neither_score_nor_confidence(
     assert both.scores == one.scores
 
 
+def test_one_domain_on_each_side_is_not_said_to_be_joined(tmp_path: Path, capsys: Capsys) -> None:
+    run = board_with(tmp_path, capsys, AP)
+    gate_item(run, capsys, ["SOURCE_QUOTED"], origin=APNEWS, direction="contradicts")
+    [note] = starting(verdict(run, capsys), "one source:")
+    assert note == f"{AP_NOTE}, so they count as one origin"
+
+
 def test_one_false_rating_still_decides_alone(tmp_path: Path, capsys: Capsys) -> None:
     """AC4: the rule joins origins; a listed fact-checker's rating needs no second one."""
     run = board_with(tmp_path, capsys)
@@ -181,8 +191,8 @@ def outputs(run: RunDir, capsys: Capsys) -> list[str]:
     shown = [ok([*command, *where], capsys) for command in (["verdict"], ["rank"], ["show"])]
     code, _, err = cli(where, capsys, main=report.main)
     assert code == 0, err
-    names = ("report/report.md", "report/report.json", "verdict.json", "report/answer.md")
-    return shown + [(run.path / n).read_text("utf-8") for n in names if (run.path / n).exists()]
+    names = ("report/report.md", "report/report.json", "report/verdict.json", "report/answer.md")
+    return shown + [(run.path / n).read_text("utf-8") for n in names]
 
 
 @pytest.mark.parametrize("origins", [(AP, REUTERS), (APNEWS, "domain:other.org")])
@@ -194,6 +204,20 @@ def test_a_board_with_one_domain_per_publisher_is_unchanged(
     with_rule = outputs(run, capsys)
     monkeypatch.setattr("irr_common.board_rules_claims.publisher_domains", lambda: ())
     assert outputs(run, capsys) == with_rule
+
+
+def test_two_sites_on_one_shared_domain_are_as_before(
+    tmp_path: Path, capsys: Capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC7: Poligrafo's page and another `sapo.pt` page share the origin `domain:sapo.pt`, by the
+    domain and not by this rule."""
+    run = claims_run(tmp_path, capsys, "--url", "https://poligrafo.sapo.pt/x")
+    claim(run, capsys)
+    gate_item(run, capsys, ["SOURCE_QUOTED"], origin="domain:sapo.pt")
+    found = verdict(run, capsys)
+    assert starting(found, "one source:") == []
+    monkeypatch.setattr("irr_common.board_rules_claims.publisher_domains", lambda: ())
+    assert verdict(run, capsys) == found
 
 
 def test_media_mode_keeps_two_origins(tmp_path: Path, capsys: Capsys) -> None:
@@ -241,12 +265,41 @@ def test_a_copy_of_one_domain_is_a_copy_of_the_publisher(tmp_path: Path, capsys:
     assert verdict(run, capsys).claims["C1"] == "UNVERIFIED"
 
 
+def test_a_publisher_joined_to_a_listed_site_takes_no_other_denial_with_it(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5: only a redirect or a declared merge makes a contradicting item a network item. With
+    apnews.com redirected to a listed site, the ap.org page is the network's too, so its text is
+    left out of the contradicting clusters: x-herald.org, which shares its wording, still counts."""
+    b = Run(tmp_path, capsys)
+    for name, url in (("daily", "https://www.ap.org/a"), ("herald", "https://x-herald.org/a")):
+        b.texts[name], b.fetches[name] = record_fetch(b.run, url, PAGES[name][1])
+        b.read(name, direction="contradicts", strength=20)
+    gate_item(b.run, capsys, ["SOURCE_QUOTED"], origin="domain:a.org", strength=10)
+    gate_item(b.run, capsys, ["SOURCE_QUOTED"], origin="domain:b.org", strength=5)
+    declare(b.run, capsys, "apnews.com", "pravda-fr.com")
+    b.compare()
+    found = b.verdict()
+    [note] = starting(found, "not counted:")
+    assert "lists pravda-fr.com" in note
+    assert "E1 adds no weight" in note
+    assert found.claims["C1"] == "UNVERIFIED"
+    assert found.scores["C1"] == pytest.approx(
+        math.log(10 * 5 / 10)
+    )  # E2 (cap 10) counts against it
+    markdown = written_report(b.run, capsys, *undecided(tmp_path))
+    lines = [x for x in markdown.splitlines() if "one source with a page of" in x]
+    assert len(lines) == 2  # the item's reason and the section on network lists
+    for line in lines:
+        assert "AP Fact Check publishes both ap.org and apnews.com" in line
+
+
 # --- AC8: the report -----------------------------------------------------------------------------
 
 
-def written_report(run: RunDir, capsys: Capsys) -> str:
+def written_report(run: RunDir, capsys: Capsys, *extra: str) -> str:
     ok(["verdict", "--run", str(run.path)], capsys)
-    code, _, err = cli(["--run", str(run.path)], capsys, main=report.main)
+    code, _, err = cli(["--run", str(run.path), *extra], capsys, main=report.main)
     assert code == 0, err
     return re.sub(r"\\(.)", r"\1", (run.path / "report/report.md").read_text("utf-8"))
 

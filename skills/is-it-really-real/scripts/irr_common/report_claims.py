@@ -81,6 +81,7 @@ from irr_common.report_text import (
     NOT_CHECKED_REASONS,
     NOTE_HEADING,
     OPEN_AGENT_LINE,
+    PUBLISHER_SHORT,
     SHARED_SHORT,
     UNCOUNTED_SHORT,
     UNLISTED_SHORT,
@@ -168,6 +169,11 @@ def _claims(current: CurrentVerdict, counts: ClaimsCounts) -> list[ClaimsClaimRo
     ]
 
 
+def _publisher_text(found: Uncounted | None) -> str | None:
+    """Who publishes the sites behind the reason, when one publisher's domains are (M10-01)."""
+    return None if found is None or found.publisher is None else found.publisher.text
+
+
 def _plain(found: Uncounted, weightless: frozenset[str]) -> str:
     """The plain words of one item the rules left out."""
     item = found.item
@@ -178,7 +184,7 @@ def _plain(found: Uncounted, weightless: frozenset[str]) -> str:
             found.origin,
             attributed=found.network is not None,
             shared=found.shared,
-            publisher=None if found.publisher is None else found.publisher.text,
+            publisher=_publisher_text(found),
             publisher_alone=found.publisher is not None and found.publisher.alone,
         )
     return uncounted_tag_line(
@@ -202,6 +208,8 @@ def _tag_reasons(uncounted: Sequence[Uncounted]) -> dict[tuple[str, str], str]:
         tags = [found.tag] if found.tag is not None else sorted(CLAIMS_GATE_TAGS)
         for tag in tags:
             words = (SHARED_SHORT if found.shared else UNCOUNTED_SHORT)[found.reason]
+            if found.publisher is not None and found.publisher.alone:
+                words = PUBLISHER_SHORT
             if found.reason == "network" and found.network is None and not found.shared:
                 words = UNLISTED_SHORT
             reasons.setdefault((found.item.id, str(tag)), words)
@@ -295,7 +303,7 @@ def build_claims_report(
     (it sets `judgement`)."""
     board, report = current.board, current.verdict.result
     counts = claims_counts(board, current.tags, current.check.run_facts)
-    shared = {u.item.id for u in counts.uncounted if u.reason == "network" and u.shared}
+    listed = {u.item.id: u for u in counts.uncounted if u.reason == "network"}
     network_origins = _network_origins(board.evidence, report.network_sources)
     verdict = claims_verdict_of(report)
     why, missing = _why(report, counts.uncounted, counts.weightless)
@@ -316,7 +324,11 @@ def build_claims_report(
             for n in sorted(board.not_checked, key=lambda n: _number(n.id))
         ],
         network_sources=[
-            NetworkRow(**source.model_dump(), shared=source.evidence in shared)
+            NetworkRow(
+                **source.model_dump(),
+                shared=source.evidence in listed and listed[source.evidence].shared,
+                publisher=_publisher_text(listed.get(source.evidence)),
+            )
             for source in report.network_sources
         ],
         network_origins=network_origins,
@@ -419,7 +431,9 @@ def _network_lines(r: ClaimsReportResult) -> list[str]:
         project = {e.name for e in lists if e.id == PROJECT_LIST}
         lines += [
             f"- {escape(line)}"
-            for line in network_lines(source, frozenset(project), shared=source.shared)
+            for line in network_lines(
+                source, frozenset(project), shared=source.shared, publisher=source.publisher
+            )
         ]
     for row in r.network_origins:
         line = network_origin_line(row.evidence, row.network_name, row.lists, row.withdrawn)

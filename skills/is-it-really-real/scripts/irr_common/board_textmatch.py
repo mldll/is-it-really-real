@@ -12,7 +12,8 @@ it takes
   its `domain:` key and the network's `network:<id>`, 11.5), never the origin the record
   states, and whether the cluster holds the input text;
 - for contradicting items, the parts of each cluster that stay connected by its pairs without
-  the input text, the pages of a listed site or of a site a recorded merge joins to one, and
+  the input text, the pages of a listed site or of a site a recorded merge joins to one (or
+  joins another domain of the site's publisher to one, M10-01), and
   the pages whose origin no longer derives; a pair touching a page that pairs with the input
   text (the input's own page, a repost, a debunk quoting it) counts only when the two texts
   still match outside the input (the texts are read again, as recorded); each part of two
@@ -35,6 +36,7 @@ from pydantic import ValidationError
 from irr_common.board_evidence import required_origin
 from irr_common.board_model import Board
 from irr_common.board_rules import canonical_origins
+from irr_common.board_rules_claims import with_all_publishers
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.hashing import sha256_bytes
@@ -169,12 +171,12 @@ def _pairs_outside_input(
     ]
 
 
-def _listed_roots(board: Board) -> frozenset[str]:
-    """The canonical origins (after the board's own merges: redirects and declared ones) of the
-    sets that hold a listed site's key or a `network:` key."""
+def _listed_roots(canon: dict[str, str]) -> frozenset[str]:
+    """The canonical origins of the sets of `canon` that hold a listed site's key or a `network:`
+    key."""
     return frozenset(
         root
-        for origin, root in canonical_origins(board).items()
+        for origin, root in canon.items()
         if origin.startswith(NETWORK_PREFIX) or network_origin(origin) is not None
     )
 
@@ -217,8 +219,10 @@ def _comparison(
         )
         for number, cluster in enumerate(result.clusters)
     ]
-    canon = canonical_origins(board)
-    listed_roots = _listed_roots(board)
+    # The board's own merges (redirects and declared ones) and the publishers' (M10-01): where
+    # one domain of a publisher is joined to a listed site, a page of its other one is left out.
+    canon = canonical_origins(with_all_publishers(board))
+    listed_roots = _listed_roots(canon)
     pairs = [(pair.a, pair.b) for pair in result.pairs]
     left_out = {
         tid

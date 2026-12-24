@@ -1340,8 +1340,9 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   gives either, and a rating never counts in the direction its class does not support.
 - **I31** (M10-01, ADR-0038 section 1) In claims mode, items from two domains of one entry of
   `data/factcheckers.json` never count as two origins, for a claim or against it, and an item from
-  one of them never supports a text that comes from another. The merge never raises the number of
-  gate origins of a claim, is never written to the board, and does not exist in media mode.
+  one of them never supports a text that comes from another. Merging them never raises the
+  number of gate origins of a claim (leaving a page tied to a listed site out of the
+  contradicting parts can, 11.5), is never written to the board, and does not exist in media mode.
 
 ## 11. Claims mode
 
@@ -1465,7 +1466,8 @@ fact-checker; the board applies them, the agent cannot change them.
   (for either direction): an item whose own origin is `network:<id>` or a listed site's
   `domain:` key (one the agent typed where the board derives none), and an item with a listed
   site among the origins merged with its counted one (a site serving a listed site's page);
-  for a contradicting item only a redirect or a declared merge does this, since no text
+  for a contradicting item only a redirect or a declared merge does this (of its own site, or
+  of another domain of the same listed fact-checker, M10-01), since no text
   cluster joins a contradicting item through a listed site's page (the near-identical page
   text rule below; decided by the maintainer on 2026-12-21).
   Nor does it count in the score (section 6), in either direction: the verdict's scores,
@@ -1504,7 +1506,8 @@ fact-checker; the board applies them, the agent cannot change them.
   Contradicting items count over narrower clusters: the parts of each cluster that stay
   connected by its near-identical pairs once these are left out, each part of two pages or
   more: the input text; every page of a listed site, or of a site a recorded redirect or
-  declared merge joins to a listed site; and every page whose origin no longer derives (its
+  declared merge joins to a listed site (or to which it joins another domain of the same listed
+  fact-checker, M10-01); and every page whose origin no longer derives (its
   fetch output gone, an archive link that hides the page's URL), which no item can count. A
   pair that touches a page pairing with the input text (the input's own page, a repost, a
   debunk quoting the post) counts only when the two texts still match with every shingle of

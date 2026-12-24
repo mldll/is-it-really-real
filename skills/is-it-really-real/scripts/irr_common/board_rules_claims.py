@@ -38,7 +38,9 @@ one of them cites a fetched page without a text, which no comparison can hold (M
 
 One entry of `data/factcheckers.json` is one origin too (ADR-0038 section 1, M10-01): where two or
 more domains of one entry are present on the board, they are merged as well, in both directions,
-in every read of the board and never stored (`_with_publisher_merges`).
+in every read of the board and never stored (`_with_publisher_merges`). Where a merge joins one
+of them to a listed site, all of them are the network's; `with_all_publishers` lets
+`board_textmatch` leave their pages out of the contradicting clusters, as it does for that one.
 
 `FACTCHECK_RATED` counts in one direction only (M9-07): against a claim when the review's rating
 class is a false one (`false_context`, `altered`, `ai_generated`), for it when the class is
@@ -101,7 +103,13 @@ from irr_common.networks_model import NetworkSource
 from irr_common.origin import NETWORK_PREFIX, domain_origin, network_origin
 from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
-__all__ = ["ClaimsCounts", "Uncounted", "claims_counts", "derive_claims_verdict"]
+__all__ = [
+    "ClaimsCounts",
+    "Uncounted",
+    "claims_counts",
+    "derive_claims_verdict",
+    "with_all_publishers",
+]
 
 # The claims-mode gate tags in the order notes name them.
 _GATE_TAGS: tuple[GateTag, ...] = (GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED)
@@ -199,6 +207,15 @@ def _with_publisher_merges(board: Board, publishers: Sequence[_Publisher]) -> Bo
     return board.model_copy(update={"merges": [*board.merges, *merges]})
 
 
+def with_all_publishers(board: Board) -> Board:
+    """`board` with the domains of every publisher merged, present or not: for asking which
+    origins a merge joins to a listed site (`board_textmatch`), where an absent domain changes
+    nothing."""
+    return _with_publisher_merges(
+        board, [_Publisher(name, domains) for name, domains in publisher_domains()]
+    )
+
+
 def _pages_text(pages: Sequence[PageRef]) -> str:
     shown = ", ".join(p.path for p in pages[:_SHOWN_PAGES])
     more = len(pages) - _SHOWN_PAGES
@@ -271,10 +288,10 @@ def comparison_gap(
 
 @dataclass(frozen=True)
 class PublisherReason:
-    """Why an item counts as the input's own origin through one publisher's several domains
-    (ADR-0038 section 1): `text`, who publishes which; `alone`, whether that is the whole reason
-    (the item's own site and the input's are the publisher's), or a text match or a recorded
-    merge is needed as well."""
+    """Why an item counts as the input's own origin, or as a listed network's, through one
+    publisher's several domains (ADR-0038 section 1): `text`, who publishes which; `alone`,
+    whether that is the whole reason (the item's own site and the input's are the publisher's),
+    or a text match or a recorded merge is needed as well."""
 
     text: str
     alone: bool
@@ -292,8 +309,9 @@ class _Origins:
     its own site being neither on a list nor the input's: a page whose text a listed site or the
     input shares, or that a recorded merge joins to one. It changes no count; the report must not
     say of such a site that it is listed (M9-08). `publishers`: the listed fact-checkers whose
-    domains the board joined (M10-01). `own_publisher`: for an item of `own_input` that would not
-    be one without them, those that join it to the input."""
+    domains the board joined (M10-01). `publisher_reasons`: for an item of `networks` or
+    `own_input` that would not be one without them, those that join it to the listed site or the
+    input."""
 
     networks: Mapping[str, NetworkSource | str]
     own_input: Mapping[str, str]
@@ -301,7 +319,7 @@ class _Origins:
     # The rating class behind an item's FACTCHECK_RATED (`RunFacts.rating_classes`, M9-07).
     ratings: Mapping[str, str] = field(default_factory=dict)
     publishers: tuple[_Publisher, ...] = ()
-    own_publisher: Mapping[str, PublisherReason] = field(default_factory=dict)
+    publisher_reasons: Mapping[str, PublisherReason] = field(default_factory=dict)
 
     def excluded(self, item: Evidence) -> bool:
         return item.id in self.networks or item.id in self.own_input
@@ -351,7 +369,8 @@ def _network_of(
     listed site's page is the network's copy). `merged` holds the sets of the item's direction:
     for a contradicting item no text cluster passes through a listed site's page
     (`TextFacts.contradicting`), so only a redirect or a declared merge makes it a network item
-    (11.5, decided by the maintainer on 2026-12-21)."""
+    (11.5, decided by the maintainer on 2026-12-21), of its own site or of another domain of its
+    publisher (M10-01)."""
     found = known.get(item.id)
     if found is not None:
         return found
@@ -499,32 +518,41 @@ def _read_board(
     view = board_view(merged, tags, facts, contra)
     rules = _origin_rules(merged, view, facts)
     if publishers:
-        without = _origin_rules(joined, board_view(joined, tags, facts, contra), facts)
-        reasons = _own_publisher(board, view, rules, without, publishers)
-        rules = replace(rules, publishers=publishers, own_publisher=reasons)
+        plain = board_view(joined, tags, facts, canonical_origins(against))
+        without = _origin_rules(joined, plain, facts)
+        reasons = _publisher_reasons(board, view, rules, without, publishers)
+        rules = replace(rules, publishers=publishers, publisher_reasons=reasons)
     return merged, view, rules
 
 
-def _own_publisher(
+def _publisher_reasons(
     board: Board,
     view: _View,
     rules: _Origins,
     without: _Origins,
     publishers: Sequence[_Publisher],
 ) -> dict[str, PublisherReason]:
-    """`_Origins.own_publisher`: the items that are the input's own origin with the publishers'
-    merges and not `without` them, each with the publishers joined to its counted origin."""
+    """`_Origins.publisher_reasons`: the items the rules take out by their origin with the
+    publishers' merges and not `without` them, each with the publishers joined to its counted
+    origin. For a listed network one publisher is never the whole reason: a merge joins one of
+    its domains to a listed site."""
     sites = _input_sites(board)
     reasons: dict[str, PublisherReason] = {}
     for item in view.evidence:
-        if item.id not in rules.own_input or item.id in without.own_input:
+        network = item.id in rules.networks
+        if item.id in (without.networks if network else without.own_input):
             continue
-        counted = view.origin_of(item)
-        named = [p for p in publishers if view.canon.get(p.origins[0]) == counted]
-        alone = [p for p in named if item.origin in p.origins and sites & set(p.origins)]
-        reasons[item.id] = PublisherReason(
-            text="; ".join(p.text() for p in alone or named), alone=bool(alone)
-        )
+        if not network and item.id not in rules.own_input:
+            continue
+        joined = _joined_to(view, item)
+        named = [p for p in publishers if p.origins[0] in joined]
+        alone = [
+            p for p in named if not network and item.origin in p.origins and sites & set(p.origins)
+        ]
+        if named:
+            reasons[item.id] = PublisherReason(
+                text="; ".join(p.text() for p in alone or named), alone=bool(alone)
+            )
     return reasons
 
 
@@ -642,8 +670,8 @@ class Uncounted:
     site when known; `origin`: the network's or the input's origin; `rating`: the rating's class,
     None when unknown; `shared`: an origin reason that comes through a merge only, the item's own
     site being neither listed nor the input's (`_Origins.shared`); `publisher`: the
-    publisher of both sites, when one is behind an `input_origin` reason (M10-01). It says how
-    the rules count an item, never that its page is wrong."""
+    publisher whose several domains are behind a `network` or `input_origin` reason (M10-01). It
+    says how the rules count an item, never that its page is wrong."""
 
     item: Evidence
     reason: UncountedReason
@@ -752,7 +780,11 @@ def _uncounted_origins(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted
             )
         shared = "network" in rules.shared.get(item.id, ())
         origin = f"{NETWORK_PREFIX}{name}"
-        yield Uncounted(item, "network", network=source, origin=origin, shared=shared), key
+        by = rules.publisher_reasons.get(item.id)
+        yield (
+            Uncounted(item, "network", network=source, origin=origin, shared=shared, publisher=by),
+            key,
+        )
     for item in view.evidence:
         own = rules.own_input.get(item.id)
         if own is None or item.id in rules.networks:
@@ -763,7 +795,7 @@ def _uncounted_origins(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted
             "contradicts a claim still counts)"
         )
         shared = "input_origin" in rules.shared.get(item.id, ())
-        by = rules.own_publisher.get(item.id)
+        by = rules.publisher_reasons.get(item.id)
         yield Uncounted(item, "input_origin", origin=own, shared=shared, publisher=by), key
 
 
@@ -807,8 +839,13 @@ def _publisher_notes(view: _View, rules: _Origins) -> list[str]:
     for p in rules.publishers:
         if not any(p.origins[0] in _joined_to(view, e) for e in view.evidence):
             continue
-        ids = [e.id for e in view.evidence if e.origin in p.origins]
-        who = ", ".join(sorted(ids, key=_id_number)) + " count" if len(ids) > 1 else "they count"
+        sides: dict[tuple[str, str], list[Evidence]] = {}
+        for e in view.evidence:
+            if e.origin in p.origins:
+                sides.setdefault((e.target, e.direction), []).append(e)
+        # Named where the rule joins them: on both domains, on one side of one claim.
+        ids = [e.id for s in sides.values() if len({e.origin for e in s}) > 1 for e in s]
+        who = ", ".join(sorted(ids, key=_id_number)) + " count" if ids else "they count"
         notes.append(f"one source: {p.text()}, so {who} as one origin")
     return notes
 
