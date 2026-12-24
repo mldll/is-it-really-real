@@ -579,11 +579,13 @@ def test_a_lost_tag_clamps_the_item_against_a_time_claim(tmp_path: Path) -> None
     """Section 3, clamp (1): a match item against a time claim is spared only with `EARLIER_COPY` or
     `FACTCHECK_MATCH`. Without the tag it weighs 2, not 10: 8 * 8 / 2 reaches T, the claim is
     `SUPPORTED` and the signed capture `AUTHENTIC`, where the tag withheld both. The rules allow it
-    (a copy dated after the claim says nothing against its time); the test states the one way in
-    which removing the tag makes a verdict easier to reach."""
+    (I32, stated cost); the test states the one way in which removing the tag makes a verdict easier
+    to reach. It is right for a genuine picture called fake (b), and wrong for an old picture whose
+    caption holds a listed word in its ordinary sense (c)."""
     for name, claim, strength, verdict in (
         ("a", CLAIM, 10.0, "UNVERIFIED"),
         ("b", FAKERY, 2.0, "AUTHENTIC"),
+        ("c", "A protest was staged in London", 2.0, "AUTHENTIC"),
     ):
         (tmp_path / name).mkdir()
         run, found = capture_with_a_review(tmp_path / name, claim, support=8.0, target="C2")
