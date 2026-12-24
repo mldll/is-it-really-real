@@ -87,9 +87,16 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
-from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
+from irr_common.factcheck_rules import (
+    FALSE_CONTEXT,
+    classify_rating,
+    factcheckers_sha256,
+    generic_slugs_sha256,
+    ratings_sha256,
+)
 from irr_common.fetch_model import (
     INCOMPLETE_REVIEW_NOTES,
+    UNREAD_CLAIM_NOTE,
     CandidateRef,
     ClaimReview,
     FetchItem,
@@ -689,6 +696,25 @@ def _review(review: ClaimReview) -> PageClaimReview:
     )
 
 
+def _reviews_complete(page: FetchItem) -> bool:
+    """Whether the item lists all of the page's reviews, each read as far as a tag needs it. A
+    claim that could not be read matters only beside a false-context rating, whose class depends
+    on it (ADR-0038 section 3, M10-02), so an AI or edit rating keeps its tag."""
+    if INCOMPLETE_REVIEW_NOTES & set(page.notes):
+        return False
+    if UNREAD_CLAIM_NOTE not in page.notes:
+        return True
+    for review in map(_review, page.claim_reviews):
+        rating = review.rating_alternate_name or review.rating_name
+        if (
+            review.claim_reviewed is None
+            and rating
+            and classify_rating(rating.text) == FALSE_CONTEXT
+        ):
+            return False
+    return True
+
+
 def page_review_fields(source: Source) -> dict[str, Any]:
     """The ClaimReview fields of a row (ADR-0026 section 6, M5-04): the page's reviews and lead
     pictures, its final URL and the URL requested for the picture, for a picture that came from
@@ -705,7 +731,7 @@ def page_review_fields(source: Source) -> dict[str, Any]:
         "page_lead_image_urls": list(page.lead_image_urls),
         "page_final_url": source.page_url,
         "image_requested_url": source.item.requested_url,
-        "page_claim_reviews_complete": not (INCOMPLETE_REVIEW_NOTES & set(page.notes)),
+        "page_claim_reviews_complete": _reviews_complete(page),
     }
 
 

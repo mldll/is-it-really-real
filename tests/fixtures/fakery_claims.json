@@ -1,5 +1,5 @@
 {
-  "about": "Claims that real reviews checked, for the word list `fakery_claims` of data/factcheck-ratings.json (M10-02, ADR-0038 section 3). Collected on 2026-12-24 by ordinary web search, never the keyed Fact Check Tools API; the links are in the table's `checked`. `source`: `claimReviewed` read in the page's own markup, the claim as the page's headline states it without the site's own words around it (such as \"Fake:\"), or the page's text. They say what was claimed, not what is true.",
+  "about": "Claims that real reviews checked, for the word list `fakery_claims` of data/factcheck-ratings.json (M10-02, ADR-0038 section 3). Collected on 2026-12-24 by ordinary web search, never the keyed Fact Check Tools API; the links are in the table's `checked`. `source`: `claimReviewed` read in the page's own markup, the claim as the page's headline states it without the site's own words around it (such as \"Fake:\"), or the page's text. Some headlines were read as the title of a search result or in the site's own list of articles, not on the page. They say what was claimed, not what is true.",
   "fakery": [
     {
       "language": "en",

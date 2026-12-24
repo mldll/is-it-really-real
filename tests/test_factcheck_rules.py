@@ -699,6 +699,32 @@ def test_every_fakery_pattern_is_found_as_a_whole_word(language: str, pattern: s
         assert claims_fakery(f"{text}x")
 
 
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The photo was generated with AI", "The photo was generated using AI",
+        "The image is AI-made", "An AI-created picture", "An AI-image of the flood",
+        "Das Bild ist KI generiert", "Das Foto wurde mit einer KI erstellt",
+        "La foto es falsa", "Una foto hecha con una IA", "Une photo faite par une IA",
+        "La vid\u00e9o est fausse", "A foto \u00e9 falsa", "Uma foto feita por uma IA",
+        "Фото створене за допомогою штучного інтелекту", "Вибух на станції - це постановка",
+        "Une photo faite par l&#8217;IA", "Une mise en sc&egrave;ne",  # escaped markup
+    ],
+)  # fmt: skip
+def test_other_ways_to_say_fake_or_ai_made_are_found(claim: str) -> None:
+    assert claims_fakery(claim)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["A protest was staged in London", "A montage of photos shows the flood",
+     "Montaje del escenario para el concierto", "Монтаж сонячних панелей", "Fake ballots found"],
+)  # fmt: skip
+def test_a_listed_word_in_its_ordinary_sense_is_found_too(claim: str) -> None:
+    """The stated cost of the decided list (ADR-0038 section 3): such a review gives no tag."""
+    assert claims_fakery(claim)
+
+
 def test_the_fakery_list_covers_every_language_of_the_table_once() -> None:
     for kind in ("fakery", "ordinary"):  # each compared with real claims of both kinds
         assert {
@@ -714,6 +740,8 @@ def test_the_fakery_list_covers_every_language_of_the_table_once() -> None:
     "claim",
     [
         "Protesters staged a sit-in outside parliament",  # "staged" alone is no claim of fakery
+        "Shows have been staged there since May", "Le spectacle mis en sc\u00e8ne par une troupe",
+        "Постановка на військовий облік",
         "The band staged photographs of the war in a museum show, visitors say",
         "Bearbeitung der Anträge in der Montagehalle", "Fakten zur Impfung",  # parts of words
         "The minister left the stage", "Unedited footage", "A fakery", "", "   ", None, 5, ["fake"],

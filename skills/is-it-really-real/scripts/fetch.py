@@ -97,6 +97,7 @@ from irr_common.fetch_model import (
     RATING_VALUE_CHARS,
     REVIEW_DATE_RE,
     TITLE_CHARS,
+    UNREAD_CLAIM_NOTE,
     CandidateRef,
     ClaimReview,
     DateSource,
@@ -514,6 +515,15 @@ def _rating_unread(node: dict[str, Any]) -> bool:
     return False
 
 
+def _claim_unread(node: dict[str, Any]) -> bool:
+    """Whether the review states a claim this reader drops (M10-02): a `claimReviewed` that is
+    neither text nor a number (a list, an object). A rule that reads the claim cannot hold then."""
+    value = node.get("claimReviewed")
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return False
+    return _page_text(value, CLAIM_REVIEWED_CHARS) is None
+
+
 def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], list[FetchNote]]:
     """The ClaimReview objects of the page's JSON-LD (`visible_text.claim_review_nodes`), at
     most MAX_CLAIM_REVIEWS in document order, and the notes: a block that is not JSON was
@@ -530,6 +540,8 @@ def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], 
         notes.append("ClaimReview object not read: a value breaks its limits")
     if any(_rating_unread(node) for node in nodes):
         notes.append("ClaimReview rating not read: not a single object of text")
+    if any(_claim_unread(node) for node in nodes):
+        notes.append(UNREAD_CLAIM_NOTE)
     if len(reviews) > MAX_CLAIM_REVIEWS:
         notes.append("more ClaimReview objects on the page than are listed")
     return reviews[:MAX_CLAIM_REVIEWS], notes

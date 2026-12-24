@@ -18,6 +18,7 @@ class (an excluding or ambiguous word anywhere in the rating wins).
 """
 
 import functools
+import html
 import json
 import re
 import unicodedata
@@ -302,8 +303,9 @@ def classify_rating(text: object) -> str | None:
 
 def claims_fakery(text: object) -> bool:
     """Whether the claim a review checked (`claimReviewed`) says that something is fake, AI-made,
-    edited or staged (ADR-0038 section 3): the text, normalised as a rating is, matches a pattern
-    of the classes `ai_generated` or `altered`, or of the table's `fakery_claims`, in any of its
+    edited or staged (ADR-0038 section 3): the text, its HTML character references decoded (a
+    site may escape its markup: "l&#8217;IA") and normalised as a rating is, matches a pattern of
+    the classes `ai_generated` or `altered`, or of the table's `fakery_claims`, in any of its
     languages. A "false" rating of such a claim says that the picture is genuine, not that its
     context is false.
 
@@ -312,7 +314,7 @@ def claims_fakery(text: object) -> bool:
     ("filmed in front of a green screen") is not found. False for a value that is not text."""
     if not isinstance(text, str):
         return False
-    clean = _normal_rating(text)
+    clean = _normal_rating(html.unescape(text))
     table = _ratings()
     return any(
         pattern.search(clean) is not None

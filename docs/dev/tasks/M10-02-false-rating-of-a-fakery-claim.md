@@ -1,6 +1,6 @@
 # M10-02: A "false" rating of a fakery claim gives no `FACTCHECK_MATCH`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0038-rule-decisions-after-claims-mode.md` section 3, `docs/EVIDENCE-RULES.md` section 7
@@ -78,6 +78,47 @@ calls to the keyed API; the benchmark's published results.
 
 ## Decisions
 
+- **A match row keeps 500 characters of the reviewed claim** (`PAGE_REVIEW_CLAIM_CHARS`, was 200). ADR-0038 section 3
+  says that the stored 500 characters are read, but the gate reads the match row, which kept only 200. The verdict note
+  still shows 200. Older match records give no fact-check tag anyway, since the rating table's hash changed.
+- **The word list goes beyond the starting list**: plain inflections, wordings met in real reviews and other ways to say
+  AI-made or "the photo is fake" ("generated with AI", "AI-made", "KI generiert", "foto es falsa"). They can only remove
+  tags. Four additions with a common ordinary sense were dropped after the review: "are staged", "been staged", "mis en
+  scène" and "постановк*" (replaced by "це постановка" and three phrases like it).
+- **No starting pattern was dropped**: none hit an ordinary caption among the real claims compared. The reviewer made up
+  captions that some of them hit in the word's ordinary sense ("a protest was staged in London", "montaje del escenario",
+  "монтаж сонячних панелей", "elecciones manipuladas", "centro de datos de IA"). They stay because the list was decided
+  and the error is on the safe side (a lost tag); the cost is stated in the table, `docs/EVIDENCE-RULES.md` section 7 and
+  `docs/DATA-SOURCES.md`.
+- **Real texts used** are in the table's `checked`, with links, and in `tests/fixtures/fakery_claims.json`. For Portuguese
+  only a headline of a fakery claim was found, no `claimReviewed`; `checked` says so. Some fact-checkers' sites could not
+  be reached from the session, so some headlines are titles of search results.
+- **Known misses among the real texts** (the stated cost): "grabado con croma", "the same actor with a little dog", a
+  genuine picture said to be older than it is, and the headline "Hospital Staged".
+- **A claim that is not a single text** (a list or an object) was read as no claim, so the page kept its tag (found by the
+  evidence-auditor). `fetch.py` now notes it, and `match.py` marks the row incomplete when that review is rated as false
+  context: section 7 already withholds the tag from a page with a review that could not be read. AI and edit ratings keep
+  their tags.
+- **HTML character references in the claim are decoded** before the words are searched ("l&#8217;IA"), which the
+  normalisation of ratings does not do. Look-alike letters are not (strict `xfail` in the audit's tests).
+- **No recorded `FACTCHECK_MATCH` was lost** (criterion 8, `tests/test_gates_factcheck_match.py`).
+
 ## Outcome
 
+`factcheck_rules.claims_fakery` finds the words of the rating table's new list `fakery_claims` (version 5, six languages)
+and of its AI and edit classes in the claim a review checked. `gates/match.py` (`review_class`) reads a false-context
+rating of such a claim as `ambiguous`, so it gives no tag and withholds the page's others. Rule and costs:
+`docs/EVIDENCE-RULES.md` section 7 and I32. Beyond the spec: match rows keep 500 characters of the claim, `fetch.py` notes
+a claim it could not read, and `scripts/dev/factcheck_tables.py` follows the rule.
+
 ## Follow-ups
+
+- (milestone close, for the maintainer) ADR-0038's Context says that each change except sections 1 and 4 makes a verdict
+  harder to reach. For section 3 that is not always so: an item that loses `FACTCHECK_MATCH` counts at most 2 against a
+  time claim (section 3 of the rules, clamp 1), so a board can move from `UNVERIFIED` to `AUTHENTIC`. The rules allow it
+  and it is right for a genuine picture; one sentence would correct the text (pinned in
+  `tests/adversarial/test_board_m10_02_attacks.py`).
+- (backlog) A review typed `"@type": "https://schema.org/ClaimReview"` is not found and leaves no note, so it withholds
+  nothing from its page's other reviews. Older than this task, reported by the evidence-auditor, not tested.
+- (backlog, for the maintainer) Whether starting patterns with a common ordinary sense ("was staged", "montage",
+  "монтаж*", "de ia", "manipulad*", "adulterad*") should be tied to a picture word.

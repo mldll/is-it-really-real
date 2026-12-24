@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from irr_common.board_gates import GateTag
 from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
@@ -592,6 +592,11 @@ _REVIEWS = st.lists(
 
 @settings(max_examples=300, deadline=None)
 @given(reviews=_REVIEWS, named=st.booleans())
+@example(reviews=[("False", FAKERY)], named=False)
+@example(reviews=[("False", FAKERY)], named=True)
+@example(reviews=[("False", FAKERY), ("False", CLAIM)], named=False)
+@example(reviews=[("AI-generated", FAKERY)], named=False)
+@example(reviews=[("Altered", FAKERY)], named=False)
 def test_the_rule_only_ever_removes_a_tag(
     reviews: list[tuple[str, str | None]], named: bool
 ) -> None:

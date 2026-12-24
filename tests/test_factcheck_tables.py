@@ -112,6 +112,11 @@ def test_the_diagnostic_agrees_with_the_predicate_on_every_row(
         assert why.startswith(reason), (update, why)
         holds = not row.near_threshold and row.cls in ft.NEAR_DUP_CLASSES
         assert not (holds and ft.factcheck_review(row, doc) is not None), update
+    # M10-02 (ADR-0038 section 3): a "false" rating of a claim of fakery is no false context
+    fakery = review.model_copy(update={"claim_reviewed": UntrustedText(text="The photo is fake")})
+    denied = good.model_copy(update={"page_claim_reviews": [fakery]})
+    assert ft.why_no_factcheck(denied, doc) == "an excluding rating (ambiguous)"
+    assert ft.factcheck_review(denied, doc) is None
     body_picture = good.model_copy(
         update={"page_lead_image_urls": ["https://fullfact.org/lead.jpg"]}
     )

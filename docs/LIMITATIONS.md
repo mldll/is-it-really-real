@@ -32,7 +32,7 @@ the real-data validation, and links the document that states it. A limitation us
   that a genuine picture is fake, AI-made, edited or staged is left out only when that claim, in the
   page's markup, holds a listed word in one of six languages. Said in other words, it can count
   against the picture's stated context, so the agent has to check what was rated; and a review of an
-  old picture whose caption holds such a word ("fake ballots") does not count
+  old picture whose caption holds such a word ("fake ballots", "a protest was staged") does not count
   ([`DATA-SOURCES.md`](DATA-SOURCES.md#web-services-media-mode), "Fact-check ratings").
 - **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
   is decided only by provenance, earlier copies, reviews or the sun check, and shadow directions

@@ -140,8 +140,9 @@ its six languages; the table's `checked` names the real claims they were compare
 only a headline of a fakery claim was found). Stated costs: a claim of fakery in other words ("filmed
 in front of a green screen"), one the page does not state in its markup, or a word cut off after the
 stored 500 characters is still read as false context, so the agent has to check what the review rated
-before citing it; and an old photo whose caption holds a listed word ("the photo shows fake ballots")
-gives no tag.
+before citing it; and an old photo whose caption holds a listed word gives no tag, also when
+the word has its ordinary sense ("a protest was staged in London") or belongs to another language
+("a montage of photos").
 
 ## Models (optional)
 

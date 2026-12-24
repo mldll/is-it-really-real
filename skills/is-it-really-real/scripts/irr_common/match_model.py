@@ -226,7 +226,8 @@ class MatchCandidate(BaseModel):
     page_final_url: str | None = None
     image_requested_url: str | None = None
     # False when the page holds reviews its fetch item does not list (more than 5, a malformed
-    # JSON-LD block, a review that could not be read): no rule can read all of them.
+    # JSON-LD block, a review that could not be read), or a false-context review whose stated claim
+    # could not be read (M10-02): no rule can read all of them.
     page_claim_reviews_complete: bool | None = None
     # ADR-0030 section 1 (M6-18): a border overlay (see the class docstring).
     overlay: bool = False
