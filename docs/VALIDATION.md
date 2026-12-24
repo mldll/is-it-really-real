@@ -543,3 +543,47 @@ milestone closes on those results when no file outside `docs/` changed since tha
   confirmed that the recorded checks still hold.
 - Issues and where they went: M8-07 and M8-08 before the close; the rest is B-344 to B-353 (B-344 and B-345
   from the pilot; the open questions of the open mode's wording and skipped searches, B-348 to B-350).
+
+### M9 Claims mode (closed 2026-12-24)
+
+- **The claims pilot (M9-11, 2026-12-23, skill commit `aab1ff9`).** Ten texts frozen before the first run: five that a
+  fact-checker had rated, and five true statements of which four were words of the office that published the figure or
+  decision. English, Spanish, German and French. Development items with unattended runs, so never a headline. Each text
+  was run three times: open with `claude-opus-5-6` (`open-a`), open with `claude-sonnet-5-6` (`open-b`), and strict with
+  `claude-opus-5-6` (`strict-a`). Each run was a fresh headless Claude Code session in its own work folder, keyless, on
+  native Windows 11. One more run was attended, with a link and the real opening question. Method, items and tables:
+  [`BENCHMARK.md`](BENCHMARK.md#pilot-of-claims-mode-m9-11).
+- **Result:**
+  - No verdict was wrong, by the rules or by an agent.
+  - The agent's verdict was a pass in 20 of 20 open runs, the same with both models on every item.
+  - The rules' verdict, `pass / miss / wrong`: `open-a` 7 / 3 / 0; `open-b` 8 / 2 / 0; `strict-a` 7 / 3 / 0.
+  - 7 of the 8 misses are one case: a figure only one office produces, checked in that office's own text.
+- **Findings:**
+  - Whether sites that pass on one release are one source or several was left to the agent, and the runs did not agree.
+    Six of the rules' 22 passes rest on such sites. M9-12 made the method say that they are one source; the runs were
+    not repeated.
+  - A `$` inside a double-quoted argument is changed by the shell before the script sees it. The method now says how to
+    write such words (M9-12).
+  - Seven fetches met a PDF, which `fetch.py` does not read (B-381).
+- **Linux:** the rules' verdict and the text comparisons of every unattended run were derived again offline in a
+  container: all equal.
+- **M9-12** was tried with fresh agent sessions on a recorded synthetic web, three rounds, each once open and once strict:
+  the rules gave `UNVERIFIED` for a figure with one record in every run, and the open runs' own verdict was `SUPPORTED`
+  (medium), with that record cited.
+- **One Python version (M9-02, M9-03, ADR-0037).** On native Windows the offline suite took 589 s with
+  `pytest -n auto` (12 workers), against 3,479 s in one process a few commits earlier, with the same tests collected as on
+  Linux. The scripts and both platforms' checks are on Python 3.14 alone since then; the `windows` workflow passed on
+  3.14.11 in 1,292 s.
+- **Five tests of M9-06 and M9-08 failed on native Windows** when the full suite first ran there again, by mistakes in
+  the tests (path separators, deleting a read-only file). Fixed in #240, before the release checks.
+- Release checks, on `d29b6c8` (`main` after #245; its pull request head `7494015`, which they ran on, has the same
+  files), one after another:
+
+| Check | Result |
+|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.14.11) | 11,380 passed, 9 skipped, 49 xfailed |
+| Windows, Python 3.14.6 (`pytest -n auto`) | 11,301 passed, 88 skipped, 49 xfailed |
+
+- Issues and where they went: M9-12 before the close; the fixes left are M10 (B-357 to B-380); new functionality, very
+  large runs and developer clean-ups are M11 (B-381 to B-385); a regression case of an open run waits for a way to replay
+  one (B-355).

@@ -368,8 +368,8 @@ The skill's scripts must run on native Windows
   `windows-2025` with exiftool and ffmpeg from pinned Chocolatey packages, which only the
   maintainer starts.
   Run time on the maintainer's machine (M9-02, 2026-12-19): 589 s with `-n auto` (12 workers),
-  against 3479 s in one process, with the same results; the longest single test takes about
-  2 minutes. The workflow's Chocolatey install takes about 35 s (M2-09).
+  against 3479 s in one process a few commits earlier (M8-98); the longest single test takes
+  about 2 minutes. The workflow's Chocolatey install takes about 35 s (M2-09).
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on
