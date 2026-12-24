@@ -1,6 +1,6 @@
 # M10-04: Scripts say what they did and what comes next
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/SCRIPT-CONTRACT.md`, `scripts/fetch.py`, `scripts/factcheck.py` (`NEXT_STEP`, `import_summary`, the
@@ -62,6 +62,38 @@ Other defaults of `--top`; the text of the references; media-mode notes.
 
 ## Decisions
 
+- **Redirect to an invalid host (item 1).** httpx reads the host of a redirect's target while it sends, also with
+  redirects off, so the error is caught there (`http.HttpClient._send`). The item is `refused` as in the spec, through
+  `BlockedAddressError` and not `BadInputError`: the caller's own URL was good. A location that is no URL at all stays
+  `unavailable`, as before.
+- **Names the resolver cannot encode** (`https://a..b.org/`, a label over 63 characters) stopped a batch the same way
+  (`getaddrinfo` raises `UnicodeError`), so they are "invalid URL" too.
+- **Repeated candidates (item 2).** `--top` still counts the record's rows, so what a call fetches is unchanged. The
+  counts are of distinct candidates, by page and picture (the API lists a page once per claim it reviews); the `--top` named is the smallest
+  that leaves none out, which with repeated rows can be more than the number of candidates.
+- **More than one call can fetch (item 2).** A reverse search holds up to 200 candidates of two URLs each, a call takes 50
+  URLs: the warning then names the largest `--top` that is not refused, if any, and `--url` for the rest
+  (`fetch.left_out`).
+- **Summary limit (item 6).** A note is printed whole or not at all. The last line before the path counts what is not
+  shown by kind (notes, warnings, other lines). Only `missing:` and `open:` are printed whole; other notes are cut at 400
+  characters as before. Lines are 200 characters wide, so that several notes fit in the 25 lines.
+- **Run folder in a path (item 7).** Recognised as the last parts of the run's own path, or as a path that leads to the run
+  from the working directory. `board.py input set` follows the same rule and names its own argument, `--fetch`. A path
+  on a Windows network share the run is not on gets no hint: looking there would open a connection.
+- A claims run whose fact-check record holds no review gets no next step: there is nothing to fetch.
+
 ## Outcome
 
+- `http.py`: an invalid host, given or redirected to, is one refused item. `fetch.py`: the warning for candidates left out,
+  and each page's text path and number of reviews. `factcheck.py`: the next step of the run's mode, both in `--help`.
+  `textmatch.py`: the names `fetch.py` writes. `board.py` and `board_evidence.py`: whole notes in a claims run, the hint for
+  a path with the run folder.
+- Tests: `tests/test_m10_04_script_messages.py` (new), by acceptance criterion. `docs/ARCHITECTURE.md` is current. The demo transcript
+  (`docs/assets/readme/`) is regenerated: only the lines `fetch.py` prints changed.
+
 ## Follow-ups
+
+- `references/claims-method.md` still says that `fetch.py` does not say what `--top` left out, that it prints only the
+  addresses, that the next step `factcheck.py` prints is for media runs, and that the summary of `verdict` cuts long notes.
+  By: M10-06 (as the deliverables say), with the docstring of
+  `test_every_fetch_of_imported_addresses_names_their_number`.

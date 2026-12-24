@@ -236,7 +236,12 @@ def _ensure_utf8(stream: TextIO) -> None:
     reconfigure(encoding="utf-8", errors="replace")
 
 
-def print_summary(lines: Sequence[str], out_path: Path | None, max_lines: int = 25) -> None:
+SUMMARY_MAX_LINES = 25  # docs/SCRIPT-CONTRACT.md section 5
+
+
+def print_summary(
+    lines: Sequence[str], out_path: Path | None, max_lines: int = SUMMARY_MAX_LINES
+) -> None:
     """Print a human summary of at most `max_lines` lines on stdout.
 
     Embedded newlines count as separate lines. Overflow is replaced by `... (N more lines)`.

@@ -61,7 +61,7 @@ import hashlib
 import json
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -1046,11 +1046,11 @@ def fetch_page_pictures(
 # --- Inputs ----------------------------------------------------------------------------------
 
 
-def review_requests(path: Path, sha: str, top: int) -> list[Request]:
-    """The review pages of the first `top` reviews of an `irr.factcheck/1` record (M5-03): each
-    a page-only candidate `K<n>` in the record's order, so its page pictures are fetched
-    (ADR-0020). Not an engine's candidate: a review picture gets its page's origin only when
-    the page lists it (`page_origin_basis` `listed` or `same_domain`)."""
+def review_requests(path: Path, sha: str) -> list[Request]:
+    """The review pages of the reviews of an `irr.factcheck/1` record (M5-03): each a page-only
+    candidate `K<n>` in the record's order, so its page pictures are fetched (ADR-0020). Not an
+    engine's candidate: a review picture gets its page's origin only when the page lists it
+    (`page_origin_basis` `listed` or `same_domain`)."""
     doc = read_envelope(path, FactcheckResult)
     return [
         Request(
@@ -1059,13 +1059,13 @@ def review_requests(path: Path, sha: str, top: int) -> list[Request]:
             requested_as="page",
             engine=False,
         )
-        for number, review in enumerate(doc.result.reviews[:top], start=1)
+        for number, review in enumerate(doc.result.reviews, start=1)
     ]
 
 
-def search_requests(path: Path, sha: str, top: int) -> list[Request]:
-    """The pages of the first `top` candidates `S<n>` of an `irr.search/1` record (M9-07), in
-    the record's order. They are addresses the agent recorded, never an engine's candidates."""
+def search_requests(path: Path, sha: str) -> list[Request]:
+    """The pages of the candidates `S<n>` of an `irr.search/1` record (M9-07), in the record's
+    order. They are addresses the agent recorded, never an engine's candidates."""
     doc = read_envelope(path, SearchResult)
     return [
         Request(
@@ -1074,29 +1074,70 @@ def search_requests(path: Path, sha: str, top: int) -> list[Request]:
             requested_as="page",
             engine=False,
         )
-        for candidate in doc.result.candidates[:top]
+        for candidate in doc.result.candidates
     ]
 
 
 def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], InputRef]:
-    """The page and image URLs of the first `top` candidates of a recorded revsearch output,
-    the review pages of a recorded factcheck output (`review_requests`), or the result pages of
-    a recorded search output (`search_requests`)."""
+    """The requests of the first `top` candidates of the record at `rel`
+    (`candidate_groups`)."""
+    groups, ref = candidate_groups(run, rel)
+    return [request for group in groups[:top] for request in group], ref
+
+
+def _call_urls(groups: list[list[Request]]) -> int:
+    """How many URLs a call for these candidates counts against MAX_URLS (`run_fetch`)."""
+    return len({redact_url(request.url) for group in groups for request in group})
+
+
+def left_out(groups: list[list[Request]], top: int) -> str | None:
+    """The warning for the candidates after the first `top`, or None when none is left out.
+
+    A candidate with the same page and picture as an earlier one (an index reports a page once per
+    claim it reviews) is counted once, at its first row. One that pairs addresses fetched for
+    others is counted: it can give its picture a page (`page_origin_basis`), or a page alone its
+    page pictures. The `--top` named is the smallest that leaves none out: the number of
+    candidates, or more when repeated rows come before the last new one. A call takes at most
+    MAX_URLS URLs: when that `--top` would be refused, the largest that is not is named, if it
+    fetches more than this call.
+    """
+    first: dict[tuple[tuple[str, bool], ...], int] = {}
+    for row, group in enumerate(groups, start=1):
+        if group:
+            first.setdefault(tuple((r.url, r.image) for r in group), row)
+    missing = [row for row in first.values() if row > top]
+    if not missing:
+        return None
+    told = f"{len(missing)} of {len(first)} candidates not fetched (--top {top}): "
+    fits = [row for row in missing if row <= MAX_URLS and _call_urls(groups[:row]) <= MAX_URLS]
+    if len(fits) == len(missing):
+        return f"{told}run again with --top {fits[-1]}"
+    limit = f"a call takes at most {MAX_URLS} URLs; "
+    if fits:
+        return f"{told}{limit}run again with --top {fits[-1]} and fetch the rest with --url"
+    return f"{told}{limit}fetch the rest with --url"
+
+
+def candidate_groups(run: RunDir, rel: str) -> tuple[list[list[Request]], InputRef]:
+    """Every candidate's requests, in the record's order: the page and image URLs of a recorded
+    revsearch output's candidates by rank (none for a candidate without either), the review pages
+    of a recorded factcheck output (`review_requests`), or the result pages of a recorded search
+    output (`search_requests`)."""
     path = run.resolve_inside(rel)
     if not path.is_file():
         raise BadInputError(f"candidates file not found: {rel}")
     sha = sha256_file(path)
     rel = run.relative(path)
     if recorded_output(run, rel, sha, FACTCHECK_SCHEMA) is not None:
-        return review_requests(path, sha, top), InputRef(path=rel, sha256=sha)
+        return [[r] for r in review_requests(path, sha)], InputRef(path=rel, sha256=sha)
     if recorded_output(run, rel, sha, SEARCH_SCHEMA) is not None:
-        found = search_requests(path, sha, top)
+        found = search_requests(path, sha)
         if not found:
             raise BadInputError(
                 f"{rel} holds no candidates: it is a record of search links",
                 hint="record result pages with search.py import",
             )
-        return found, InputRef(path=rel, sha256=sha)
+        return [[r] for r in found], InputRef(path=rel, sha256=sha)
     if recorded_output(run, rel, sha, REVSEARCH_SCHEMA) is None:
         raise BadInputError(
             f"not a recorded {REVSEARCH_SCHEMA}, {FACTCHECK_SCHEMA} or {SEARCH_SCHEMA} output of "
@@ -1106,8 +1147,9 @@ def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], 
         )
     doc = read_envelope(path, RevsearchResult)
     engine = from_engine(doc)
-    requests: list[Request] = []
-    for candidate in sorted(doc.result.candidates, key=lambda c: c.rank)[:top]:
+    groups: list[list[Request]] = []
+    for candidate in sorted(doc.result.candidates, key=lambda c: c.rank):
+        requests: list[Request] = []
         ref = CandidateRef(revsearch_sha256=sha, id=candidate.id)
         if candidate.page_url:
             requests.append(
@@ -1124,7 +1166,8 @@ def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], 
                     engine=engine,
                 )
             )
-    return requests, InputRef(path=rel, sha256=sha)
+        groups.append(requests)
+    return groups, InputRef(path=rel, sha256=sha)
 
 
 def from_engine(doc: Envelope[RevsearchResult]) -> bool:
@@ -1228,11 +1271,12 @@ def run_fetch(
     out: str | None,
     throttle: Throttle | None = None,
     page_pictures: int | None = None,
+    warnings: Sequence[str] = (),
 ) -> tuple[Envelope[FetchResult], Path]:
     """Fetch `requests` and write the `irr.fetch/1` envelope (default `--out` by URL list).
 
     `page_pictures` is K of ADR-0020 for a `--candidates` call (None: no second phase, as for
-    `--url`); its value is part of the default output name.
+    `--url`); its value is part of the default output name. `warnings` go into the envelope.
     """
     if not requests:
         raise BadInputError(
@@ -1276,7 +1320,7 @@ def run_fetch(
         inputs=inputs,
         params=params,
         network=client.log,
-        warnings=[],
+        warnings=list(warnings),
         result=result,
     )
     run.write_output(out_path, doc)
@@ -1286,20 +1330,35 @@ def run_fetch(
 # --- CLI -------------------------------------------------------------------------------------
 
 
-def summary_lines(doc: Envelope[FetchResult]) -> list[str]:
+def page_gave(item: FetchItem) -> str:
+    """What a fetched page's summary line adds: the path of its visible text, as `board.py
+    evidence add --file` takes it, and its number of ClaimReviews; empty for any other item and
+    for a page without visible text (a page of pictures, or one a script would fill)."""
+    if item.outcome != "fetched" or item.kind != "page":
+        return ""
+    gave = [f"text {item.text.path}"] if item.text is not None and item.text.bytes else []
+    if count := len(item.claim_reviews):
+        gave.append(f"{count} review{'s' if count > 1 else ''}")
+    return f" {', '.join(gave)}" if gave else ""
+
+
+def summary_lines(doc: Envelope[FetchResult], record: str) -> list[str]:
+    """The summary of the record at run-relative `record`."""
     counts: dict[str, int] = {}
     for item in doc.result.items:
         counts[item.outcome] = counts.get(item.outcome, 0) + 1
     lines = [
         f"items: {len(doc.result.items)} ("
         + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
-        + ")"
+        + ")",
+        *doc.warnings,
     ]
     for item in doc.result.items[:15]:
         kind = item.kind or "-"
-        lines.append(f"{item.outcome:<17} {kind:<5} {item.final_url or item.requested_url}")
+        url = item.final_url or item.requested_url
+        lines.append(f"{item.outcome:<17} {kind:<5} {url}{page_gave(item)}")
     if len(doc.result.items) > 15:
-        lines.append(f"... {len(doc.result.items) - 15} more items in the envelope")
+        lines.append(f"... {len(doc.result.items) - 15} more items in {record}")
     pictures = [
         i for i in doc.result.items if i.page_image_index is not None or i.named_by is not None
     ]
@@ -1362,7 +1421,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--top",
         type=int,
         default=DEFAULT_TOP,
-        help=f"candidates to fetch, by rank (default {DEFAULT_TOP}, at most {MAX_URLS})",
+        help=f"candidates to fetch, by rank (default {DEFAULT_TOP}, at most {MAX_URLS}); the "
+        "summary and the record's warnings say how many were left out",
     )
     parser.add_argument(
         "--page-pictures",
@@ -1392,8 +1452,12 @@ def main(argv: list[str] | None = None) -> int:
     page_pictures: int | None = None
     inputs: list[InputRef] = []
     params: dict[str, Any] = {}
+    warnings: list[str] = []
     if args.candidates:
-        requests, ref = candidate_requests(run, args.candidates, args.top)
+        groups, ref = candidate_groups(run, args.candidates)
+        requests = [request for group in groups[: args.top] for request in group]
+        if (warning := left_out(groups, args.top)) is not None:
+            warnings.append(warning)
         inputs.append(ref)
         # A text search's pages are read for their words: no page pictures (M9-07).
         searched = recorded_output(run, ref.path, ref.sha256, SEARCH_SCHEMA) is not None
@@ -1411,8 +1475,9 @@ def main(argv: list[str] | None = None) -> int:
             params=params,
             out=args.out,
             page_pictures=page_pictures,
+            warnings=warnings,
         )
-    print_summary(summary_lines(doc), path)
+    print_summary(summary_lines(doc, run.relative(path)), path)
     return int(ExitCode.OK)
 
 

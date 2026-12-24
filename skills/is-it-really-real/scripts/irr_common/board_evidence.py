@@ -20,7 +20,7 @@ import re
 import stat
 import unicodedata
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -168,6 +168,7 @@ __all__ = [
 
 
 _BOM = b"\xef\xbb\xbf"
+MAX_HINT_PATH_CHARS = 4096  # a longer path gets no hint (`_without_run_folder`)
 # ADR-0025 section 1 (B-156): no detector item, of any family on any file, targets it.
 AUTHENTIC_TARGET = "H:authentic"
 
@@ -240,7 +241,52 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or bool(isjunction is not None and isjunction(path))
 
 
-def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
+def resolve_cited_file(run: RunDir, rel: str, *, flag: str = "--file") -> tuple[Path, str]:
+    """`_resolve_cited_file`, whose refusal of a path that starts with the run folder names the
+    path to give instead (`flag`, the argument it came from). The long form stays refused: a
+    cited path has one spelling on the board."""
+    try:
+        return _resolve_cited_file(run, rel)
+    except BadInputError as err:
+        if err.hint is None and (short := _without_run_folder(run, rel)) is not None:
+            err.hint = f"paths are relative to the run: {flag} {short}"
+        raise
+
+
+def _on_another_share(path: PurePath, run: PurePath) -> bool:
+    """Whether `path` names a Windows network share (`\\\\host\\share`) the run is not on: looking
+    at it would open a connection to that host."""
+    drive = path.drive.casefold()
+    return drive.startswith("\\\\") and drive != run.drive.casefold()
+
+
+def _without_run_folder(run: RunDir, given: str) -> str | None:
+    """The run-relative path of the file `given` names when it starts with the run folder
+    (absolute, relative to the working directory, or the last parts of the run's own path), or
+    None: another folder, or a rest that names no file that may be cited."""
+    if len(given) > MAX_HINT_PATH_CHARS or "\0" in given:
+        return None
+    path = Path(given)
+    if _on_another_share(path, run.path):
+        return None
+    parts, own = path.parts, run.path.parts
+    for count in range(1, len(parts)):
+        folder = Path(*parts[:count])
+        named = not path.is_absolute() and own[-count:] == parts[:count]
+        if not named:
+            try:
+                named = folder.samefile(run.path)
+            except OSError, ValueError:
+                named = False
+        if named:
+            try:
+                return _resolve_cited_file(run, "/".join(parts[count:]))[1]
+            except BadInputError:
+                return None
+    return None
+
+
+def _resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     """Return the absolute path and the canonical run-relative path of a cited file.
 
     The file must be a regular file inside the run, reached without any symlink or junction

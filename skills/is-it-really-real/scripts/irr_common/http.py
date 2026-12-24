@@ -247,12 +247,18 @@ def _same_origin(a: str, b: str) -> bool:
 
 
 def _parse_url(url: str) -> httpx.URL | None:
-    """Parse with httpx, requiring `urlsplit` to agree so every accepted URL has its own key."""
+    """Parse with httpx, requiring `urlsplit` to agree so every accepted URL has its own key.
+
+    None also for a host in an `xn--` form that decodes to no name (`https://xn--a/`): httpx
+    accepts such a URL and raises only when `host` is read (M10-04).
+    """
     try:
         urlsplit(url)
-        return httpx.URL(url)
+        parsed = httpx.URL(url)
+        _ = parsed.host  # idna's errors are UnicodeErrors, so ValueErrors
     except httpx.InvalidURL, ValueError:
         return None
+    return parsed
 
 
 def _redirect_target(current: str, location: str) -> tuple[str, bool]:
@@ -605,7 +611,15 @@ class HttpClient:
                 self._check_url(current, resolve=True)
                 self._check_deadline(deadline, method, url)
             request = client.build_request(method, current, content=body or None, headers=headers)
-            response = client.send(request, stream=True)
+            try:
+                response = client.send(request, stream=True)
+            except UnicodeError:
+                # httpx reads the host of a redirect's target while it sends (`next_request`, also
+                # with redirects off) and closes the response. Refused as a URL given with such a
+                # host is; not BadInputError: the caller's own URL was good.
+                raise BlockedAddressError(
+                    f"refused redirect to an invalid host from {redact_url(current)}"
+                ) from None
             try:
                 self._check_deadline(deadline, method, url)
                 location = response.headers.get("location")
@@ -713,6 +727,8 @@ class HttpClient:
             return
         try:
             addresses = self._resolver(host)
+        except UnicodeError:  # an empty label or one over 63 characters: no host has that name
+            raise BadInputError(f"invalid URL: {redacted}") from None
         except OSError as err:
             raise UnavailableError(
                 f"cannot resolve host {host!r}: {err.strerror or err}",
