@@ -36,4 +36,5 @@ skills without publishing a package.
 
 The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open
 judgement mode (ADR-0035) and M10 the optional MCP server. Every "M8" of claims mode above
-reads M9; the decision is otherwise unchanged.
+reads M9; the decision is otherwise unchanged. (Since 2026-12-24 the optional MCP server is
+M12: M10 holds fixes after claims mode and M11 extends it.)

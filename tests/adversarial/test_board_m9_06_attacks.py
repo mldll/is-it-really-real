@@ -8,7 +8,8 @@ or more) support the input's claims, or to count copies of one denial as two ori
 is an attack that held (the board merged, withheld or refused as the rules say); a failing test
 is an attack that reaches a status I29 or 11.5 forbids (a hole); a strict `xfail` is an attack
 that succeeds where the rules state and accept the gap. Each docstring names the rule it
-attacks.
+attacks; a "D<n>" is a decision of M9-06, stated in 11.5 (its spec:
+`git show 2752fed:docs/dev/tasks/M9-06-textmatch.md`).
 
 Boards are built through the CLI with the helpers of `tests/test_board_claims_textmatch.py`:
 pages are recorded as `fetch.py` records them (`tests.conftest.record_fetch`) and compared with
@@ -1130,12 +1131,11 @@ def test_a_page_merged_with_a_listed_site_does_not_make_a_denial_a_network_item(
     listed sites never give, lift or lower CONTRADICTED") and 11.5 ("for a contradicting item
     only a redirect or a declared merge does this, since no text cluster joins a contradicting
     item through a listed site's page"): an unlisted mirror that a recorded redirect merges
-    with a listed site republishes one of two independent denials. Its page is not left out of
-    the contradicting parts (its own origin is not listed), so the text pair joins the denial
-    to the mirror and the redirect joins the mirror to the listed site: the denial becomes a
-    network item and `CONTRADICTED` is lost through the listed site. The spec's follow-up
-    ("decide whether the exclusion should follow declared merges too", M9-06) names this case;
-    the rules as written forbid it, so it is a failing test, not an xfail."""
+    with a listed site republishes one of two independent denials. Its page was not left out of
+    the contradicting parts (its own origin is not listed), so the text pair joined the denial
+    to the mirror and the redirect joined the mirror to the listed site: the denial became a
+    network item and `CONTRADICTED` was lost through the listed site. Since M9-06 (decided by
+    the maintainer on 2026-12-21) such a page is left out of these parts too."""
     board = Run(tmp_path, capsys)
     board.fetch("daily", "independent")
     board.read("daily", direction="contradicts")

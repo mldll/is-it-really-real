@@ -51,7 +51,7 @@ the real-data validation, and links the document that states it. A limitation us
   are known as part of an influence network (today the Portal Kombat network, from VIGINUM's
   February 2024 list and project entries cited to public reports); a site the lists miss, or a
   network's newer site, counts as an independent source
-  ([`DATA-SOURCES.md`](DATA-SOURCES.md#claims-mode-m9-planned),
+  ([`DATA-SOURCES.md`](DATA-SOURCES.md#claims-mode),
   [`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **Copies are found by shared wording only.** In claims mode two pages count as one origin when
   `textmatch.py` finds most of their wording shared; a translated, summarised or rewritten copy

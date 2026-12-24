@@ -544,9 +544,9 @@ def test_the_inputs_own_origin_does_not_supply_the_score_of_supported(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stated limit (M9-06, textmatch.py): a text under 40 words is in no pair, so a page "
-    "that holds a short input is not found to be the input's origin; a page holding an input "
-    "of 40 words or more is (tests/test_board_claims_textmatch.py, AC4)",
+    reason="stated limit, backlog B-382 (M9-06, textmatch.py): a text under 40 words is in no "
+    "pair, so a page that holds a short input is not found to be the input's origin; a page "
+    "holding an input of 40 words or more is (tests/test_board_claims_textmatch.py, AC4)",
 )
 def test_a_page_holding_the_input_text_does_not_support_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -978,8 +978,9 @@ def test_media_mode_never_reads_the_network_table(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] section 5 step 3 (M9-05) reads Arquivo.pt's /wayback/ and /noFrame/replay/ "
-    "forms only and keeps its other pages `domain:arquivo.pt`; its text-extraction endpoint "
+    reason="stated gap, backlog B-385: section 5 step 3 (M9-05) reads Arquivo.pt's /wayback/ and "
+    "/noFrame/replay/ forms only and keeps its other pages `domain:arquivo.pt`; its "
+    "text-extraction endpoint "
     "(`/textextracted?m=<URL>/<timestamp>`, the TextSearch API's linkToExtractedText) serves "
     "the archived page's text under arquivo.pt",
 )
