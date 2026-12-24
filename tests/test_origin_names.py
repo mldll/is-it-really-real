@@ -5,11 +5,18 @@ codec (IDNA 2003) maps them to `ss` and a plain sigma, another registration.
 Every name without them keeps the origin it had (EVIDENCE-RULES section 5).
 """
 
+from pathlib import Path
+
+import httpx
 import pytest
 from irr_common.factcheck_rules import publisher_for
+from irr_common.http import HttpClient
 from irr_common.origin import domain_origin, normalize_origin, url_names_domain
+from irr_common.urlforms import ascii_host, plain_host
 
 STRASSE = "domain:xn--strae-oqa.de"
+SIGMA_HOST = "\u0392\u038c\u039b\u039f\u03a3-\u039d\u0395\u0391.gr"
+SIGMA_ASCII = "xn----zlbbn2anm6a8e.gr"
 VOLOS = "domain:xn--nxasmm1c.gr"  # with the final sigma
 
 
@@ -65,6 +72,7 @@ def test_a_name_with_a_kept_letter_is_its_own_site(host: str, origin: str) -> No
         ("\u0392\u038c\u039b\u039f\u03a3-\u039d\u0395\u0391.gr", "xn----zlbbn2anm6a8e.gr"),
         ("\u03b2\u03cc\u03bb\u03bf\u03f2.gr", "xn--nxasmq6b.gr"),
         ("\u03b2\u03cc\u03bb\u03bf\U0001d6d3.gr", "xn--nxasmq6b.gr"),
+        ("xn--s--47b.co.uk", "xn--s--vbc.co.uk"),  # an A-label that holds a capital sigma
     ],
 )  # fmt: skip
 def test_every_other_name_keeps_its_origin(host: str, domain: str) -> None:
@@ -81,6 +89,7 @@ def test_every_other_name_keeps_its_origin(host: str, domain: str) -> None:
         "a_\u00df.de",
         "\u00df\u2026b.de",  # the ellipsis would write dots into the label
         "\u00df\ufe12b.de",  # and this one an ideographic full stop
+        "\u00df\u1d32.de",  # a letter that Python's codec does not know: no stable form
     ],
 )
 def test_a_name_with_no_ascii_form_has_no_origin(host: str) -> None:
@@ -92,6 +101,35 @@ def test_a_request_that_names_the_site_is_read_in_every_spelling(named: str) -> 
     """ADR-0025 section 5: an open redirect's target is found in its Unicode form too."""
     assert url_names_domain(f"https://a.org/out?u=https://{named}/x", "xn--strae-oqa.de")
     assert not url_names_domain("https://a.org/out?u=https://b.de/x", "xn--strae-oqa.de")
+
+
+@pytest.mark.parametrize("host", ["stra\u00dfe..de", ".stra\u00dfe.de"])
+def test_an_empty_label_has_no_ascii_form(host: str) -> None:
+    with pytest.raises(UnicodeError):
+        ascii_host(host)
+
+
+def test_the_client_requests_and_records_the_site_the_origin_names(tmp_path: Path) -> None:
+    """A capital sigma is `\u03c3` for browsers; httpx alone would connect to the name with
+    `\u03c2`, also behind a redirect."""
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.raw_host.decode("ascii"))
+        if len(asked) == 1:
+            target = f"https://www.{SIGMA_HOST}/b".encode()
+            return httpx.Response(302, headers={b"location": target})
+        return httpx.Response(200, content=b"x")
+
+    client = HttpClient(
+        cache_dir=tmp_path,
+        transport=httpx.MockTransport(answer),
+        resolver=lambda _: ["93.184.216.34"],
+    )
+    response = client.get(f"https://{SIGMA_HOST}/\u03a3-a")
+    assert asked == [SIGMA_ASCII, f"www.{SIGMA_ASCII}"]
+    assert domain_origin(response.url) == domain_origin(f"https://{SIGMA_HOST}/")
+    assert plain_host(f"https://{SIGMA_HOST}/\u03a3-a").endswith("/\u03a3-a")  # the host alone
 
 
 def test_a_look_alike_of_a_listed_fact_checker_is_not_listed() -> None:

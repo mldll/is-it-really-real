@@ -44,7 +44,7 @@ from irr_common.envelope import NetworkLog, NetworkRequest
 from irr_common.hashing import sha256_bytes
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text, canonical_dumps
 from irr_common.urlforms import SECRET_PARAMS as SECRET_PARAMS  # re-exported for dev tools
-from irr_common.urlforms import carries_secret
+from irr_common.urlforms import carries_secret, plain_host
 
 DEFAULT_USER_AGENT = (
     f"is-it-really-real/{irr_common.__version__} (+https://github.com/mldll/is-it-really-real)"
@@ -259,7 +259,7 @@ def _redirect_target(current: str, location: str) -> tuple[str, bool]:
     """Resolve a Location header against `current`; return (target, is_cross_origin)."""
     target: str | None = None
     with contextlib.suppress(ValueError):
-        target = urljoin(current, location)
+        target = plain_host(urljoin(current, location))
     if target is None or _parse_url(target) is None:
         raise UnavailableError(f"invalid redirect location from {redact_url(current)}")
     return target, not _same_origin(current, target)
@@ -451,6 +451,7 @@ class HttpClient:
         *,
         cache_client_errors: bool = False,
     ) -> HttpResponse:
+        url = plain_host(url)  # httpx would lower-case a capital sigma to another site's letter
         self._check_url(url, resolve=False)
         key = cache_key(method, url, body)
         redacted = redact_url(url)

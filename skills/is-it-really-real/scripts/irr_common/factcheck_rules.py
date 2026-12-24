@@ -31,7 +31,7 @@ from irr_common.hashing import sha256_bytes
 from irr_common.origin import domain_origin, extractor
 from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
-from irr_common.urlforms import ascii_host
+from irr_common.urlforms import ascii_host, plain_host
 
 __all__ = [
     "AI_GENERATED",
@@ -155,7 +155,7 @@ def publisher_domains() -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 def _host(url: str) -> str | None:
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(plain_host(url))
         host = (parts.hostname or "").rstrip(".").lower()
         if parts.scheme.lower() not in ("http", "https") or not host:
             return None

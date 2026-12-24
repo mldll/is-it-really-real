@@ -73,6 +73,9 @@ def test_a_copy_gives_the_sites_url(url: str, archived: str) -> None:
         "https://www.google.com/amp/s/riverton-news.org/a",
         "https://arquivo.pt/wayback/20240101000000/https://riverton-news.org/a",
         "https://webarchive.loc.gov/all/20240101000000/https://riverton-news.org/a",
+        # a dot as IDNA reads it: fetch.py records the plain one
+        "https://www.google\u3002com/amp/s/riverton-news.org/a",
+        "https://riverton--news-org.translate\u3002goog/a",
     ],
 )
 def test_a_copy_is_the_sites_origin(url: str) -> None:
@@ -172,6 +175,7 @@ def test_googles_examples(url: str, host: str | None) -> None:
         # inside a capture
         "https://web.archive.org/web/2024/https://a-org.translate.goog/x?_x_tr_hp=b-",
         "https://www.google.com/amp/s/a-org.translate.goog/x?_x_tr_enc=0",
+        "https://www.google.com/amp/s/a-org.translate.goog/x%3F_x_tr_hp%3Db-",
     ],
 )
 def test_a_translated_copy_that_hides_its_site_gets_no_origin(url: str) -> None:

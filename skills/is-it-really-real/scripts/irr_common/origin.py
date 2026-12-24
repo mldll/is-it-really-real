@@ -27,14 +27,14 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote_plus, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 import tldextract
 from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
 from irr_common.networks_model import Citation, InfluenceNetworks, Network, NetworkSource
-from irr_common.urlforms import KEPT_LETTERS, ascii_host
+from irr_common.urlforms import KEPT_LETTERS, ascii_host, plain_host, plain_sigmas
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
@@ -47,6 +47,7 @@ __all__ = [
     "check_origin",
     "domain_origin",
     "extractor",
+    "hidden_copy_site",
     "hides_archived_url",
     "host_domain",
     "network_of_domain",
@@ -86,18 +87,6 @@ def extractor() -> tldextract.TLDExtract:
     )
 
 
-def _plain_sigmas(text: str) -> str:
-    """`text` with every sigma but a written final one (`\u03c2`) as `\u03c3`, as IDNA maps them:
-    Python's `lower` writes a capital sigma at the end of a word as `\u03c2`, and NFKC the lunate
-    and mathematical ones, which would name another site."""
-    return "".join(
-        "\u03c3"
-        if ch != "\u03c2" and unicodedata.normalize("NFKC", ch).casefold() == "\u03c3"
-        else ch
-        for ch in text
-    )
-
-
 def _unpunycoded(host: str) -> str:
     """`host` with its `xn--` labels decoded. Raises UnicodeError for a broken one."""
     return ".".join(
@@ -108,7 +97,7 @@ def _unpunycoded(host: str) -> str:
 
 def _registrable_domain(value: str) -> str:
     """Return the registrable domain (ASCII, lowercase) of a host or URL, or raise ValueError."""
-    value = _plain_sigmas(value)
+    value = plain_sigmas(value)
     if any(ch.isspace() for ch in value):
         raise ValueError("a domain must not contain whitespace")
     try:
@@ -127,7 +116,7 @@ def _registrable_domain(value: str) -> str:
     try:
         # A-labels (`xn--...`) are decoded first, so a name and its A-label get one key.
         host = _unpunycoded(host)
-        folded = _plain_sigmas(host).lower()  # a capital sharp s becomes the letter
+        folded = plain_sigmas(host).lower()  # a capital sharp s becomes the letter
         kept = any(letter in folded for letter in KEPT_LETTERS)
         host = ascii_host(folded if kept else host).lower()
     except UnicodeError as err:
@@ -154,7 +143,7 @@ def _normalize(raw: str) -> str:
     rest = rest.strip()
     if prefix == "domain":
         # From `raw` again: the lower-casing above can write a final sigma that was not there.
-        named = unicodedata.normalize("NFKC", _plain_sigmas(raw)).partition(":")[2]
+        named = unicodedata.normalize("NFKC", plain_sigmas(raw)).partition(":")[2]
         key = f"domain:{_registrable_domain(named.strip())}"
     elif prefix == "account":
         platform, slash, handle = rest.partition("/")
@@ -275,7 +264,7 @@ _LOC_PATH_RE = re.compile(r"^/[a-z0-9_-]{1,32}/[0-9]{1,14}[a-z_]*/(?P<archived>.
 _AMP_CACHE_DOMAIN = "cdn.ampproject.org"
 _AMP_CACHE_PATH_RE = re.compile(r"^/[cvir]/(?:s/)?(?P<archived>[^/?#]+.*)$")
 _GOOGLE_AMP_HOSTS = frozenset({"google.com", "www.google.com"})
-_GOOGLE_AMP_PATH_RE = re.compile(r"^/amp/(?:s/)?(?P<archived>[^/?#]+.*)$", re.IGNORECASE)
+_GOOGLE_AMP_PATH_RE = re.compile(r"^/amp/(?:s/)?(?P<archived>[^/?#]+.*)$", re.IGNORECASE | re.ASCII)
 _TRANSLATE_DOMAIN = "translate.goog"
 _TRANSLATE_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # The forms whose other paths name no site (no origin); on the other archives' and Google's
@@ -289,10 +278,13 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
     """(archive or proxy name, host, path with query) of an http(s) URL on a listed archive or
     proxy, else None. The host is lower-cased without user info, port or trailing dot."""
     try:
-        parts = urlsplit(url if "://" in url else f"https://{url}")
+        parts = urlsplit(plain_host(url if "://" in url else f"https://{url}"))
         host = (parts.hostname or "").rstrip(".").lower()
     except ValueError:
         return None
+    if not host.isascii():  # as `fetch.py` records it: `google\u3002com` is google.com
+        with contextlib.suppress(UnicodeError):
+            host = ascii_host(host)
     if parts.scheme.lower() not in ("http", "https") or not host:
         return None
     rest = parts.path + (f"?{parts.query}" if parts.query else "")
@@ -319,7 +311,19 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
     return None
 
 
-def _translated_host(host: str, query: str) -> str | None:
+def _decoded_label(label: str) -> str | None:
+    """The host a translate.goog label spells by itself (`-` for `.`, `--` for `-`), or None when
+    it spells no dotted name."""
+    if "." in label or not _TRANSLATE_LABEL_RE.fullmatch(label) or "---" in label:
+        return None
+    decoded = "-".join(piece.replace("-", ".") for piece in label.split("--"))
+    parts = decoded.split(".")
+    if len(parts) < 2 or not all(parts) or any(p.startswith("xn-") for p in parts):
+        return None  # not how the proxy spells an IDN label (`xn--`): not read (M9-05 review)
+    return decoded
+
+
+def _translated_host(host: str, rest: str) -> str | None:
     """The site's host that a translate.goog host encodes (`www-example--site-org` is
     `www.example-site.org`), or None when the copy names no site it can be read as: the host is
     not one label under translate.goog, or the label does not decode to a dotted name.
@@ -329,9 +333,13 @@ def _translated_host(host: str, query: str) -> str | None:
     2026-12-24). Two of its forms are not decoded (ADR-0038 section 5): a name too long for one
     label, whose start stands in the parameter `_x_tr_hp`, which whoever writes the address can
     set; and an internationalised name (flag `0` in `_x_tr_enc`, host prefix `0-`, or `1-0-`).
-    The prefix `1-` is removed when `_x_tr_enc` holds the flag `1`. Every occurrence of a
-    parameter counts, so a repeated one cannot hide another."""
+    The prefix `1-` is removed when `_x_tr_enc` holds the flag `1`. The parameters are read from
+    `rest`, the address after the host: its query, and a query whose `?` is percent-encoded, as an
+    address inside another one can carry it. Every occurrence counts, so a repeated parameter
+    cannot hide another."""
+    path, _, query = rest.partition("?")
     params = parse_qsl(query, keep_blank_values=True)
+    params += parse_qsl(unquote(path).partition("?")[2], keep_blank_values=True)
     flags = {flag for name, value in params if name == "_x_tr_enc" for flag in value.split(",")}
     label = host.removesuffix(f".{_TRANSLATE_DOMAIN}")
     if any(name == "_x_tr_hp" for name, _ in params):
@@ -340,13 +348,7 @@ def _translated_host(host: str, query: str) -> str | None:
         return None
     if "1" in flags:
         label = label.removeprefix("1-")
-    if "." in label or not _TRANSLATE_LABEL_RE.fullmatch(label) or "---" in label:
-        return None
-    decoded = "-".join(piece.replace("-", ".") for piece in label.split("--"))
-    parts = decoded.split(".")
-    if len(parts) < 2 or not all(parts) or any(p.startswith("xn-") for p in parts):
-        return None  # not how the proxy spells an IDN label (`xn--`): not read (M9-05 review)
-    return decoded
+    return _decoded_label(label)
 
 
 _PATH_FORMS = {
@@ -368,7 +370,7 @@ def _capture(url: str) -> str | None:
         return None
     archive, host, rest = found
     if archive == "translate":
-        site = _translated_host(host, rest.partition("?")[2])
+        site = _translated_host(host, rest)
         return None if site is None else f"https://{site}{urlsplit(url).path or '/'}"
     pattern = _PATH_FORMS.get(archive)
     match = pattern.match(rest) if pattern is not None else None
@@ -449,6 +451,23 @@ def domain_origin(url: object) -> str | None:
         return f"domain:{_registrable_domain(source)}"
     except ValueError:
         return None
+
+
+def hidden_copy_site(url: object) -> str | None:
+    """For a translate.goog copy that gives no origin because its parameters or prefix say that
+    its host is not the whole name (`_translated_host`): the `domain:` key its host alone spells.
+    None for every other URL.
+
+    Only for the checks that refuse a merge (an open redirect, a redirect hub), where a site named
+    too often is the safe side. It is not the copy's origin: the name can be incomplete."""
+    if not isinstance(url, str) or domain_origin(url) is not None:
+        return None
+    source = archived_url(url) or url
+    found = _archive_host(source)
+    if found is None or found[0] != "translate":
+        return None
+    site = _decoded_label(found[1].removesuffix(f".{_TRANSLATE_DOMAIN}"))
+    return None if site is None else domain_origin(f"https://{site}{found[2]}")
 
 
 def host_domain(url: object) -> str | None:
