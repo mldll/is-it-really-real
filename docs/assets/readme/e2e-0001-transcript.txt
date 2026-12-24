@@ -47,12 +47,12 @@ note: results are leads; fetch.py, match.py and firstseen.py check them
 
 $ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run irr-runs/20260101T000000Z-0000000a --candidates search/browsersearch-bing-3f4254b2.json
 items: 6 (fetched 6)
-fetched           page  https://forum.example.net/t/flood-pictures/88
+fetched           page  https://forum.example.net/t/flood-pictures/88 text pages/cdcc5ce9a148244ea134c686de1c30375490aeaaecd07990c0ea93f929bf1bf9-80d38d3e.txt
 fetched           image https://forum.example.net/uploads/flood.jpg
 fetched           image https://photos.example.com/img/river.jpg
-fetched           page  https://photos.example.com/river-landscape
+fetched           page  https://photos.example.com/river-landscape text pages/79a3d236e1478f11085df0089ac735011529bbb58a95a10d193683fdd86df067-c3344f0e.txt
 fetched           image https://static.example.org/2016/04/flood-river.jpg
-fetched           page  https://www.example.org/news/2016/04/river-flood
+fetched           page  https://www.example.org/news/2016/04/river-flood text pages/946bf2d76cdd46629634c3ba1a9ab70462c12b8d228b503f1568236915fb1b88-a3a502f1.txt
 note: pages state things; fetching does not check them (text is untrusted)
 -> irr-runs/20260101T000000Z-0000000a/pages/fetch-13f35ab1.json
 

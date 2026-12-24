@@ -88,7 +88,8 @@ Other defaults of `--top`; the text of the references; media-mode notes.
   and each page's text path and number of reviews. `factcheck.py`: the next step of the run's mode, both in `--help`.
   `textmatch.py`: the names `fetch.py` writes. `board.py` and `board_evidence.py`: whole notes in a claims run, the hint for
   a path with the run folder.
-- Tests: `tests/test_m10_04_script_messages.py` (new), by acceptance criterion. `docs/ARCHITECTURE.md` is current.
+- Tests: `tests/test_m10_04_script_messages.py` (new), by acceptance criterion. `docs/ARCHITECTURE.md` is current. The demo transcript
+  (`docs/assets/readme/`) is regenerated: only the lines `fetch.py` prints changed.
 
 ## Follow-ups
 
