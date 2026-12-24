@@ -21,6 +21,8 @@ reproduce a score, and the results. The design is recorded in
 
 ## The set
 
+This section describes set `v1`, of pictures and videos. Set `v2` holds texts ("Claims items", below).
+
 - **Items by reference.** Each item is `cases/bench-<split>-<NNNN>/case.json`: the circulating
   media's URL and SHA-256, the public post's text, language, region and date, the prompt a run
   starts from, the fact-check links with the rating as shown, the expected verdict, and the known
@@ -606,7 +608,7 @@ A verdict with its confidence is a `pass`; the misses are marked.
 | Label | Rules: pass / miss / wrong | Agent: pass / miss / wrong | Minutes a run (median) |
 |---|---|---|---|
 | `open-a` | 7 / 3 / 0 | 10 / 0 / 0 | 1.7 |
-| `open-b` | 8 / 2 / 0 | 10 / 0 / 0 | 1.8 |
+| `open-b` | 8 / 2 / 0 | 10 / 0 / 0 | 1.7 |
 | `strict-a` | 7 / 3 / 0 | - | 1.9 |
 
 - **No verdict was wrong**, by the rules or by an agent. Ten items are few: even 10 of 10 has a 95 % interval of 72 % to
@@ -616,9 +618,9 @@ A verdict with its confidence is a `pass`; the misses are marked.
 
 ### Why the rules could not decide
 
-- **One office, one record (7 of the 8 misses:** bench-dev-0015, -0016 and -0018**).** The figure is produced by one
+- **One office, one record: 7 of the 8 misses** (bench-dev-0015, -0016 and -0018). The figure is produced by one
   office, the text is that office's own release, and other sites only pass it on. The rules ask for two independent
-  sources and do not count the text's own site.
+  sources and do not count the text's own site when the run names it (the `open-b` run of bench-dev-0018 did not).
 - **No second source found (bench-dev-0012 in `open-b`).** The search did not find the second newsroom that had asked the
   ministry itself, and the fact-check states its rating only in its text, not in the markup the rules read.
 
@@ -627,7 +629,10 @@ the runs did not agree. Five of the rules' eight passes on `primary_source` item
 bench-dev-0017 in all three) rest on such sites. So does a sixth, bench-dev-0014 in `strict-a`: one of its two claims
 rests on an organisation's letter and on the fact-check that quotes the letter. Counted as one source, all six would be
 misses: the rules would pass 6 items instead of 7 in `open-a`, 5 instead of 8 in `open-b`, and 5 instead of 7 in
-`strict-a`. The method has said so since M9-12, after this pilot; the runs were not repeated.
+`strict-a`. The method has said so since M9-12, after this pilot; the runs were not repeated. One more pass is thin:
+in `open-b`, a claim of bench-dev-0019 rests on two sites of the United Nations, its record of the speech and its news
+service.
 
-**Pages that could not be read.** Of 338 addresses, 36 refused the fetch (403) and 7 were PDF files, which the skill does
-not read. One of these kept a figure of bench-dev-0010 undecided in every run.
+**Pages that could not be read.** Of 338 fetches in the 30 runs (215 different addresses), 36 were refused (403) and 7
+met a PDF file (3 files), which the skill does not read. One of these files kept a figure of bench-dev-0010 undecided in
+every run.
