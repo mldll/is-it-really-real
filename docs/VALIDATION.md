@@ -568,8 +568,8 @@ milestone closes on those results when no file outside `docs/` changed since tha
 - **Linux:** the rules' verdict and the text comparisons of every unattended run were derived again offline in a
   container: all equal.
 - **M9-12** was tried with fresh agent sessions on a recorded synthetic web, three rounds, each once open and once strict:
-  the rules gave `UNVERIFIED` for a figure with one record in every run, and the open runs gave the office's record as
-  the reason for their own `SUPPORTED`.
+  the rules gave `UNVERIFIED` for a figure with one record in every run, and the open runs' own verdict was `SUPPORTED`
+  (medium), with that record cited.
 - **One Python version (M9-02, M9-03, ADR-0037).** On native Windows the offline suite took 589 s with
   `pytest -n auto` (12 workers), against 3,479 s in one process a few commits earlier, with the same tests collected as on
   Linux. The scripts and both platforms' checks are on Python 3.14 alone since then; the `windows` workflow passed on
@@ -584,5 +584,6 @@ milestone closes on those results when no file outside `docs/` changed since tha
 | Linux full suite (container, Ubuntu 24.04.5, Python 3.14.11) | 11,380 passed, 9 skipped, 49 xfailed |
 | Windows, Python 3.14.6 (`pytest -n auto`) | 11,301 passed, 88 skipped, 49 xfailed |
 
-- Issues and where they went: M9-12 before the close; the open points of the milestone's tasks go to M10, for fixes
-  (B-343, B-357 to B-380), and what is new functionality goes to M11 (B-381 to B-385).
+- Issues and where they went: M9-12 before the close; the fixes left are M10 (B-357 to B-380); new functionality, very
+  large runs and developer clean-ups are M11 (B-381 to B-385); a regression case of an open run waits for a way to replay
+  one (B-355).
