@@ -69,7 +69,7 @@ Other defaults of `--top`; the text of the references; media-mode notes.
 - **Names the resolver cannot encode** (`https://a..b.org/`, a label over 63 characters) stopped a batch the same way
   (`getaddrinfo` raises `UnicodeError`), so they are "invalid URL" too.
 - **Repeated candidates (item 2).** `--top` still counts the record's rows, so what a call fetches is unchanged. The
-  counts are of distinct candidates (the API lists a page once per claim it reviews); the `--top` named is the smallest
+  counts are of candidates that add a URL (the API lists a page once per claim it reviews); the `--top` named is the smallest
   that leaves none out, which with repeated rows can be more than the number of candidates.
 - **More than one call can fetch (item 2).** A reverse search holds up to 200 candidates of two URLs each, a call takes 50
   URLs: the warning then names the largest `--top` that is not refused, if any, and `--url` for the rest
@@ -78,7 +78,8 @@ Other defaults of `--top`; the text of the references; media-mode notes.
   shown by kind (notes, warnings, other lines). Only `missing:` and `open:` are printed whole; other notes are cut at 400
   characters as before. Lines are 200 characters wide, so that several notes fit in the 25 lines.
 - **Run folder in a path (item 7).** Recognised as the last parts of the run's own path, or as a path that leads to the run
-  from the working directory. `board.py input set` follows the same rule and names its own argument, `--fetch`.
+  from the working directory. `board.py input set` follows the same rule and names its own argument, `--fetch`. A path
+  on a Windows network share the run is not on gets no hint: looking there would open a connection.
 - A claims run whose fact-check record holds no review gets no next step: there is nothing to fetch.
 
 ## Outcome

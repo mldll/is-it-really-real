@@ -1093,21 +1093,23 @@ def _call_urls(groups: list[list[Request]]) -> int:
 def left_out(groups: list[list[Request]], top: int) -> str | None:
     """The warning for the candidates after the first `top`, or None when none is left out.
 
-    A candidate that repeats another one's URLs (an index reports a page once per claim it
-    reviews) is counted once, and not at all when the first `top` hold it. The `--top` named is
-    the smallest that leaves none out: the number of candidates, or more when repeated rows come
+    Only a candidate that adds a URL to those before it is counted (an index reports a page once
+    per claim it reviews): fetching the others again would bring nothing. The `--top` named is the
+    smallest that leaves none out: the number of candidates, or more when repeated rows come
     before the last new one. A call takes at most MAX_URLS URLs: when that `--top` would be
     refused, the largest that is not is named, if it fetches more than this call.
     """
-    keys = [tuple(request.url for request in group) for group in groups]
-    first: dict[tuple[str, ...], int] = {}
-    for row, key in enumerate(keys, start=1):
-        if key:
-            first.setdefault(key, row)
-    missing = [row for row in first.values() if row > top]
+    seen: set[str] = set()
+    adding: list[int] = []
+    for row, group in enumerate(groups, start=1):
+        urls = {request.url for request in group}
+        if urls - seen:
+            adding.append(row)
+            seen |= urls
+    missing = [row for row in adding if row > top]
     if not missing:
         return None
-    told = f"{len(missing)} of {len(first)} candidates not fetched (--top {top}): "
+    told = f"{len(missing)} of {len(adding)} candidates not fetched (--top {top}): "
     fits = [row for row in missing if row <= MAX_URLS and _call_urls(groups[:row]) <= MAX_URLS]
     if len(fits) == len(missing):
         return f"{told}run again with --top {fits[-1]}"

@@ -6,7 +6,7 @@ or a verdict, only what the scripts print, refuse and warn about.
 
 import re
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import board
@@ -16,14 +16,14 @@ import httpx
 import pytest
 import search
 import textmatch
-from irr_common.board_evidence import resolve_cited_file
-from irr_common.board_rules import VerdictReport
+from irr_common.board_evidence import _on_another_share, resolve_cited_file
+from irr_common.board_rules import VerdictReport, derive_verdict
 from irr_common.board_store import load_board
 from irr_common.cli import BadInputError, IrrError
 from irr_common.envelope import Envelope, read_envelope
 from irr_common.factcheck_model import FactcheckResult, Review
 from irr_common.fetch_model import FetchResult
-from irr_common.http import BlockedAddressError, HttpClient
+from irr_common.http import BlockedAddressError, HttpClient, Throttle
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
@@ -71,7 +71,7 @@ def serve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: httpx.Respons
                           max_bytes=fetch.MAX_IMAGE_BYTES)  # fmt: skip
 
     monkeypatch.setattr(fetch, "make_client", client)
-    monkeypatch.setattr(fetch.Throttle, "wait", lambda self, url: None)
+    monkeypatch.setattr(Throttle, "wait", lambda self, url: None)
     return seen
 
 
@@ -249,6 +249,17 @@ def test_repeated_candidates_are_counted_once_and_the_named_top_fetches_all(
     doc, _, _ = fetch_cli(run, capsys, "--candidates", rel, "--top", "6", "--page-pictures", "0")
     assert doc.warnings == []  # row 7 repeats a fetched page
     assert {item.requested_url for item in doc.result.items} == set(urls)
+
+
+def test_a_candidate_whose_addresses_are_all_fetched_is_not_left_out(
+    tmp_path: Path, capsys: Capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = media_run(tmp_path, capsys)
+    serve(monkeypatch, tmp_path)
+    page, picture = "https://s0.example.org/a", "https://s0.example.org/p.jpg"
+    rel = revsearch_record(run, [(page, picture), (page, None), (page, picture + "?2")])
+    doc, _, _ = fetch_cli(run, capsys, "--candidates", rel, "--top", "1")
+    assert doc.warnings == ["1 of 2 candidates not fetched (--top 1): run again with --top 3"]
 
 
 def test_the_advice_never_names_a_top_that_fetch_refuses(
@@ -466,10 +477,8 @@ def long_note(prefix: str, length: int) -> str:
 def verdict_out(
     run: RunDir, capsys: Capsys, monkeypatch: pytest.MonkeyPatch, notes: list[str], *extra: str
 ) -> list[str]:
-    derive = board.derive_verdict
-
     def with_notes(*args: Any, **kwargs: Any) -> VerdictReport:
-        return derive(*args, **kwargs).model_copy(update={"notes": notes})
+        return derive_verdict(*args, **kwargs).model_copy(update={"notes": notes})
 
     monkeypatch.setattr(board, "derive_verdict", with_notes)
     return ok(["verdict", "--run", str(run.path), *extra], capsys).splitlines()
@@ -616,6 +625,15 @@ def test_another_runs_folder_gets_no_hint(cited: RunDir, capsys: Capsys) -> None
     other = f"{cited.path.parent.as_posix()}/20250101T000000Z-0000000b/pages/a.txt"
     assert "relative to the run:" not in add_error(cited, capsys, other)
     assert "relative to the run:" not in add_error(cited, capsys, "elsewhere/pages/a.txt")
+
+
+def test_a_windows_share_is_not_looked_at_for_the_hint() -> None:
+    run = PureWindowsPath(r"C:\runs\r")
+    for given in (r"\\host\share\runs\r\a.txt", "//host/share/runs/r/a.txt"):
+        assert _on_another_share(PureWindowsPath(given), run)
+        assert not _on_another_share(PureWindowsPath(given), PureWindowsPath(r"\\HOST\share\r"))
+    assert not _on_another_share(PureWindowsPath(r"C:\runs\r\a.txt"), run)
+    assert not _on_another_share(PureWindowsPath("runs/r/a.txt"), run)
 
 
 def test_input_set_names_its_own_flag(

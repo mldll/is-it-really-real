@@ -20,7 +20,7 @@ import re
 import stat
 import unicodedata
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -253,6 +253,13 @@ def resolve_cited_file(run: RunDir, rel: str, *, flag: str = "--file") -> tuple[
         raise
 
 
+def _on_another_share(path: PurePath, run: PurePath) -> bool:
+    """Whether `path` names a Windows network share (`\\\\host\\share`) the run is not on: looking
+    at it would open a connection to that host."""
+    drive = path.drive.casefold()
+    return drive.startswith("\\\\") and drive != run.drive.casefold()
+
+
 def _without_run_folder(run: RunDir, given: str) -> str | None:
     """The run-relative path of the file `given` names when it starts with the run folder
     (absolute, relative to the working directory, or the last parts of the run's own path), or
@@ -260,6 +267,8 @@ def _without_run_folder(run: RunDir, given: str) -> str | None:
     if len(given) > MAX_HINT_PATH_CHARS or "\0" in given:
         return None
     path = Path(given)
+    if _on_another_share(path, run.path):
+        return None
     parts, own = path.parts, run.path.parts
     for count in range(1, len(parts)):
         folder = Path(*parts[:count])
