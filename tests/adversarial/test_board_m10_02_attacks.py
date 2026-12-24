@@ -20,16 +20,23 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import fetch
 import pytest
 from irr_common.board_gates import GateTag
 from irr_common.board_model import TimeValue, add_claim
 from irr_common.board_rules import VerdictReport
 from irr_common.board_store import load_board, save_board
-from irr_common.fetch_model import CLAIM_REVIEWED_CHARS, FetchItem
+from irr_common.fetch_model import (
+    CLAIM_REVIEWED_CHARS,
+    ClaimReview,
+    FetchItem,
+    FetchNote,
+)
 from irr_common.gates import fetch as fetch_gates
 from irr_common.gates import match as match_gates
 from irr_common.match_model import MatchCandidate
 from irr_common.rundir import RunDir
+from irr_common.visible_text import parse_page
 
 from tests.adversarial.test_board_m5_04_attacks import (
     claim_review,
@@ -167,8 +174,21 @@ def test_a_claim_that_is_not_one_text_is_not_read_as_no_claim(run: RunDir, state
     fake ... counts as `ambiguous`"; the stated cost covers only a claim "the page does not state in
     its markup"). A schema.org property may repeat, so `"claimReviewed": ["The photo is fake"]` is
     valid markup. `fetch._page_text` gives None for it: the attack got the tag, as if the review had
-    no claim, until `fetch._claim_unread` noted it and `match.py` marked the row incomplete."""
+    no claim, until `fetch._claim_texts` kept its texts for the match row."""
     assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html_of(stated)))
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [[CLAIM], [CLAIM, "A caption"], {"@value": CLAIM}, [{"@type": "Text", "name": CLAIM}], [], {},
+     True],
+    ids=["list", "list-of-two", "value-object", "object-in-list", "empty-list", "empty-object",
+         "boolean"],
+)  # fmt: skip
+def test_an_ordinary_or_empty_claim_in_any_form_keeps_the_tag(run: RunDir, stated: Any) -> None:
+    """ADR-0038 section 3 withholds the tag only for a claim that holds a listed word: an ordinary
+    caption keeps it whatever the markup's form, and so does a claim without text (criterion 5)."""
+    assert evaluate_row(run, fetched_row(html_of(stated))) == TAGGED
 
 
 @pytest.mark.parametrize("stated", [[FAKERY], {"@value": FAKERY}], ids=["list", "value-object"])
@@ -198,6 +218,102 @@ def test_a_spelling_the_normalisation_keeps_hides_a_listed_word(run: RunDir, cla
     """I32 with "normalised as a rating is": a listed word that a reader sees, in characters the
     normalisation leaves alone: look-alikes. Each still gives the tag."""
     assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html_of(claim)))
+
+
+@pytest.mark.parametrize(
+    "end", ["&sup1;", "&#95;", "&#768;"], ids=["footnote", "underscore", "mark"]
+)
+def test_decoding_hides_no_word_of_the_claim_as_kept(run: RunDir, end: str) -> None:
+    """I32 ("whose claim, as the row keeps it, matches a pattern"): "fake&sup1;" matches "fake" as
+    kept (`&` ends the word), but decoded it is "fake\u00b9", one longer word. The attack got the tag
+    until `claims_fakery` searched the claim as kept and as decoded."""
+    claim = f"The photo is fake{end}"
+    assert evaluate_row(run, row(review("False", claim=claim))) == NO_TAG
+
+
+# --- I32: claims in every form of the markup ---------------------------------------------------
+
+ABSENT = object()
+STATED = [CLAIM, FAKERY, "Faite par l&#8217;IA", ABSENT, "  ", [FAKERY], [CLAIM], {"@value": CLAIM},
+          []]  # fmt: skip
+
+
+def markup(where: tuple[str | None, str | None], claim: Any, **fields: Any) -> dict[str, Any]:
+    stated = {"@type": "Rating", "alternateName": where[0], "name": where[1]}
+    made = claim_review({k: v for k, v in stated.items() if v is not None}, **fields)
+    del made["claimReviewed"]
+    return made if claim is ABSENT else {**made, "claimReviewed": claim}
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_random_markup_only_ever_loses_factcheck_match(seed: int) -> None:
+    """I32 from the page's markup, against the tags before M10-02 (no fakery words): one to six
+    reviews, their claims a text, absent, a list or an object, the rating in
+    `alternateName` or only in `name`, for the lead picture and for one that a review names.
+    Only `FACTCHECK_MATCH` is ever lost, and it is never given beside a false-context review whose
+    claim is a list or an object that says "fake". A claim that is a list or an object gives no
+    `FACTCHECK_RATED`, as before M10-02."""
+    rng = random.Random(seed)
+    seen = dict.fromkeys([*match_gates.FACTCHECK_TAGS, "lost", "rated"], 0)
+    labels = ["False", "AI-generated", "Altered", "Unproven"]
+    for _ in range(120):
+        main = rng.choice(labels[:3])
+        added = []
+        for _ in range(rng.choice([0, 1, 1, 2, 3, 5])):
+            rating = rng.choice([main, main, main, *labels])
+            where = (rating, None) if rng.random() < 0.6 else (None, rating)
+            image = {"image": SECOND} if rng.random() < 0.3 else {}
+            added.append(markup(where, rng.choice(STATED), **image))
+        html = page_html(*added, rating=main)
+
+        def row_of(html: str = html, named: int | None = None) -> dict[str, Any]:
+            found = fetched_row(html)
+            if named is not None:
+                found |= {"image_url": SECOND, "image_final_url": SECOND, "page_image_index": None,
+                          "image_requested_url": SECOND, "named_by": "claim_review",
+                          "claim_review_index": named}  # fmt: skip
+            return found
+
+        naming = [n for n, made in enumerate(added, start=1) if "image" in made and n < 5]
+        nested = any(
+            isinstance(made.get("claimReviewed"), (list, dict))
+            and FAKERY in str(made["claimReviewed"])
+            and "False" in (made["reviewRating"].get("alternateName"),
+                            made["reviewRating"].get("name"))
+            for made in added
+        )  # fmt: skip
+        for named in (None, *naming):
+            after = with_rule(row_of(named=named))
+            before = without_rule(row_of(named=named))
+            assert after <= before
+            assert before - after <= {C.FACTCHECK_MATCH}
+            assert not (nested and C.FACTCHECK_MATCH in after)
+            seen["lost"] += before != after
+            for tag in after:
+                seen[tag] += 1
+
+        reviews, notes = fetch.page_claim_reviews(parse_page(html), FULLFACT_URL)
+        for number in range(len(reviews)):
+            found = rated_as(reviews, notes, number)
+            if number and isinstance(added[number - 1].get("claimReviewed"), (list, dict)):
+                assert found is None
+            seen["rated"] += found is not None
+    assert min(seen.values()) > 3, seen
+
+
+def rated_as(reviews: list[ClaimReview], notes: list[FetchNote], number: int) -> str | None:
+    """The class `FACTCHECK_RATED` reads for review `number` of a page item with `notes`."""
+    item = {
+        "requested_url": FULLFACT_URL, "final_url": FULLFACT_URL, "outcome": "fetched",
+        "status": 200, "content_type": "text/html", "kind": "page", "body": None, "text": None,
+        "text_truncated": False, "sha1_base32": None, "title": None, "dates": [],
+        "attributions": [], "ai_statements": [], "image_urls": [], "candidate": None,
+        "found_on": None, "notes": notes, "requested_as": "page", "lead_image_urls": [],
+        "claim_reviews": [r.model_dump(mode="json") for r in reviews],
+    }  # fmt: skip
+    document = {"result": {"items": [item]}}
+    found = fetch_gates.rated_review(document, f"/result/items/0/claim_reviews/{number}")
+    return None if found is None else found.rating_class
 
 
 # --- I32: the 500 characters -----------------------------------------------------------------

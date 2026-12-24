@@ -87,16 +87,9 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
-from irr_common.factcheck_rules import (
-    FALSE_CONTEXT,
-    classify_rating,
-    factcheckers_sha256,
-    generic_slugs_sha256,
-    ratings_sha256,
-)
+from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
 from irr_common.fetch_model import (
     INCOMPLETE_REVIEW_NOTES,
-    UNREAD_CLAIM_NOTE,
     CandidateRef,
     ClaimReview,
     FetchItem,
@@ -682,7 +675,9 @@ def write_mask(
 
 
 def _review(review: ClaimReview) -> PageClaimReview:
-    claim = review.claim_reviewed
+    """The review as the row keeps it; a claim stated as a list or an object by its texts, so the
+    gate reads the same words whatever the markup's form (M10-02)."""
+    claim = review.claim_reviewed or review.claim_texts
     rating = review.rating
     return PageClaimReview(
         url=review.url,
@@ -694,25 +689,6 @@ def _review(review: ClaimReview) -> PageClaimReview:
         date_published=review.date_published,
         image_urls=list(review.image_urls),
     )
-
-
-def _reviews_complete(page: FetchItem) -> bool:
-    """Whether the item lists all of the page's reviews, each read as far as a tag needs it. A
-    claim that could not be read matters only beside a false-context rating, whose class depends
-    on it (ADR-0038 section 3, M10-02), so an AI or edit rating keeps its tag."""
-    if INCOMPLETE_REVIEW_NOTES & set(page.notes):
-        return False
-    if UNREAD_CLAIM_NOTE not in page.notes:
-        return True
-    for review in map(_review, page.claim_reviews):
-        rating = review.rating_alternate_name or review.rating_name
-        if (
-            review.claim_reviewed is None
-            and rating
-            and classify_rating(rating.text) == FALSE_CONTEXT
-        ):
-            return False
-    return True
 
 
 def page_review_fields(source: Source) -> dict[str, Any]:
@@ -731,7 +707,7 @@ def page_review_fields(source: Source) -> dict[str, Any]:
         "page_lead_image_urls": list(page.lead_image_urls),
         "page_final_url": source.page_url,
         "image_requested_url": source.item.requested_url,
-        "page_claim_reviews_complete": _reviews_complete(page),
+        "page_claim_reviews_complete": not (INCOMPLETE_REVIEW_NOTES & set(page.notes)),
     }
 
 

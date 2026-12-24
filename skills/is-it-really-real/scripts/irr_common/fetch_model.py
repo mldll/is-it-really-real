@@ -80,7 +80,6 @@ FetchNote = Literal[
     "more ClaimReview objects on the page than are listed",
     "ClaimReview object not read: a value breaks its limits",
     "ClaimReview rating not read: not a single object of text",
-    "ClaimReview claim not read: not a single text",  # M10-02
     "JSON-LD read in part: too many or too deeply nested objects",
     "page pictures skipped: analytics beacons are not requested",  # M5-08 (N-5)
 ]
@@ -95,10 +94,6 @@ INCOMPLETE_REVIEW_NOTES: frozenset[str] = frozenset(
         "JSON-LD read in part: too many or too deeply nested objects",
     }
 )
-# M10-02: a review states a claim the reader dropped. Its rating is read, so only a rule that also
-# reads the claim cannot hold (a false-context rating, ADR-0038 section 3): not in the set above,
-# which would withhold FACTCHECK_AI and FACTCHECK_EDIT too.
-UNREAD_CLAIM_NOTE: FetchNote = "ClaimReview claim not read: not a single text"
 
 
 class FetchedFile(BaseModel):
@@ -197,6 +192,9 @@ class ClaimReview(BaseModel):
     not http/https). `date_published` is the markup's `datePublished` when it is an ISO 8601
     date or date-time, as written. `image_urls` are the pictures the review itself names:
     `image` and `itemReviewed.appearance` (only an `ImageObject`), resolved like `<img src>`.
+    `claim_texts` (M10-02) holds the texts of a `claimReviewed` that is a list or an object, joined
+    with ` | ` and cut like `claim_reviewed`, which is null then; only the match row reads it, and
+    `FACTCHECK_RATED` does not. Null in records written before M10-02.
 
     It records what the page's markup states. Any site can publish such markup: it is not
     evidence that the publisher is a fact-checker, that the claim was made, that the rating is
@@ -208,6 +206,7 @@ class ClaimReview(BaseModel):
     url: str | None
     date_published: Annotated[str, Field(pattern=REVIEW_DATE_RE)] | None
     claim_reviewed: UntrustedText | None
+    claim_texts: UntrustedText | None = None
     rating: ReviewRating | None
     author: ReviewAuthor | None
     image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)]
