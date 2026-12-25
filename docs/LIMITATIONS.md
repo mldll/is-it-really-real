@@ -67,6 +67,11 @@ the real-data validation, and links the document that states it. A limitation us
   count as separate sources against it. A copy of the post with a few words changed is not
   recognised, so a repost can keep two denials from counting as two sources (the claim stays
   unverified) ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
+- **Who is behind a source is mostly the agent's reading.** In claims mode the rules join the sites
+  of one publisher only for a listed fact-checker (Reuters' two, AP's two). Two sites of any other
+  organisation, and pages that rest on one denial or statement without sharing most of their
+  wording, count as independent sources unless the agent sorts them
+  ([`ADR-0038`](decisions/0038-rule-decisions-after-claims-mode.md#decision)).
 - **Quotes are checked for presence, not meaning.** In claims mode the board checks that a quoted
   sentence is on the fetched page, not that it says what the claim says, nor that a fact-check
   rated this claim and not a similar one: that reading is the agent's. A rating is read by its
