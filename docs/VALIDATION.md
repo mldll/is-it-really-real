@@ -590,11 +590,13 @@ milestone closes on those results when no file outside `docs/` changed since tha
 
 ### M10 Fixes after claims mode (closed 2026-12-25)
 
-No new functionality: the fixes of the open points of M9 (M10-01 to M10-06, ADR-0038). No new agent session was run; the
-fixes were checked on recorded runs, on native Windows 11, as "Re-checking fixes on recorded runs" describes (M10-90,
-2026-12-25, skill commit `a541580`).
+No new functionality: the fixes of the open points of M9 (M10-01 to M10-06, ADR-0038). There was no new pilot: apart from
+two dry runs of the instructions, the fixes were checked on recorded runs, on native Windows 11, as "Re-checking fixes on
+recorded runs" describes (M10-90, 2026-12-25, skill commit `a541580`). The milestone's specs are in
+`git show 29dc960:docs/dev/tasks/`.
 
-- **Claims runs.** Copies of 32 recorded runs of the M9-11 pilot were checked and scored again:
+- **Claims runs.** Copies of all 32 recorded runs of the M9-11 pilot (the 30 scored ones, the trial and the attended run)
+  were checked and their verdicts derived again:
   - every verdict is the same, and every `board.py check` passes;
   - every recorded report draft passes the stricter wording check;
   - all 38 text comparisons are the same;
@@ -602,7 +604,8 @@ fixes were checked on recorded runs, on native Windows 11, as "Re-checking fixes
 - **Media runs.** Copies of 26 recorded runs of the M8-06 pilot, with `match.py` run again for their 37 match records:
   - none of the 1,070 rows changed its class or its tags;
   - the 7 evidence items that rest on a fact-check tag, in 6 runs, get the same tag from the new record. On the old record
-    `board.py check` reports `GATES_CHANGED` for these 6 runs, as expected: the rating table has a new hash (M10-02);
+    `board.py check` reports `GATES_CHANGED` for these 6 runs, as expected: the rating table has a new hash (M10-02). So no new
+    verdict can be written for them, and their recorded verdicts stand;
   - the verdict of the other 20 runs is the same under v0.3.0 and under the new skill.
 - **What the replay cannot show.** No recorded run cites two sites of one listed agency, leaves a private statement
   unchecked, or has an origin from a name with `ß` or a hidden copy on a Google proxy. That these fixes work is shown by
@@ -625,4 +628,4 @@ fixes were checked on recorded runs, on native Windows 11, as "Re-checking fixes
   written; for the first failure the message was not kept, so the same cause is assumed. No defect of the skill was found
   ([`TESTING.md`](TESTING.md#windows)).
 - Issues and where they went: B-343, B-348, B-357 to B-380, B-386 and B-387 are done. Smaller points that the fixes and
-  their reviews found are B-388 to B-397.
+  their reviews found are B-388 to B-397, and an addition to B-337.
