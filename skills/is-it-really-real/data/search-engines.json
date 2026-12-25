@@ -20,7 +20,7 @@
       "upload_page": "https://tineye.com/"
     }
   },
-  "text_checked": "2026-12-25: the four addresses opened from a local machine; each showed the results for the query",
+  "text_checked": "2026-12-25: the four addresses opened from a local machine with one query; each showed the results for it",
   "text_engines": {
     "google": "https://www.google.com/search?q={query}",
     "bing": "https://www.bing.com/search?q={query}",
