@@ -10,7 +10,7 @@ import factcheck
 import pytest
 import report
 import search
-from irr_common import envelope, report_text
+from irr_common import envelope, report_claims, report_text
 from irr_common.board_gates import clear_gates_for_tests, register_gate, register_origin_resolver
 from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Verdict
 from irr_common.report_claims_wording import claims_wording_violations
@@ -661,6 +661,8 @@ def test_ac4_one_origin_on_each_side_is_two_offices(tmp_path: Path, capsys: Caps
         ("- It is not new.\n- OUT_OF_CONTEXT by E1.", "OUT_OF_CONTEXT", True),
         ('The picture is not "OUT_OF_CONTEXT".', "OUT_OF_CONTEXT", False),
         ("The picture is not (OUT_OF_CONTEXT).", "OUT_OF_CONTEXT", False),
+        ("The date does not hold (OUT_OF_CONTEXT).", "OUT_OF_CONTEXT", True),
+        ("The place is not Kyiv (OUT_OF_CONTEXT).", "OUT_OF_CONTEXT", True),
         ("The picture is not\nOUT_OF_CONTEXT.", "OUT_OF_CONTEXT", False),
         ("The picture isn't out of context.", "OUT_OF_CONTEXT", False),
     ],
@@ -710,6 +712,13 @@ def test_ac6_more_forms_of_a_stated_confidence(text: str, passes: bool) -> None:
         ("The rules give OUT_OF_CONTEXT, but with medium confidence I say MANIPULATED.", False),
         ("Unlike OUT_OF_CONTEXT, my confidence is low.", True),
         ("My confidence is medium.", False),  # the rules' level, not mine
+        ("The rules give OUT_OF_CONTEXT and with low confidence I say MANIPULATED.", True),
+        ("The rules give OUT_OF_CONTEXT and with low confidence.", False),
+        ("The board found a manipulated copy of the picture (E2).", True),
+        ("The board found the picture manipulated.", False),
+        ("I go against the rules' verdict: MANIPULATED.", True),
+        ("My verdict differs from the rules' verdict: MANIPULATED, not OUT_OF_CONTEXT.", True),
+        ("I agree with the rules' verdict: MANIPULATED.", False),
         ("MANIPULATED, with low confidence.", True),
         ("MANIPULATED, with medium confidence.", False),
         ("MANIPULATED (the board's verdict is OUT_OF_CONTEXT)", True),
@@ -735,6 +744,7 @@ def test_ac6_ac8_both_verdicts_and_levels_in_one_sentence(text: str, passes: boo
         ("My verdict is SUPPORTED (the rules' verdict is UNVERIFIED), since E1 states it.", True),
         ("The rules give SUPPORTED to C1 and leave C2 open.", True),
         ("The rules give SUPPORTED only for C1.", True),
+        ("The rules give SUPPORTED for the first claim and UNVERIFIED for the text.", True),
         ("The rules say supported claims need two origins.", True),
         ("The rules give SUPPORTED to the text.", False),
     ],
@@ -757,3 +767,35 @@ def test_ac7_a_digit_hides_no_name() -> None:
     assert label_conflict("OUT_OF_CONTEXT2", "MANIPULATED", TERMS) == "OUT_OF_CONTEXT2"
     assert label_conflict("MANIPULATED1_SCENE", "UNVERIFIED", TERMS) == "MANIPULATED"
     assert label_conflict("SCENE_OF_2019", "UNVERIFIED", TERMS) is None
+
+
+@pytest.mark.parametrize(
+    ("words", "given"),
+    [
+        ("C1 does not hold (CONTRADICTED).", "CONTRADICTED"),
+        ("The figure is not in the register (CONTRADICTED).", "CONTRADICTED"),
+        ("No second page was found, so C1 is not decided (UNVERIFIED).", "UNVERIFIED"),
+    ],
+)
+def test_ac9_a_status_in_brackets_after_a_reason_is_not_denied(
+    words: str, given: ClaimsVerdict
+) -> None:
+    statuses: Mapping[str, ClaimStatus] = {"C1": given}
+    assert claims_wording_violations(words, given, statuses, TERMS) == []
+
+
+@pytest.mark.parametrize(
+    ("span", "query", "shown"),
+    [
+        ("jan li stole it", "jan li", False),
+        ("Jan Nov\u00e1k stole it", "J. Novak Riverton", False),
+        ("O'Neil took it", "oneil", False),
+        ("Novak took it", "#JanNovak", False),
+        ("I saw him with the police, he said that they were there", "flood with evacuees", True),
+        ("he told me that story", "number of people that were evacuated", True),
+        ("\u738b\u5c0f\u660e\u5077\u4e86\u836f", "\u738b\u5c0f\u660e", False),
+    ],
+)
+def test_ac1_the_private_words_of_a_query(span: str, query: str, shown: bool) -> None:
+    text, withheld = report_claims._query(query, frozenset(report_claims._marks(span)))
+    assert (text is not None, withheld) == (shown, not shown)

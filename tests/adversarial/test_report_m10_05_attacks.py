@@ -163,6 +163,7 @@ def open_media(text: str) -> list[str]:
         "The rules give \u201cMANIPULATED\u201d.",
         '"MANIPULATED" is the board\'s verdict.',
         "The rules' verdict, MANIPULATED, rests on E1.",
+        "I repeat the board's verdict, MANIPULATED.",
         "The board's verdict of MANIPULATED rests on E1.",
         "The rules give a verdict of MANIPULATED.",
         "The rules give \u2192 MANIPULATED",
@@ -235,14 +236,26 @@ def test_the_rules_are_given_no_confidence_but_theirs(text: str) -> None:
     assert open_media(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The rules give OUT_OF_CONTEXT (low).",
+        "The rules also give OUT_OF_CONTEXT (low).",
+        "The rules' verdict, OUT_OF_CONTEXT (low), rests on E1.",
+        "OUT_OF_CONTEXT (low) is the rules' verdict.",
+        "The rules have low confidence.",
+    ],
+)
 @pytest.mark.parametrize("label", [None, "STAGED_SCENE"])
-def test_the_agents_confidence_in_the_same_verdict_is_not_the_rules(label: str | None) -> None:
+def test_the_agents_confidence_in_the_same_verdict_is_not_the_rules(
+    label: str | None, text: str
+) -> None:
     """Item 7: the agent agrees with the rules (or its label's nearest is their verdict) at a lower
     confidence. `stated_levels` joins both levels under the one name, so the check reads
     the rules' own level after "the rules give"."""
     names = {"OUT_OF_CONTEXT": LOW | MEDIUM} | ({label: LOW} if label else {})
     found = wording_violations(
-        "The rules give OUT_OF_CONTEXT (low).", "OUT_OF_CONTEXT", {}, TERMS,
+        text, "OUT_OF_CONTEXT", {}, TERMS,
         also="OUT_OF_CONTEXT", label=label, stated=StatedLevels(names, rules=MEDIUM),
     )  # fmt: skip
     assert found
@@ -260,6 +273,12 @@ def test_the_agents_confidence_in_the_same_verdict_is_not_the_rules(label: str |
         'Confidence: "high"',
         "Confidence:\n\n- high",
         "With high or medium confidence.",
+        "With medium or high confidence.",
+        "With medium-to-high confidence.",
+        "The confidence is medium or high.",
+        "The confidence is high/medium.",
+        "OUT_OF_CONTEXT (medium/high)",
+        "OUT_OF_CONTEXT (high or medium)",
     ],
 )
 def test_a_strict_report_states_no_confidence_but_the_boards(text: str) -> None:
@@ -325,6 +344,7 @@ def test_a_status_said_of_the_claim_after_unlike_is_read() -> None:
         # passed before the audit of M10-05
         ("ISNT", "UNVERIFIED"),  # "isn't" of the lists, as a label can spell it
         ("ARENT", "UNVERIFIED"),
+        ("NOT1", "UNVERIFIED"),
         ("AUTHENTIC__CAPTURE", "AUTHENTIC"),  # AUTHENTIC_CAPTURE itself is refused
         ("CONFLICT_", "UNVERIFIED"),
     ],

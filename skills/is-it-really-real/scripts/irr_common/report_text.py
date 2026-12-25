@@ -785,9 +785,11 @@ EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
 STAR_ITEM = re.compile(r"(?m)^([ >]*)\*(?= )")  # a list marker, not emphasis
 _NAMES: tuple[str, ...] = (*VERDICTS, "SUPPORTED", "CONTRADICTED")
 # "not SUPPORTED", "cannot be called OUT_OF_CONTEXT": what stands before a name that is denied.
+# A bracket counts only right after the denial: "does not hold (CONTRADICTED)" states the name.
 DENIED_NAME = re.compile(
     r"(?i)(?:\b(?:not|never|cannot|no\s+longer|neither|nor|hardly)|n['\u2019]t)"
-    r"(?:\s+(?!and\b|but\b|only\b|verdict\b)[\w'\u2019]+){0,5}[\s\"'\u201c\u2018\u00ab(\[]*$"
+    r"(?:(?:\s+(?!and\b|but\b|only\b|verdict\b)[\w'\u2019]+){0,5}[\s\"'\u201c\u2018\u00ab]*"
+    r"|\s*[(\[][\s\"'\u201c\u2018\u00ab]*)$"
 )
 BLOCK_BREAK = re.compile(r"\n(?=[ >]*(?:\n|[-+|#]|[0-9]+[.)] ))")  # a new block of the draft
 _HEADING_LINE = re.compile(r"(?m)^[\n >]*#.*\n")
@@ -941,36 +943,52 @@ _NAME_WORDS = (
     r"|contradicted"
 )
 _LEVEL = r"(?P<level>low|medium|high)"
-_CONFIDENCE_FORMS = (
-    # "with high confidence", "a high level of confidence", "with high or medium confidence"
-    rf"(?<![a-z0-9]){_LEVEL}(?:[\s-]+(?:level|degree)\s+of|[\s-]*(?:or|to|and|/|-)[\s-]*"
-    r"(?:low|medium|high))?[\s-]+confidence(?![a-z])(?!\s+(?:would|needs?|requires?|takes?)\b)",
-    # "confidence: high", "the confidence is therefore high", "| Confidence | high |"
+_ANY_LEVEL = r"(?:low|medium|high)"
+_TO_LEVEL = r"[\s-]{0,3}(?:or|to|and|/|-)[\s-]{0,3}"  # "medium or high", "medium-to-high"
+_CONFIDENCE_IS = (
     r"(?<![a-z0-9])confidence(?:\s+level)?\s*(?:[:=|(\u2013\u2014-]\s*)*"
     r"(?:(?:is|was|remains|stays|of)\s+)?"
     r"(?:(?:only|thus|therefore|also|still|now|very|quite|rather|fairly|at\s+most)\s+)*"
-    rf"{_LEVEL}(?![\w-])",
+)
+# Both levels of a pair are read, each by a form of its own.
+_CONFIDENCE_FORMS = (
+    # "with high confidence", "a high level of confidence"
+    rf"(?<![a-z0-9]){_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?[\s-]{{1,3}}confidence(?![a-z])"
+    r"(?!\s+(?:would|needs?|requires?|takes?)\b)",
+    # "with high or medium confidence", the first
+    rf"(?<![a-z0-9]){_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}[\s-]{{1,3}}confidence(?![a-z]))",
+    # "confidence: high", "the confidence is therefore high", "| Confidence | high |"
+    rf"{_CONFIDENCE_IS}{_LEVEL}(?![\w-])",
+    rf"{_CONFIDENCE_IS}{_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?![\w-]))",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}(?![\w-])",
 )
 _CONFIDENCE = tuple(re.compile(f"(?i){form}") for form in _CONFIDENCE_FORMS)
-_LEVEL_ENDS = r"(?=\s*(?:$|[).,;:|!\n\u2013\u2014]|-\s))"
+_LEVEL_ENDS = rf"(?=\s*(?:$|[).,;:|!\n\u2013\u2014]|-\s)|{_TO_LEVEL}{_ANY_LEVEL}\b)"
 _MY_OWN = re.compile(r"(?i)\bmy\s+(?:own\s+)?$")
 _SENTENCE = re.compile(rf"[.!?;]\s|{BLOCK_BREAK.pattern}")
-_CLAUSE = re.compile(r"(?i)[,:\u2013\u2014]\s|\b(?:but|while|whereas|though|although)\b")
+_CLAUSE = re.compile(
+    r"(?i)[,:\u2013\u2014]\s|\band\s+(?=with\b)|\b(?:but|while|whereas|though|although)\b"
+)
 _RULES = r"\b(?:rules['\u2019]?|board(?:['\u2019]s)?)"
 _RULES_VERDICT = r"\bthe\s+(?:rules['\u2019]?|board['\u2019]s)\s+(?:own\s+)?verdict\b"
 _RULES_SAY = (
-    r"\b(?:rules|board)\s+(?:gives?|gave|says?|said|finds?|found)\b"
+    r"\b(?:rules|board)\s+(?:also\s+)?(?:gives?|gave|says?|said|finds?|found)\b"
     r"|\b(?:rules['\u2019]?|board['\u2019]s)\s+(?:own\s+)?verdict\b"
 )
 _RULES_GAP = (
-    r"(?:\s*(?:[:=(|>\u2192'\u2018\u2013\u2014-]|\n\s*[0-9]+[.)](?=\s)|\b(?:is|on|of|for|about|was"
+    r"(?:\s{0,8}(?:[:=(|>\u2192'\u2018\u2013\u2014-]|\n\s*[0-9]+[.)](?=\s)|\b(?:is|on|of|for|about|was"
     r"|that|it|this|a|an|the|as|to|be|verdict|picture|photo|image|video|text|post|also|now|still"
-    r"|here|clearly|therefore|thus|simply)\b)){0,8}\s*"
+    r"|here|clearly|therefore|thus|simply)\b)){0,8}\s{0,8}"
 )
 # What stands right before a verdict's name, or before a level, that is said of the rules.
-_RULES_GIVE_IT = re.compile(rf"(?i)(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?$")
-_RULES_OWN = re.compile(rf"(?i){_RULES}\s+(?:own\s+)?$|{_RULES}\s*,?\s+with\s+(?:a\s+)?$")
-_RULES_LEVEL = re.compile(rf"(?i){_RULES_VERDICT}\s*[(:=]\s*{_LEVEL}{_LEVEL_ENDS}")
+_RULES_GIVE_IT = re.compile(
+    rf"(?i)(?:(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?|{_RULES_VERDICT}\s*,\s*)$"
+)
+_IS_THE_RULES = re.compile(rf"(?i)\s*(?:\([^()\n]*\)\s*)?(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT}")
+_RULES_OWN = re.compile(
+    rf"(?i){_RULES}\s+(?:own\s+)?$|{_RULES}\s*,?\s+(?:with|have|has)\s+(?:a\s+)?$"
+)
+_RULES_LEVEL = re.compile(rf"(?i){_RULES_VERDICT}\s*(?:[(:=]|is\b)\s*{_LEVEL}{_LEVEL_ENDS}")
 _QUOTE_MARKS = str.maketrans(
     {**dict.fromkeys('"\u201c\u201d\u201e\u00ab\u00bb'), "[": "(", "]": ")"}
 )
@@ -1003,6 +1021,9 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
     beside = re.compile(
         rf"(?i){names}(?:\s*(?:[(,:=|/\u2013\u2014-]\s*)+|[ ]+){_LEVEL}{_LEVEL_ENDS}"
     )
+    second = re.compile(
+        rf"(?i){names}\s*[(,:=|\u2013\u2014-]\s*{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}{_LEVEL_ENDS}"
+    )
     found: set[str] = set()
 
     def check(match: re.Match[str], allowed: frozenset[str]) -> None:
@@ -1012,11 +1033,12 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
 
     def allowed_at(name: str, at: int) -> frozenset[str]:
         """The levels of the verdict `name` that stands at `at`."""
-        if _RULES_GIVE_IT.search(text[max(0, at - _DENIED_CHARS) : at]):
+        said = text[max(0, at - _DENIED_CHARS) : at]
+        if _RULES_GIVE_IT.search(said) or _IS_THE_RULES.match(text, at + len(name)):
             return stated.rules
         return stated.beside(_named(name, label))
 
-    for match in beside.finditer(text):
+    for match in (*beside.finditer(text), *second.finditer(text)):
         check(match, allowed_at(match["name"], match.start()))
     for match in _RULES_LEVEL.finditer(text):
         check(match, stated.rules)
@@ -1049,8 +1071,19 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
 
 # "SUPPORTED for C1" is a claim's status, not the rules' verdict; "for C1 and the text" is both.
 _OF_A_CLAIM = re.compile(
-    r"(?i)\s+(?:only\s+)?(?:for|to|on)\s+(?:claims?\s+)?C[0-9]+"
+    r"(?i)\s+(?:only\s+)?(?:for|to|on)\s+(?:(?:(?:claims?|both)\s+)*C[0-9]+|the\s+\w+\s+claims?\b)"
     r"(?!\s*,?\s*and\s+(?:for\s+|to\s+)?the\s+(?:whole\s+)?(?:text|post))"
+)
+
+
+# "The board found a manipulated copy": said of a thing, not a verdict.
+_OF_A_THING = (
+    r"(?!\s+(?:claims?|cop(?:y|ies)|pictures?|photos?|images?|videos?|versions?|pages?"
+    r"|in\s+part)\b)"
+)
+# "I go against the rules' verdict: X" gives X to the agent.
+_AGAINST = re.compile(
+    r"(?i)\b(?:against|(?<!not )(?:differs?|departs?)\s+from|unlike|despite)\s+(?:the\s+)?$"
 )
 
 
@@ -1058,23 +1091,25 @@ def rules_line_violations(
     text: str, rules: str, label: str | None, values: Sequence[str]
 ) -> list[str]:
     """The places where `text` (emphasis removed) gives the rules a verdict that is not theirs
-    (`rules`): "the rules give X", "the rules' verdict is X", "the rules' verdict, X, rests on",
-    "X is the board's verdict" (M10-05, for an open run, where the agent's own verdict is an
-    allowed name). X is one of the run's `values`, in any case, spelled out or in quotes, or the
-    new `label`; in a claims run also "true" and "false". A status given for a claim ("the rules
-    give SUPPORTED for C1") is not read as the verdict. A closed list of forms: a paraphrase
-    passes."""
+    (`rules`): "the rules give X", "the rules' verdict is X", "the rules' verdict, X, rests on", "X
+    is the board's verdict" (M10-05, for an open run, where the agent's own verdict is an allowed
+    name). X is one of the run's `values`, in any case, spelled out or in quotes, or the new
+    `label`; in a claims run also "true" and "false". A status given for a claim ("the rules give
+    SUPPORTED for C1") is not read as the verdict, nor a name after "against the rules' verdict". A
+    closed list of forms: a paraphrase passes."""
     text = text.translate(_QUOTE_MARKS)
     names = _name_pattern(label)
     found: set[str] = set()
     for pattern in (
-        rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}(?!\s+claims?\b)",
-        rf"{_RULES_VERDICT}\s*,\s*{names}(?=\s*,)",
+        rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}{_OF_A_THING}",
+        rf"{_RULES_VERDICT}\s*,\s*{names}(?=\s*[,.])",
         rf"{names}\s*(?:\(\s*{_RULES_VERDICT}\s*\)|(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT})",
     ):
         for match in re.finditer(f"(?i){pattern}", text):
             name = _named(match["name"], label)
             if name in CLAIM_STATUSES and _OF_A_CLAIM.match(text, match.end()):
+                continue
+            if _AGAINST.search(text[max(0, match.start() - TIE_CHARS) : match.start()]):
                 continue
             if name != rules and (name in values or name == label):
                 found.add(f'"{" ".join(match[0].split())}" (rules {name})')
@@ -1119,7 +1154,7 @@ def label_conflict(label: str, nearest: str, terms: VerdictTerms) -> str | None:
             for phrase in phrases
             for word in re.findall(r"[a-z0-9]+", f"{phrase} {phrase.replace(chr(39), '')}")
         }
-        return label if parts[0].lower() in words else None
+        return label if parts[0].rstrip("0123456789").lower() in words else None
     parts = re.findall(r"[A-Z]+", label)  # a digit hides no name: `MANIPULATED1_SCENE`
     for start in range(len(parts)):
         for end in range(len(parts), start, -1):

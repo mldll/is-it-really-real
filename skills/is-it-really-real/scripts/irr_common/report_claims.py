@@ -15,6 +15,7 @@ the site. Escaping and cleaning are those of the media report (`report_render`, 
 import re
 import unicodedata
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import get_args
 
 import irr_common
@@ -317,15 +318,105 @@ def _network_rows(
     return rows, read
 
 
+# English words that tell nothing of whom a statement is about.
+_COMMON = frozenset(
+    [
+        "a",
+        "about",
+        "all",
+        "also",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "but",
+        "by",
+        "do",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "he",
+        "her",
+        "him",
+        "his",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "just",
+        "me",
+        "my",
+        "no",
+        "not",
+        "of",
+        "on",
+        "or",
+        "our",
+        "out",
+        "said",
+        "saw",
+        "she",
+        "so",
+        "some",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "to",
+        "up",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "which",
+        "who",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    ]
+)
+
+
+def _plain_words(text: str) -> tuple[str, ...]:
+    """The words of `text` without accents and apostrophes ("O'Neil" is "oneil")."""
+    joined = re.sub(r"(?<=\w)['\u2019](?=\w)", "", text)
+    letters = unicodedata.normalize("NFD", joined)
+    bare = "".join(ch for ch in letters if unicodedata.category(ch) != "Mn")
+    return text_words(unicodedata.normalize("NFC", bare))
+
+
 def _marks(text: str) -> set[str]:
-    """What `_private_words` compares: the words of `text` of four letters or more, a shorter word
-    written with a capital (a name), and each pair of wide letters (scripts without spaces)."""
-    words = {w for w in text_words(text) if len(w) > 3}
+    """What `_private_words` compares, of the words of `text` that are not `_COMMON`: those of four
+    letters or more, a shorter one written with a capital (a name), each two in a row ("jan li"),
+    and each pair of wide letters (scripts without spaces)."""
+    words = _plain_words(text)
+    marks = {w for w in words if len(w) > 3}
     for raw in re.findall(r"\w+", text):
         if raw[0].isupper() and len(raw) > 1:
-            words.update(text_words(raw))
-    wide = (w for w in text_words(text) if unicodedata.east_asian_width(w[0]) in "WF")
-    return words | {w[i : i + 2] for w in wide for i in range(len(w) - 1)}
+            marks.update(_plain_words(raw))
+    marks |= {f"{a} {b}" for a, b in pairwise(words) if not {a, b} & _COMMON}
+    wide = (w for w in words if unicodedata.east_asian_width(w[0]) in "WF")
+    marks |= {w[i : i + 2] for w in wide for i in range(len(w) - 1)}
+    return marks - _COMMON
 
 
 def _private_words(board: Board) -> frozenset[str]:
@@ -341,16 +432,15 @@ def _private_words(board: Board) -> frozenset[str]:
 
 def _query(text: str | None, private: frozenset[str]) -> tuple[UntrustedText | None, bool]:
     """A recorded query as the report shows it, or None and True when it holds one of the
-    `private` words, or an inflected form that starts alike. A query in other words, or in another
-    language, is shown: this keeps the report from repeating words, not from every hint."""
+    `private` words, also inside a longer word (`#JanNovak`) or in a shorter form. A query in other
+    words, or in another language, is shown: this keeps the report from repeating words, not from
+    every hint."""
     if text is None:
         return None, False
-    asked = _marks(text) | set(text_words(text))
+    asked = _marks(text) | set(_plain_words(text)) - _COMMON
     for word in private:
         for other in asked:
-            alike = min(len(word), len(other)) > 3 and (
-                word.startswith(other) or other.startswith(word)
-            )
+            alike = min(len(word), len(other)) > 3 and (word in other or other in word)
             if word == other or alike:
                 return None, True
     return untrusted(text, SPAN_CHARS), False
