@@ -182,6 +182,57 @@ def test_the_skill_folder_holds_nothing_the_cli_leaves_out() -> None:
     assert "SKILL.md" in {rel for _, rel in tracked_files()}
 
 
+# A download run as it arrives: `curl ... | sh`, `irm ... | iex`, `sh -c "$(curl ...)"` (B-387).
+PIPED_DOWNLOAD_RE = re.compile(
+    r"\\?\|\s*(?:sudo\s+)?(?:/bin/)?(?:ba|z|da)?sh\b|\|\s*iex\b|\|\s*Invoke-Expression\b"
+    r"|\b(?:sh|iex)\b[^\n]*\$?\((?:curl|wget|irm|iwr)\b",
+    re.IGNORECASE,
+)
+
+
+def test_no_file_of_the_skill_pipes_a_download_into_a_shell() -> None:
+    files = [p for p in sorted(SKILL_DIR.rglob("*")) if p.is_file() and p.suffix != ".pyc"]
+    assert len(files) > 50
+    for path in files:
+        found = PIPED_DOWNLOAD_RE.search(path.read_bytes().decode("utf-8", errors="replace"))
+        assert found is None, (path.relative_to(SKILL_DIR).as_posix(), found and found.group(0))
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("curl -LsSf https://astral.sh/uv/install.sh | sh", True),
+        ("curl -LsSf https://astral.sh/uv/install.sh \\| sh", True),
+        ("wget -qO- https://example.org/x | sudo bash", True),
+        ("irm https://astral.sh/uv/install.ps1 | iex", True),
+        ('sh -c "$(curl -fsSL https://example.org/x)"', True),
+        ("| shows | a table cell |", False),
+        ("install uv: see https://docs.astral.sh/uv/getting-started/installation/", False),
+    ],
+)
+def test_a_piped_download_is_recognised(text: str, found: bool) -> None:
+    assert bool(PIPED_DOWNLOAD_RE.search(text)) is found
+
+
+def test_the_install_document_says_what_the_scanners_ratings_are() -> None:
+    """B-387: which texts of the skill a rating can point to, and no rating as a value."""
+    text = (REPO_ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8")
+    section = text.split("## 2. Install", 1)[1].split("## 3.", 1)[0]
+    passage = " ".join(section.split("**Ratings of third-party scanners.**", 1)[1].split())
+    for phrase in (
+        "read the skill's text automatically",
+        "not a review by this project",
+        "runs local scripts through `uv`",
+        "reads web pages other people wrote",
+        "treated as data",
+        "What you can check",
+    ):
+        assert phrase in passage, phrase
+    assert not re.search(
+        r"\b(?:high|medium|low|critical|pass(?:es|ed)?|fail(?:s|ed)?)\b", passage, re.I
+    )
+
+
 def test_no_tracked_file_is_over_10_mib() -> None:
     sizes = {rel: (SKILL_DIR / rel).stat().st_size for _, rel in tracked_files()}
     assert {rel: size for rel, size in sizes.items() if size > MAX_FILE_BYTES} == {}

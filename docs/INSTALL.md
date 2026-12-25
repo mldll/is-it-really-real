@@ -62,6 +62,20 @@ needs no special rights; where a link fails, the CLI copies instead). `--copy` g
 its own copy. The skill works either way. The flags combine, for example
 `npx skills add mldll/is-it-really-real@v0.3.0 --skill is-it-really-real -g -a codex --copy`.
 
+**Ratings of third-party scanners.** Before it installs, the CLI shows security ratings from
+scanners run by other companies (seen on 2026-12-24 with CLI version 1.12.2). They read the
+skill's text automatically; a rating is not a review by this project, and it can change without a
+change here. Two things a rating can point to are true of this skill:
+
+- it runs local scripts through `uv`, which downloads their Python packages on first use;
+- it reads web pages other people wrote. Their text is treated as data, never as instructions
+  (`SKILL.md`, "Hard rules").
+
+What you can check yourself: the skill is one folder of readable text (`SKILL.md`, `references/`,
+`data/`, and the Python scripts in `scripts/`). Each script's packages are listed at the top of
+its file, and the services the scripts contact are in [DATA-SOURCES.md](DATA-SOURCES.md). To install
+exactly the version you read, name its release (`@v0.3.0` in the table above).
+
 ## 3. Where each agent keeps skills
 
 From the agent table of the CLI's documentation (`vercel-labs/skills`, page "agents", read 2026-11-30 and again

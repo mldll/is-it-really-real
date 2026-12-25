@@ -488,11 +488,14 @@ def test_macos_hints_are_brew_commands(tmp_path: Path) -> None:
         assert "winget" not in hint
 
 
-def test_linux_hints_are_apt_commands_and_uv_script(tmp_path: Path) -> None:
+def test_linux_hints_are_apt_commands_and_uvs_installation_page(tmp_path: Path) -> None:
     hints = hints_for(tmp_path, "linux")
     assert "sudo apt-get install libimage-exiftool-perl" in hints["exiftool"]
     assert "sudo apt-get install ffmpeg" in hints["ffmpeg"]
-    assert "https://astral.sh/uv/install.sh" in hints["uv"]
+    # No command that pipes a download into a shell (B-387, M10-06).
+    assert hints["uv"] == (
+        "install uv: see https://docs.astral.sh/uv/getting-started/installation/"
+    )
     for hint in hints.values():
         assert "brew" not in hint
         assert "winget" not in hint

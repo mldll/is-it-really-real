@@ -18,6 +18,7 @@ from irr_common.board_check import check_board
 from irr_common.board_rules import VerdictReport
 from irr_common.board_store import load_board
 from irr_common.board_textmatch import text_facts
+from irr_common.outputs import LEDGER_PATH
 
 from tests.conftest import record_fetch, write_test_output
 from tests.test_board_claims import (
@@ -296,6 +297,36 @@ def test_media_mode_ignores_textmatch_outputs(
     assert result.run_facts.texts.errors == []
     code, _, err = cli(["verdict", "--run", str(run.path)], capsys)
     assert code == 0, err
+
+
+# M10-06 (B-378): a ledger that cannot be read
+
+
+@pytest.mark.parametrize("damage", ["not a ledger line\n", '{"path": "cut'], ids=["line", "cut"])
+def test_an_unreadable_ledger_is_one_error_and_no_comparison(
+    damage: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the comparisons merged is then unknown: one error names the ledger, and no cluster or
+    comparison is reported. `check` and `verdict` refuse the run without a traceback."""
+    board = Run(tmp_path, capsys)
+    board.fetch("daily", "herald")
+    board.read("daily")
+    board.compare()
+    before = text_facts(load_board(board.run), board.run)
+    assert before.errors == []
+    assert before.clusters
+    with (board.run.path / LEDGER_PATH).open("a", encoding="utf-8", newline="") as ledger:
+        ledger.write(damage)
+    facts = text_facts(load_board(board.run), board.run)
+    assert [(e.file, e.reason) for e in facts.errors] == [
+        (".irr/outputs.jsonl", "the ledger cannot be read")
+    ]
+    assert (facts.clusters, facts.contradicting, facts.comparisons) == ([], [], [])
+    for command in ("check", "verdict"):
+        code, out, err = cli([command, "--run", str(board.run.path)], capsys)
+        assert code == 2, command  # bad input: the ledger is malformed
+        assert "Traceback" not in out + err
+        assert "ledger" in out + err or "outputs.jsonl" in out + err
 
 
 def test_pages_compared_in_separate_records_withhold_supported(

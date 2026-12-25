@@ -1,6 +1,6 @@
 # M10-06: Instructions, install text and test gaps after claims mode
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M10-01, M10-04, M10-05
 - Read first: `skills/is-it-really-real/SKILL.md` ("Hard rules" 9, "Answer", "References"),
@@ -66,6 +66,51 @@ The root `README.md`; what the scanners decide; new method steps.
 
 ## Decisions
 
+- **The links of a strict answer (item 1).** The report names each item's file and site, not the page's address, so
+  "from the report" is read as: the page of each item the report lists for a claim (withdrawn ones left out),
+  with the address from the fetch record (`final_url`). Changing the report is not in this task.
+- **"The only addition"** also rules out the line "Outside this check" in a strict answer about a text.
+- **No review found (item 2).** An own web search that gave no review page leaves no record by itself, so step 3 says to
+  run `factcheck.py import` once with an empty results file and the query: the report then lists it with 0 results.
+- **`evidence-for-agents.md` in a claims run (item 4).** The decided line sends a text run to it before step 2, while the
+  method called itself the only reference of a claims run. The method and its line in `SKILL.md` now name it as the one
+  more reference, for the caps, quotes and refusals; where the two differ, the method holds.
+- **`text_facts` (item 9)** needed no change: the branch does what its docstring says. `check` and `verdict` refuse such a
+  run without a traceback.
+- **`irr.crop/1` and `irr.textmatch/1`** need no resolver: the board refuses both records as `computed`, `read`, `observed`
+  and `detector` evidence (`WITHOUT_ORIGIN` and its test in `tests/test_board_detectors.py`).
+- **Dry runs (criterion 6), 2026-12-25.** Two fresh agent sessions, given only the skill folder, a recorded synthetic web
+  of six pages, a stub search tool and "Is this true?" with a text of five claims and one opinion:
+
+  | Run | Rules | Own verdict | Commands refused | Answer |
+  |---|---|---|---|---|
+  | strict | `CONTRADICTED`, `medium` | none | none | 7 lines (limit 10), every source linked |
+  | open | `CONTRADICTED`, `medium` | `CONTRADICTED`, `high` | none for its form; one draft, for naming a withdrawn item | free; every source linked |
+
+  Both recorded the missing review with an empty results file, and the open run withdrew an item with `--why` at the
+  first try. The refused draft gave one more sentence in step 8 (no withdrawn item in an open draft), added after the
+  runs. The synthetic web was not kept.
+
 ## Outcome
 
+- `SKILL.md`, `claims-method.md` and `evidence-for-agents.md` agree with what the scripts do since M10-04 and M10-05
+  (items 1-5); the tests are `test_m10_06_*` in `tests/test_claims_procedure.py`.
+- uv's Linux hint names uv's documentation page, a test keeps piped downloads out of the skill folder, and
+  `docs/INSTALL.md` explains the scanners' ratings. ADR-0037 has its note, `windows.yml` its comment.
+- `text_facts` with an unreadable ledger, imported schemas and records without an origin are tested
+  (`test_board_claims_textmatch.py`, `test_board_detectors.py`). No rule, verdict or score changed.
+- Deviation: the links of a strict answer come from the fetch record, since the report holds no page addresses (Decisions).
+
 ## Follow-ups
+
+By the milestone close (M10-99), to place or drop. All but the first were noted by the dry runs:
+
+- The claims report could give each item's page address, so that the strict answer takes its links from the report alone.
+- A strict answer about a text cannot say why a claim fails (here the operator's timetable), nor that only one office can
+  have a figure: `answer.md` holds neither, and only links may be added.
+- `SKILL.md`, "Before you start", names `settings:judgement` for question (0); a text run reads `settings:claims.judgement`,
+  which only "Procedure for a text" and the method say.
+- Step 2 of the method does not say whether "opened on 12 September 2026" is an `event` or a `time` claim (both runs took
+  `event`), nor step 6 what to do when the record states the figure with a limit the text leaves out.
+- "Running the commands" says to stop a quote before a double quote; single quotes around the argument also work, as
+  `SKILL.md` says, and keep the words "X said" of a `quote` claim.

@@ -4,6 +4,11 @@ How to record claims and evidence on the board so that it counts for what it sho
 nothing more. `board.py` enforces every rule here; this file says which call to make and how
 to read a refusal.
 
+Read it before you write claims (step 1 for a picture, step 2 for a text) and before evidence.
+It is written for a picture. For a text take from it the caps, the quotes and the refusals; where
+the two differ, `claims-method.md` holds (its step 2 for claims, steps 5 and 6 for strengths and
+for what is a second source).
+
 ## Contents
 
 - [Claims](#claims)
