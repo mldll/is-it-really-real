@@ -20,6 +20,12 @@
 - Task: M5-00 (implemented by M5-05 and M5-06; the amendments by M5-05 and M5-08)
 - Amends: ADR-0021 sections 3 and 7, ADR-0023 sections 1.2, 1.5, 1.7, 2.1 and 3.8
 - Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183; amendment B-190 to B-195
+- Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) sections 4-5, 2026-12-24 (implemented in M10-03):
+  a name with `ß` or `ς` is its own site (its cost for this ADR's section 5: a move from `strasse.de` to
+  `straße.de` whose address also names `strasse.de` in its path or query is refused as an open redirect);
+  in amendment A7, a copy on the Google Translate proxy that hides the site gives no origin, and the prefix
+  `1-` is read as documented. Google's AMP viewer (A7) is read in any letter case (decided by the maintainer
+  the same day, M10-03)
 
 ## Context
 

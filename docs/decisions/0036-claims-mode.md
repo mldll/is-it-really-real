@@ -9,6 +9,9 @@
 - Amended: maintainer, 2026-12-19 (M9-05, in the implementing session, each question shown with a use case and
   options): section 4 rules 1-2 also take the items' weight; see "Amendment (2026-12-19, M9-05)" below
 - Amends: ADR-0002 (the board's claims-mode targets; the reference file)
+- Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) sections 1-2, 2026-12-24 (implemented in M10-01):
+  section 4, the domains of one listed fact-checker are one origin, for a claim and against it; the method asks
+  the agent to sort the sites of other organisations and pages that rest on one statement
 
 ## Context
 

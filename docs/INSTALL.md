@@ -31,7 +31,9 @@ The Playwright version in the `uvx` command is the one `browsersearch.py` pins: 
 version expects its own Chromium build. Without any browser and without API keys, reverse search
 falls back to the agent's own browser tool or the skip notice (`SKILL.md`, step 3). The first run
 of each script downloads its Python packages into the uv cache (about a minute in total); later
-runs start in seconds.
+runs start in seconds. On Windows that first run can fail with uv's message `Access is denied.
+(os error 5)`: uv could not remove a file it had just written, probably because a virus scanner
+was still reading it (seen in this repository's tests, M10-90). Run the command again.
 
 ## 2. Install with `npx skills add`
 

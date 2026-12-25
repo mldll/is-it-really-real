@@ -370,6 +370,11 @@ The skill's scripts must run on native Windows
   Run time on the maintainer's machine (M9-02, 2026-12-19): 589 s with `-n auto` (12 workers),
   against 3479 s in one process a few commits earlier (M8-98); the longest single test takes
   about 2 minutes. The workflow's Chocolatey install takes about 35 s (M2-09).
+  An installed-folder test can fail there with "the audit hook did not run": the
+  script never started, probably because uv could not remove a file it had just written
+  (`Access is denied. (os error 5)`). In M10-90 one such test failed in three of four runs with
+  `-n auto`, each time for another script; uv's message was logged in two of them. Run the test
+  alone before reading it as a defect.
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on

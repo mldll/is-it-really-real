@@ -587,3 +587,45 @@ milestone closes on those results when no file outside `docs/` changed since tha
 - Issues and where they went: M9-12 before the close; the fixes left are M10 (B-357 to B-380); new functionality, very
   large runs and developer clean-ups are M11 (B-381 to B-385); a regression case of an open run waits for a way to replay
   one (B-355).
+
+### M10 Fixes after claims mode (closed 2026-12-25)
+
+No new functionality: the fixes of the open points of M9 (M10-01 to M10-06, ADR-0038). There was no new pilot: apart from
+two dry runs of the instructions, the fixes were checked on recorded runs, on native Windows 11, as "Re-checking fixes on
+recorded runs" describes (M10-90, 2026-12-25, skill commit `a541580`). The milestone's specs are in
+`git show 29dc960:docs/dev/tasks/`.
+
+- **Claims runs.** Copies of all 32 recorded runs of the M9-11 pilot (the 30 scored ones, the trial and the attended run)
+  were checked and their verdicts derived again:
+  - every verdict is the same, and every `board.py check` passes;
+  - every recorded report draft passes the stricter wording check;
+  - all 38 text comparisons are the same;
+  - one note is worded anew: it now names the page's own site beside the publisher it counts as, as intended.
+- **Media runs.** Copies of 26 recorded runs of the M8-06 pilot, with `match.py` run again for their 37 match records:
+  - none of the 1,070 rows changed its class or its tags;
+  - the 7 evidence items that rest on a fact-check tag, in 6 runs, get the same tag from the new record. On the old record
+    `board.py check` reports `GATES_CHANGED` for these 6 runs, as expected: the rating table has a new hash (M10-02). So no new
+    verdict can be written for them, and their recorded verdicts stand;
+  - the verdict of the other 20 runs is the same under v0.3.0 and under the new skill.
+- **What the replay cannot show.** No recorded run cites two sites of one listed agency, leaves a private statement
+  unchecked, or has an origin from a name with `ß` or a hidden copy on a Google proxy. That these fixes work is shown by
+  their tests only.
+- **Dry runs of the instructions (M10-06).** Two fresh agent sessions, one strict and one open, checked a text of five
+  claims on a recorded synthetic web. No command was refused for its form, and the strict answer kept its line limit and
+  linked every source.
+- **Search links.** The four addresses that `search.py links` writes (EUvsDisinfo, Google, Bing, DuckDuckGo) were opened
+  from a local machine; each showed the results for the query.
+- Release checks, on `29dc960` (`main` after #256; the Linux suite ran on the pull request's head `f8c5761`, which has the
+  same files), one after another:
+
+| Check | Result |
+|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.14.11) | 12,434 passed, 9 skipped, 51 xfailed |
+| Windows, Python 3.14.6 (`pytest -n auto`) | 12,354 passed, 88 skipped, 51 xfailed, 1 failed; it passed when run alone |
+
+- **The one failure on Windows** was an installed-folder test whose script never started. In three more runs of its file, two
+  had the same failure for another script each. There uv reported `Access is denied. (os error 5)` on a file it had just
+  written; for the first failure the message was not kept, so the same cause is assumed. No defect of the skill was found
+  ([`TESTING.md`](TESTING.md#windows)).
+- Issues and where they went: B-343, B-348, B-357 to B-380, B-386 and B-387 are done. Smaller points that the fixes and
+  their reviews found are B-388 to B-397, and an addition to B-337.

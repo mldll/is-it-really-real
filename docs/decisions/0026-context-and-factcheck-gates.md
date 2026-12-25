@@ -19,6 +19,9 @@
   alternative of section 6 holds only when the review's own `url` is the page's final URL (a
   fragment and repeated or trailing slashes aside); an AI or edit rating that holds a denial word
   of the ratings table ("wrongly", "mislabelled", "unfounded") is `ambiguous`
+- Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) section 3, 2026-12-24 (implemented in M10-02):
+  section 6, a review rated in the class `false_context` whose reviewed claim says that the picture is fake,
+  AI-made, edited or staged is `ambiguous`, so it gives no `FACTCHECK_MATCH`
 
 ## Context
 

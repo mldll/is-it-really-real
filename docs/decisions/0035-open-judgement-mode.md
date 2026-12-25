@@ -10,6 +10,8 @@
   changed by the maintainer: unattended runs, a second model as the second agent, a pilot of under 10 items.
 - Amends: ADR-0001 (consequences), ADR-0004 (the alternative "let the agent decide freely"), ADR-0027 sections 2,
   3, 6 and 7, ADR-0033 sections 2, 3 and 4
+- Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) section 6, 2026-12-24 (implemented in M10-05):
+  section 2, a new label may hold the name of a verdict or claim status only when that name is its nearest
 
 ## Context
 

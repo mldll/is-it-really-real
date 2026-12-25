@@ -20,6 +20,9 @@
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
+- Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) section 3, 2026-12-24 (implemented in M10-02):
+  sections 2-3, a `false_context` rating of a claim that the picture is fake, AI-made, edited or staged is
+  `ambiguous`: it gives no tag and, like every ambiguous review, keeps the page's other reviews from giving one
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
   approved wording below (maintainer, M6-11, option b); since 2026-11-26 `docs/dev/WORKFLOW.md`, "Merge policy"
   applies instead: the decisions of this ADR are approved, and a PR whose every EVIDENCE-RULES edit maps to them
