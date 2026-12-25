@@ -91,7 +91,8 @@ Wording check:
   may deny the rules' verdict, which is where the two differ. The everyday words of the name ("isn't out of context") are
   refused with it. A denial is read inside its own block: a heading "What I could not check" denies nothing below it.
 - **Confidence:** the level beside "confidence" is read whoever's it is, so "the OCR confidence is low" is refused on a
-  `medium` board (stated cost); "high confidence would need two origins" passes. After "the rules give" the level must be
+  `medium` board (stated cost), and so is "confidence medium to high would need E3"; "high confidence would need two
+  origins" passes. After "the rules give" the level must be
   the rules' own, also when the agent gives the same verdict at another level. "My confidence" is the agent's. An
   undecided verdict has no level.
 - **The rules' line** in claims mode also reads "true" and "false". A status given for one claim ("the rules give

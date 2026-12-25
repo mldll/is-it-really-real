@@ -1116,7 +1116,7 @@ def rules_line_violations(
     found: set[str] = set()
     for pattern in (
         rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}",
-        rf"{_NAMED_NEXT}{names}(?=\s*[,.])",
+        rf"{_NAMED_NEXT}{names}(?=\s*(?:\([^()\n]*\)\s*)?(?:[,.;:!\n]|$))",
         rf"{names}\s*(?:\(\s*{_RULES_VERDICT}\s*\)|(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT})",
     ):
         for match in re.finditer(f"(?i){pattern}", text):

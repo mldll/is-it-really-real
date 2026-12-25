@@ -723,6 +723,8 @@ def test_ac6_more_forms_of_a_stated_confidence(text: str, passes: bool) -> None:
         ("I go against the rules' verdict: MANIPULATED.", False),  # a stated cost
         ("I agree with the rules' verdict: MANIPULATED.", False),
         ("OUT_OF_CONTEXT (medium) is the rules' verdict, MANIPULATED (low) is mine.", True),
+        ("OUT_OF_CONTEXT is the rules' verdict, MANIPULATED is mine.", True),
+        ("I differ from the rules' verdict, MANIPULATED fits better.", True),
         ("## What speaks against\n\nThe rules' verdict is MANIPULATED.", False),
         ("MANIPULATED, with low confidence.", True),
         ("MANIPULATED, with medium confidence.", False),
