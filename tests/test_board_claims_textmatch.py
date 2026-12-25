@@ -324,7 +324,7 @@ def test_an_unreadable_ledger_is_one_error_and_no_comparison(
     assert (facts.clusters, facts.contradicting, facts.comparisons) == ([], [], [])
     for command in ("check", "verdict"):
         code, out, err = cli([command, "--run", str(board.run.path)], capsys)
-        assert code in (1, 2), command
+        assert code == 2, command  # bad input: the ledger is malformed
         assert "Traceback" not in out + err
         assert "ledger" in out + err or "outputs.jsonl" in out + err
 

@@ -273,8 +273,9 @@ page ask: how does it know?
 ## Step 6: evidence
 
 One item per finding: `read`, for or against one claim, quoting a fetched page. `fetch.py`
-prints for each page its address, its text file (`text pages/<name>.txt`) and the number of its
-reviews, for the first 15 pages. Its record (the path it prints last) holds them for every page: the address
+prints for the first 15 items the address and, where a page has them, its text file
+(`text pages/<name>.txt`) and the number of its reviews. Its record (the path it prints last) holds
+them for every page: the address
 (`/result/items/<i>/final_url`), the text file (`/result/items/<i>/text/path`) and the reviews
 (`/result/items/<i>/claim_reviews`), in an order of its own, not that of your results file. Read
 the `.txt`, and copy the quote from it.
@@ -379,8 +380,8 @@ The draft is Markdown, at most 8,000 characters, under these headings:
 2. **What the board decided and why**: the verdict, then each claim with the items that decide it
    (`E1`, `E2`) and what each source states.
 3. **What would settle it**: each `missing:` and `open:` note in plain words, and what evidence
-   would decide the claim. `verdict` prints these notes whole; when its summary is full, its last
-   line counts the notes left out, and `report/verdict.json` has them all. (The report has a
+   would decide the claim. `verdict` prints these notes whole; when its summary is full, the
+   line before the path counts the notes left out, and `report/verdict.json` has them all. (The report has a
    section "What is missing" of its own, so do not use that heading.)
 4. **Limits**: pages that could not be fetched, a claim with one source, a search without a tool,
    the date of the search.

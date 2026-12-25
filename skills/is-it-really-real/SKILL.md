@@ -303,7 +303,7 @@ claims run uploads nothing, so ask only question (0), when `doctor.py` shows
 - [ ] 6 Evidence               board.py evidence add: read quotes, for and against
 - [ ] 7 Check and verdict      board.py check until 0 violations; board.py verdict
 - [ ] 8 Report                 report.py
-- [ ] 9 Answer                 verdict, each claim's status, sources, what is missing, paths
+- [ ] 9 Answer                 verdict, each claim's status, source links, paths; open run: what is missing
 ```
 
 ```bash
@@ -363,9 +363,9 @@ For a text the same rules hold, strict or open (`references/claims-method.md`, "
 of `open-mode.md`). Give each claim's status; when some claims hold and one does not, say which.
 Say how many statements were not checked (not their words when they are about a private person),
 and link the sources. In a strict run the only addition to `report/answer.md` is the link of each
-source it cites, from the report: the page of each item listed for a claim (its address is
-`final_url` in the fetch record, `references/claims-method.md`, "Step 6"); no line "Outside this
-check". The limit is eight lines, or two per claim when there are more than four claims. Never judge
+source the report cites: the page of each item listed for a claim, withdrawn items left out (its
+address is `final_url` in the fetch record, `references/claims-method.md`, "Step 6"); no line "Outside
+this check". The limit is eight lines, or two per claim when there are more than four claims. Never judge
 the text's author or an outlet. After two runs, answer both parts in one message.
 
 ## References

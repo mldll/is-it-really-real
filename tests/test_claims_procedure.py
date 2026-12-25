@@ -673,13 +673,15 @@ def test_m10_06_the_strict_answer_of_a_text() -> None:
     """B-372: what may be added to `report/answer.md`, and the limit for many claims."""
     answer = _flat(_section(_text(SKILL_MD), "Answer"))
     for phrase in (
-        "In a strict run the only addition to `report/answer.md` is the link of each source it "
-        "cites, from the report",
+        "In a strict run the only addition to `report/answer.md` is the link of each source the "
+        "report cites: the page of each item listed for a claim, withdrawn items left out",
         "`final_url` in the fetch record",
         'no line "Outside this check"',
         "eight lines, or two per claim when there are more than four claims",
     ):
         assert phrase in answer, phrase
+    checklist = _section(_text(SKILL_MD), CLAIMS_SECTION)
+    assert "source links, paths; open run: what is missing" in checklist
     media, text = answer.split("For a text the same rules hold", 1)
     assert "two per claim" not in media, "media mode keeps its limit"
     assert "use at most eight lines (a bullet or sentence each;" in media
@@ -763,7 +765,7 @@ def test_m10_06_when_evidence_for_agents_is_read() -> None:
         ("Step 3: existing fact-checks", "`--page-pictures 8`", None),
         ("Step 3: existing fact-checks", "is for media runs", None),
         ("Step 6: evidence", "prints only the addresses", "its text file"),
-        ("Step 8: report", "cuts long notes", "its last line counts the notes left out"),
+        ("Step 8: report", "cuts long notes", "the line before the path counts the notes left out"),
     ],
 )
 def test_m10_06_outdated_sentences_are_gone(section: str, outdated: str, now: str | None) -> None:

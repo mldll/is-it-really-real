@@ -247,10 +247,10 @@ def test_detector_family_registration_checks_spelling() -> None:
 
 SCHEMA_NAME_RE = re.compile(r"[A-Z_]*SCHEMA")
 # Production records an item may name but that need neither an origin nor a resolver, with the
-# reason (M10-06, B-378). `test_the_records_without_an_origin_support_nothing` holds the reasons.
+# reason (M10-06, B-378). `test_the_records_without_an_origin_satisfy_no_gate` holds the reasons.
 WITHOUT_ORIGIN = {
-    "irr.crop/1": "the record says where a crop was cut; an observed item cites the PNG, whose "
-    "origin is the source picture's, and the board refuses the record as computed, read, "
+    "irr.crop/1": "the record says where a crop was cut; an observed item cites the PNG (origin "
+    "`agent`), and the board refuses the record as computed, read, "
     "observed or detector evidence",
     "irr.textmatch/1": "the board reads it itself to join origins (EVIDENCE-RULES 11.5); it "
     "states nothing about a claim, and the board refuses it as computed, read, observed or "
@@ -260,7 +260,8 @@ WITHOUT_ORIGIN = {
 
 def script_schemas(scripts: Path) -> set[str]:
     """The schemas the scripts in `scripts` name: by a `...SCHEMA` constant of their own, or by
-    one they import from `irr_common`, under whatever name."""
+    one they import from `irr_common`, under whatever name. A constant read through its module
+    (`x_model.SCHEMA`) is not seen; no script does that."""
     named: set[str] = set()
     for script in sorted(scripts.glob("*.py")):
         text = script.read_text(encoding="utf-8")
@@ -329,7 +330,7 @@ def test_a_schema_that_is_only_imported_is_found(
 
 
 @pytest.mark.parametrize("schema", sorted(WITHOUT_ORIGIN))
-def test_the_records_without_an_origin_support_nothing(
+def test_the_records_without_an_origin_satisfy_no_gate(
     schema: str, run: RunDir, registry: dict[str, list[Any]]
 ) -> None:
     """The reasons of `WITHOUT_ORIGIN`: still used by a script, still undeclared, and refused as
@@ -339,13 +340,21 @@ def test_the_records_without_an_origin_support_nothing(
     assert declared_origin(schema) is None
     assert not has_origin_resolver(schema)
     write_test_output(run, "out/x.json", {"text": "a quoted string here"}, schema=schema)
+    codes = {}
     for fields in (
         {"kind": "computed", "family": "match", "strength": 20.0},
         {"kind": "read", "quote": "a quoted string here", "origin": "domain:example.org"},
-        {"kind": "observed"},
-        {"kind": "detector", "target": M},
+        {"kind": "observed", "origin": "agent"},
+        {"kind": "detector", "target": M, "family": "ela"},
     ):
-        refused(run, file="out/x.json", **fields)
+        err = refused(run, file="out/x.json", **fields)
+        codes[fields["kind"]] = getattr(err, "violation", None)
+    assert codes == {
+        "computed": "FAMILY_UNDECLARED",
+        "read": "READ_NOT_FETCHED",
+        "observed": "OBSERVED_NOT_PICTURE",
+        "detector": "FAMILY_UNDECLARED",
+    }
 
 
 def test_a_read_item_cannot_quote_a_schema_without_origin_or_resolver(

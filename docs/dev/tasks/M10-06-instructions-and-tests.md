@@ -67,7 +67,7 @@ The root `README.md`; what the scanners decide; new method steps.
 ## Decisions
 
 - **The links of a strict answer (item 1).** The report names each item's file and site, not the page's address, so
-  "from the report" is read as: the page of each item the report lists for a claim, with the address from the fetch
+  "from the report" is read as: the page of each item the report lists for a claim (withdrawn ones left out), with the address from the fetch
   record (`final_url`). Changing the report is not in this task.
 - **"The only addition"** also rules out the line "Outside this check" in a strict answer about a text.
 - **No review found (item 2).** An own web search that gave no review page leaves no record by itself, so step 3 says to
