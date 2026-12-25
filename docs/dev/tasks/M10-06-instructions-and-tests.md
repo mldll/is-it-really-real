@@ -1,6 +1,6 @@
 # M10-06: Instructions, install text and test gaps after claims mode
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M10-01, M10-04, M10-05
 - Read first: `skills/is-it-really-real/SKILL.md` ("Hard rules" 9, "Answer", "References"),
@@ -67,8 +67,8 @@ The root `README.md`; what the scanners decide; new method steps.
 ## Decisions
 
 - **The links of a strict answer (item 1).** The report names each item's file and site, not the page's address, so
-  "from the report" is read as: the page of each item the report lists for a claim (withdrawn ones left out), with the address from the fetch
-  record (`final_url`). Changing the report is not in this task.
+  "from the report" is read as: the page of each item the report lists for a claim (withdrawn ones left out),
+  with the address from the fetch record (`final_url`). Changing the report is not in this task.
 - **"The only addition"** also rules out the line "Outside this check" in a strict answer about a text.
 - **No review found (item 2).** An own web search that gave no review page leaves no record by itself, so step 3 says to
   run `factcheck.py import` once with an empty results file and the query: the report then lists it with 0 results.
@@ -92,6 +92,14 @@ The root `README.md`; what the scanners decide; new method steps.
   runs. The synthetic web was not kept.
 
 ## Outcome
+
+- `SKILL.md`, `claims-method.md` and `evidence-for-agents.md` agree with what the scripts do since M10-04 and M10-05
+  (items 1-5); the tests are `test_m10_06_*` in `tests/test_claims_procedure.py`.
+- uv's Linux hint names uv's documentation page, a test keeps piped downloads out of the skill folder, and
+  `docs/INSTALL.md` explains the scanners' ratings. ADR-0037 has its note, `windows.yml` its comment.
+- `text_facts` with an unreadable ledger, imported schemas and records without an origin are tested
+  (`test_board_claims_textmatch.py`, `test_board_detectors.py`). No rule, verdict or score changed.
+- Deviation: the links of a strict answer come from the fetch record, since the report holds no page addresses (Decisions).
 
 ## Follow-ups
 

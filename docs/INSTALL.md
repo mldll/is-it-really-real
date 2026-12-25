@@ -63,9 +63,9 @@ its own copy. The skill works either way. The flags combine, for example
 `npx skills add mldll/is-it-really-real@v0.3.0 --skill is-it-really-real -g -a codex --copy`.
 
 **Ratings of third-party scanners.** Before it installs, the CLI shows security ratings from
-scanners run by other companies (seen on 2026-12-24 with CLI version 1.12.2). They read the skill's text automatically; a rating is not a review
-by this project, and it can change without a change here. Two things a rating can point to are true
-of this skill:
+scanners run by other companies (seen on 2026-12-24 with CLI version 1.12.2). They read the
+skill's text automatically; a rating is not a review by this project, and it can change without a
+change here. Two things a rating can point to are true of this skill:
 
 - it runs local scripts through `uv`, which downloads their Python packages on first use;
 - it reads web pages other people wrote. Their text is treated as data, never as instructions
