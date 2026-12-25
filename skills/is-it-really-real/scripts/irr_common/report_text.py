@@ -945,7 +945,8 @@ _NAME_WORDS = (
 _LEVEL = r"(?P<level>low|medium|high)"
 _ANY_LEVEL = r"(?:low|medium|high)"
 # "medium or high", "medium-to-high"; a hyphen after a line break is a list marker.
-_TO_LEVEL = r"(?:[\s-]?(?:\bor\b|\bto\b|/)[\s-]?|[ ]?-[ ]?)"
+_OR_LEVEL = r"[\s-]{0,2}(?:\bor\b|\bto\b|/)[\s-]{0,2}"
+_TO_LEVEL = rf"(?:{_OR_LEVEL}|[ ]?-[ ]?)"
 _CONFIDENCE_IS = (
     r"(?<![a-z0-9])confidence(?:\s+level)?\s*(?:[:=|(\u2013\u2014-]\s*)*"
     r"(?:(?:is|was|remains|stays|of)\s+)?"
@@ -957,12 +958,13 @@ _CONFIDENCE_FORMS = (
     rf"(?<![a-z0-9]){_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?[\s-]{{1,3}}confidence(?![a-z])"
     r"(?!\s+(?:would|needs?|requires?|takes?)\b)",
     # "with high or medium confidence", the first
-    rf"(?<![a-z0-9]){_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?"
+    rf"(?<![a-z0-9]){_LEVEL}(?=(?:{_TO_LEVEL}|\s+and\s+){_ANY_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?"
     r"[\s-]{1,3}confidence(?![a-z]))",
     # "confidence: high", "the confidence is therefore high", "| Confidence | high |"
     rf"{_CONFIDENCE_IS}{_LEVEL}(?![\w-])",
     rf"{_CONFIDENCE_IS}{_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?![\w-]))",
-    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}(?=\s*(?:$|[).,;:|!\n]))",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_OR_LEVEL}{_LEVEL}(?![\w-])",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}[ ]?-[ ]?{_LEVEL}(?=\s*(?:$|[).,;:|!\n\u2013\u2014]))",
 )
 _CONFIDENCE = tuple(re.compile(f"(?i){form}") for form in _CONFIDENCE_FORMS)
 _LEVEL_ENDS = rf"(?=\s*(?:$|[).,;:|!\n\u2013\u2014]|-\s)|{_TO_LEVEL}{_ANY_LEVEL}\b)"
@@ -982,8 +984,7 @@ _RULES_GAP = (
     r"|that|it|this|a|an|the|as|to|be|verdict|picture|photo|image|video|text|post|also|now|still"
     r"|here|clearly|therefore|thus|simply)\b)){0,8}\s{0,8}"
 )
-# "the rules' verdict, X, rests on E1"; not "Y is the rules' verdict, X is mine".
-_NAMED_NEXT = rf"(?<!is )(?<!was ){_RULES_VERDICT}\s*,\s*"
+_NAMED_NEXT = rf"{_RULES_VERDICT}\s*,\s*"  # "the rules' verdict, X, rests on E1"
 # What stands right before a verdict's name, or before a level, that is said of the rules.
 _RULES_GIVE_IT = re.compile(
     rf"(?i)(?:(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?|{_NAMED_NEXT})$"
@@ -1014,8 +1015,9 @@ def _named(words: str, label: str | None) -> str:
 
 def _bare(text: str) -> str:
     """`text` without quotation marks, square brackets read as round ones, and spaces and tabs in
-    a row as one, as Markdown shows them."""
-    return re.sub(r"[ \t]{2,}", " ", text.translate(_QUOTE_MARKS))
+    a row as one and blank lines in a row as one, as Markdown shows them."""
+    text = re.sub(r"[ \t]{2,}", " ", text.translate(_QUOTE_MARKS))
+    return re.sub(r"\n(?: ?\n){2,}", "\n\n", text)
 
 
 def confidence_violations(text: str, stated: StatedLevels, label: str | None) -> list[str]:
@@ -1031,6 +1033,9 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
     beside = re.compile(
         rf"(?i){names}(?:\s*(?:[(,:=|/\u2013\u2014-]\s*)+|[ ]+){_LEVEL}{_LEVEL_ENDS}"
     )
+    other_is_rules = re.compile(
+        rf"(?i){names}\s*(?:\([^()\n]*\)\s*)?(?:is|was)\s+(?:also\s+)?{_NAMED_NEXT}$"
+    )
     second = re.compile(
         rf"(?i){names}(?:\s*[(,:=|\u2013\u2014-]\s*|[ ]+){_ANY_LEVEL}{_TO_LEVEL}"
         rf"{_LEVEL}{_LEVEL_ENDS}"
@@ -1045,6 +1050,8 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
     def allowed_at(name: str, at: int) -> frozenset[str]:
         """The levels of the verdict `name` that stands at `at`."""
         said = text[max(0, at - _DENIED_CHARS) : at]
+        if other_is_rules.search(said):  # "Y is the rules' verdict, X is mine"
+            return stated.beside(_named(name, label))
         if _RULES_GIVE_IT.search(said) or _IS_THE_RULES.match(text, at + len(name)):
             return stated.rules
         return stated.beside(_named(name, label))
