@@ -41,6 +41,10 @@ The agent withdrew these items: they add no score, satisfy no gate and are no or
 
 - E3, withdrawn 2026-03-04T05:06:07Z (the agent's reason): The page was about another flood.
 
+## Text searches
+
+No text search is recorded. Searches outside the scripts are not seen here.
+
 ## Why
 
 Deciding gates:

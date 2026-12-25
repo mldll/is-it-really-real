@@ -135,8 +135,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the new
 
 **Not checked** (`skip add`, listed in the report): an `opinion`, a `prediction`, `private` (a
 claim about what a private person did; anyone not clearly public is private), or `other`. Never
-search for a private person to find out more. The report prints the words you skip, so for
-`private` choose a span without the person's name ("emptied the pharmacy, I saw him").
+search for a private person to find out more. The report prints the words you skip, except for
+`private`: there it gives only the entry's ID. `board.json` keeps the words, so still choose a
+span without the person's name ("emptied the pharmacy, I saw him").
 
 Go on when every statement of the text is a claim or is skipped. A bare exclamation ("BREAKING",
 "share this") states nothing and needs neither. The board does not check that you missed none.
@@ -376,8 +377,10 @@ The draft is Markdown, at most 8,000 characters, under these headings:
   "(E<n>, untrusted page text)" after it, so do not add the item's ID again.
 - Write a claim's status right after its ID ("C1 is SUPPORTED"), and name no status or verdict
   but the board's: a draft that does is refused (exit 2, with the phrase and its line). Everyday
-  words for another verdict count too, also negated ("are false", "not false"). In an open run it
-  may also name your own verdict (or label and its nearest).
+  words for another verdict count too, also negated ("are false", "not false"); "true of all
+  voters" is no status. A confidence you state is the recorded one. In an open run the draft may
+  also name your own verdict (or label and its nearest), but after "the rules give" or "the
+  board's verdict" only the rules'.
 - **A network list speaks for itself.** The report says who lists a site as part of a network.
   Use its sentence; never call a site propaganda in your own words.
 - Say nothing about a private person beyond what the text holds, and nothing about anyone's
@@ -412,7 +415,9 @@ confidence beside yours.
 **A mixed text** (some claims hold, one does not) is `CONTRADICTED` by the table above. Say in
 your sentence which part holds and which does not, so nobody reads it as "all false".
 
-**A label of your own** when none of the three says what is wrong:
+**A label of your own** when none of the three says what is wrong. It may not hold the name of a
+verdict or status other than its nearest (`PARTLY_SUPPORTED`), nor be one word that states or denies
+one (`NOT`, `FALSE`): `report.py` refuses it and names the part.
 
 | Label | When | Nearest |
 |---|---|---|

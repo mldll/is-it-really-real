@@ -65,7 +65,7 @@ from irr_common.textmatch_model import (
 from irr_common.textnorm import MAX_TEXT_BYTES
 from irr_common.textshingles import holds, match_outside, text_shingles
 
-__all__ = ["text_facts"]
+__all__ = ["paired_origins", "text_facts"]
 
 _FETCH_ITEM_RE = re.compile(r"^/result/items/(0|[1-9][0-9]*)(?:/.*)?$")
 _UNREADABLE = "it cannot be read as recorded (missing, changed, malformed or of another run)"
@@ -302,6 +302,44 @@ def _item_pages(board: Board, run: RunDir) -> tuple[list[ItemPage], list[Textles
         sorted(pages, key=lambda p: int(p.evidence[1:])),
         sorted(textless, key=lambda t: int(t.evidence[1:])),
     )
+
+
+def paired_origins(
+    board: Board, run: RunDir, texts: TextFacts
+) -> tuple[dict[str, frozenset[str]], list[InputRef]]:
+    """For each item of `texts.item_pages`, the origins of the pages that a latest text comparison
+    pairs with the item's own page (the input's origin for the input text), and the comparisons
+    read (M10-05, for the report). A cluster joins pages through others too; a pair says that
+    these two texts are near-identical, not which copied the other. An output that cannot be read
+    as recorded gives nothing: `check` reports it."""
+    found: dict[str, set[str]] = {}
+    read: list[InputRef] = []
+    given = board.input.origin if board.input is not None else None
+    for record in sorted(latest_records(run).values(), key=lambda r: r.path):
+        if record.schema_ != SCHEMA or (data := recorded_bytes(run, record)) is None:
+            continue
+        try:
+            doc = parse_any_envelope(data, record.path)
+            result = TextmatchResult.model_validate(doc["result"])
+            inputs = [InputRef.model_validate(item) for item in doc["inputs"]]
+        except BadInputError, ValidationError:
+            continue
+        read.append(InputRef(path=record.path, sha256=record.sha256))
+        hashes = {ref.path: ref.sha256 for ref in inputs}
+        pages = {
+            text.id: PageRef(path=text.file, sha256=hashes[text.file])
+            for text in result.texts
+            if text.id != INPUT_ID and text.file in hashes
+        }
+        origins = {tid: _page_origins(run, page) for tid, page in pages.items()}
+        origins[INPUT_ID] = [given] if given is not None else []
+        for item in texts.item_pages:
+            own = {tid for tid, page in pages.items() if page == item.page}
+            for pair in result.pairs:
+                for a, b in ((pair.a, pair.b), (pair.b, pair.a)):
+                    if a in own:
+                        found.setdefault(item.evidence, set()).update(origins.get(b, []))
+    return {eid: frozenset(others) for eid, others in found.items()}, read
 
 
 def text_facts(board: Board, run: RunDir) -> TextFacts:

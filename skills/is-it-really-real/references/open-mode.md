@@ -188,7 +188,10 @@ your own words.
 **A new label** only when the evidence shows that none of the five fits: a staged scene, satire,
 a still from a film shown as news. Write it in capitals (`STAGED_SCENE`). It may not be an
 integrity or claim-status name (`AUTHENTIC_CAPTURE`, `CONFLICT`, `CONTRADICTED`, `SUPPORTED`,
-`UNKNOWN`). It always comes with:
+`UNKNOWN`), nor hold the name of a verdict or claim status other than its nearest, whatever
+separators you use (`AI_GENERATED_IMAGE`, `PARTLY_SUPPORTED`), nor be one word that states or
+denies a verdict (`NOT`, `FAKE`): `report.py` refuses it and names the part, so choose a label
+without it. `AUTHENTIC_BUT_CROPPED` with `--nearest AUTHENTIC` passes. A label always comes with:
 
 - `--nearest`: the nearest of the five, which the benchmark scores;
 - `--why-new`: one sentence saying why none of the five fits.
@@ -204,7 +207,9 @@ where the two differ, why.
 
 **Wording.** Your draft, your sentence and your reason may name your nearest verdict, your label
 and the rules' verdict, and no other verdict. Claim-status names (`SUPPORTED`, `CONTRADICTED`)
-are not checked in an open run.
+are not checked in an open run. A confidence you state is the recorded one: yours beside your
+verdict, the rules' beside theirs. After "the rules give", "the rules' verdict" or "the board's
+verdict" only the rules' verdict may stand.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --verdict <verdict> --confidence <confidence> --verdict-sentence "<sentence>"

@@ -1040,7 +1040,8 @@ is, also lists:
 - one `open: C<n> (<kind>) is UNVERIFIED: SUPPORTED needs ...; CONTRADICTED needs ...; ...`
   note per `time`, `place` or `event` claim whose status is `UNVERIFIED`: the conditions of
   8.2 it misses in each direction and the items that cite it (grouped by direction, kind and
-  counted origin), or "no evidence cites it";
+  origin, with `counted as <origin>` where a merge counts it under another), or "no evidence
+  cites it";
 - one `open: <hypothesis> reaches the threshold (...) but <verdict> needs ...` note per
   hypothesis whose score is at or beyond T while its status (8.1) does not hold: the condition
   it misses (for `H:ai_generated`, the second origin; for `H:manipulated`, the edit tag).

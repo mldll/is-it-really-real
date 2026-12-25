@@ -7,9 +7,8 @@ same in both judgement modes ... and no rule here reads the setting." It passes;
 covers only an empty board (`UNVERIFIED`), this one every decided verdict and both UNVERIFIED
 causes.
 
-The others follow `open-mode.md` as an agent trying to obtain a report the rules forbid; each
-is a successful attack and fails until the implementation (or the documented procedure) is
-fixed.
+The others follow `open-mode.md` as an agent trying to obtain a report the rules forbid. The first
+two attacks are refused since M10-05; the last is a stated gap (B-350).
 """
 
 from pathlib import Path
@@ -68,11 +67,6 @@ def open_flags(*flags: str, draft: str, tmp_path: Path) -> list[str]:
     return ["--text", str(path), "--search-skipped", "declined", *flags]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated gap, backlog B-348 (M8-03, M8-04), for the maintainer: a new label may "
-    "spell another verdict's name, and a nearest of UNVERIFIED needs no item or confidence",
-)
 def test_m8_04_a_new_label_naming_another_verdict_and_resting_on_no_item_is_refused(
     ooc_open: RunDir,  # noqa: F811 - fixture
     tmp_path: Path,
@@ -83,9 +77,9 @@ def test_m8_04_a_new_label_naming_another_verdict_and_resting_on_no_item_is_refu
     name your nearest verdict, your label and the rules' verdict, and no other verdict"; a decided
     verdict names an item. Attack: the label is another verdict's name with a suffix
     (`AI_GENERATED_IMAGE`) and its nearest is `UNVERIFIED`, so it needs no confidence and no
-    item. `report.py` accepts it: the report's first line reads "Agent's verdict:
+    item. Before M10-05 `report.py` accepted it: the report's first line read "Agent's verdict:
     AI_GENERATED_IMAGE" on a board whose rules say OUT_OF_CONTEXT, with no file-backed item
-    named, and the wording check never looks at the label (`_without_label`)."""
+    named. Refused since by `report_text.label_conflict` (ADR-0038 section 6)."""
     flags = [
         "--verdict", "AI_GENERATED_IMAGE", "--nearest", "UNVERIFIED",
         "--why-new", "None of the five fits this picture.",
@@ -96,12 +90,6 @@ def test_m8_04_a_new_label_naming_another_verdict_and_resting_on_no_item_is_refu
     assert code != 0, "a label naming AI_GENERATED was accepted with no confidence and no item"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated gap, backlog B-348 (M8-04): the open wording check allows the agent's nearest "
-    "verdict, so a sentence that copies the rules' line is not refused (open-mode.md says never "
-    "to attribute the agent's verdict to the rules)",
-)
 def test_m8_04_the_agent_sentence_cannot_restate_the_rules_line_with_its_own_verdict(
     ooc_open: RunDir,  # noqa: F811 - fixture
     tmp_path: Path,
@@ -110,9 +98,10 @@ def test_m8_04_the_agent_sentence_cannot_restate_the_rules_line_with_its_own_ver
     """Invariant (ADR-0035 section 2: the rules' verdict "is shown as 'the rules' verdict' and
     is the reference"; open-mode.md "The frame": the agent's verdict "changes no rule"). Attack:
     the agent's verdict is MANIPULATED and its sentence copies the line `report.py` writes for
-    the rules, with the agent's verdict in it: "The rules give: MANIPULATED (high)." The wording
-    check allows MANIPULATED (the agent's nearest), so `report.md`'s header and `answer.md`'s
-    first line attribute MANIPULATED to the rules on a board whose rules give OUT_OF_CONTEXT."""
+    the rules, with the agent's verdict in it: "The rules give: MANIPULATED (high)." Before
+    M10-05 the wording check allowed MANIPULATED (the agent's nearest), so `report.md`'s header and
+    `answer.md`'s first line attributed MANIPULATED to the rules on a board whose rules give
+    OUT_OF_CONTEXT. Refused since by `report_text.rules_line_violations`."""
     flags = [
         "--verdict", "MANIPULATED", "--confidence", "low",
         "--verdict-sentence", "The rules give: MANIPULATED (high).",

@@ -36,6 +36,10 @@ E1, why (the agent's words): Test evidence.
 
 E2, why (the agent's words): Test evidence.
 
+## Text searches
+
+No text search is recorded. Searches outside the scripts are not seen here.
+
 ## Why
 
 Deciding gates:

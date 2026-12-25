@@ -44,6 +44,7 @@ from irr_common.untrusted import strip_invisible
 __all__ = [
     "AGENT_LINE",
     "APPENDIX_HEADING",
+    "BLOCK_BREAK",
     "BROWSER_ONLY",
     "C2PA_CREDIT",
     "CAPTURE_TOO",
@@ -58,6 +59,7 @@ __all__ = [
     "CLAIM_OPEN_HINT",
     "CLAIM_OPEN_NOTE",
     "CLAIM_STATUSES",
+    "DENIED_NAME",
     "DIFFERS",
     "EARLIEST_NONE",
     "EMPHASIS",
@@ -75,19 +77,25 @@ __all__ = [
     "NOT_CHECKED_REASONS",
     "NOT_MEANING",
     "NO_NOTE",
+    "NO_TEXT_SEARCH",
+    "ONE_OFFICE_LINE",
     "OPEN_AGENT_LINE",
     "OPEN_HINTS",
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
+    "PRIVATE_QUERY",
     "PUBLISHER_SHORT",
     "REFUSED_LABELS",
     "SHARED_SHORT",
     "SKIP_LINE",
     "SKIP_REASONS",
     "SKIP_WHY_LINE",
+    "STAR_ITEM",
     "TAG_NEVER_A_GATE",
     "TAG_SENTENCES",
     "TERMS_PATH",
+    "TEXT_SEARCHES_LINE",
+    "TEXT_SEARCHES_UNSEEN",
     "UNCOUNTED_SHORT",
     "UNLISTED_SHORT",
     "UNMATCHED",
@@ -99,19 +107,25 @@ __all__ = [
     "WITHDRAWN_TAG",
     "ReportMode",
     "SkipReason",
+    "StatedLevels",
     "VerdictTerms",
     "WordingFinding",
     "claims_hint",
     "claims_verdict_sentence",
+    "confidence_violations",
     "contains_phrase",
+    "denied",
+    "label_conflict",
     "load_verdict_terms",
     "missing_hint",
     "mode_line",
     "network_lines",
     "open_hint",
     "phrase_spans",
+    "rules_line_violations",
     "seen_text",
     "skip_notice",
+    "stated_rule",
     "uncounted_origin_line",
     "uncounted_tag_line",
     "unverified_sentence",
@@ -768,7 +782,27 @@ def seen_text(text: str) -> str:
 EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
 # `_` that is emphasis, not part of a name: not between two letters or digits (`__X__`, `_X_`).
 EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
+STAR_ITEM = re.compile(r"(?m)^([ >]*)\*(?= )")  # a list marker, not emphasis
 _NAMES: tuple[str, ...] = (*VERDICTS, "SUPPORTED", "CONTRADICTED")
+# "not SUPPORTED", "cannot be called OUT_OF_CONTEXT": what stands before a name that is denied.
+# A bracket counts only right after the denial: "does not hold (CONTRADICTED)" states the name.
+DENIED_NAME = re.compile(
+    r"(?i)(?:\b(?:not|never|cannot|no\s+longer|neither|nor|hardly)|n['\u2019]t)"
+    r"(?:(?:\s+(?!and\b|but\b|only\b|verdict\b)[\w'\u2019]+){0,5}[\s\"'\u201c\u2018\u00ab]*"
+    r"|\s*[(\[][\s\"'\u201c\u2018\u00ab]*)$"
+)
+BLOCK_BREAK = re.compile(r"\n(?=[ >]*(?:\n|[-+|#]|[0-9]+[.)] ))")  # a new block of the draft
+_HEADING_LINE = re.compile(r"(?m)^[\n >]*#.*\n")
+_DENIED_CHARS = 200  # how far before a name its denial is looked for
+
+
+def denied(before: str) -> bool:
+    """Whether `before`, the text up to a name, denies it (`DENIED_NAME`) in the name's own block:
+    a heading or paragraph above it ("What I could not check") denies nothing below it."""
+    block = _HEADING_LINE.sub("", BLOCK_BREAK.split(before[-_DENIED_CHARS:])[-1])
+    return DENIED_NAME.search(block) is not None
+
+
 TIE_CHARS = 40  # how far before a status word its claim ID may stand
 _LABEL_NAMES: dict[str, Verdict] = {
     "authentic": "AUTHENTIC",
@@ -780,19 +814,72 @@ _LABEL_NAMES: dict[str, Verdict] = {
 }
 # "Verdict: Authentic", "the verdict is ai-generated", "verdict - out of context" (any case).
 _VERDICT_LABEL = re.compile(
-    r"(?i)(?<![a-z0-9])verdict\s*(?:is\s+|:\s*|=\s*|-\s+)?"
+    r"(?i)(?<![a-z0-9])verdict\s*(?:is\s+|[:=\u2013\u2014]\s*|-\s+)?"
     r"(authentic|ai[\s_-]?generated|manipulated|out[\s_-]+of[\s_-]+context|unverified)"
     r"(?![a-z0-9])"
 )
 
 
-def _tied_claim(text: str, at: int) -> str | None:
-    """The claim ID (`C<n>`, any case) closest before position `at` in the same sentence and
-    at most `TIE_CHARS` characters before it, upper-cased; None when there is none."""
-    window = text[max(0, at - TIE_CHARS) : at]
+_TIE_ID = r"(?<![A-Za-z0-9_])[Cc][1-9][0-9]*(?![A-Za-z0-9_])"
+_TIE_RANGE = r"\s*(?:-|\u2013|\bto\b|\bthrough\b)\s*"
+_TIE_JOIN = (
+    rf"(?:{_TIE_RANGE}|\s*(?:,(?:\s*(?:and|or)\b)?|&|\+|/"
+    r"|\b(?:and(?:\s+also)?|plus|or|nor|as\s+well\s+as)\b)\s*(?:claims?\s+)?)"
+)
+_TIE_KIND = r"(?:\s*\([^()\n]*\))?"
+_TIE_LIST = re.compile(rf"(?:{_TIE_ID}{_TIE_KIND}{_TIE_JOIN})*{_TIE_ID}$")
+_TIE_SPAN = re.compile(rf"({_TIE_ID}){_TIE_KIND}{_TIE_RANGE}(?=({_TIE_ID}))")
+# What may stand between the last claim ID and a status that is said of it alone.
+_TIE_DIRECT = re.compile(
+    rf"\)?{_TIE_KIND}(?:\s+alone|\s*,\s*which|\s+the\s+status)?\s*(?:(?:is|was|remains|stays|has\s+been)\b(?:\s+\w+){{0,2}}|->|[:=(|>\u2192\u2013\u2014-])?"
+    r"\s*"
+)
+_TIE_STATUS = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?:supported|contradicted|unverified)(?![A-Za-z0-9_])"
+)
+_TIE_UNLIKE = re.compile(rf"(?i)\bunlike\s+{_TIE_ID}(?!\s*,?\s*which\b)")
+# "C1 (the flood of 2019)": words of a claim, left out before the distance is measured.
+_TIE_ASIDE = re.compile(
+    rf"(?i)({_TIE_ID})\s*\((?![^()\n]*(?:supported|contradicted|unverified))[^()\n]*\)"
+)
+_LIST_ITEM = re.compile(r"\n\s*(?:[-+]|[0-9]+[.)])\s")
+_MAX_CLAIM = 1000  # a range past it is of claims no board has
+
+
+def _tied_claims(text: str, at: int) -> frozenset[str]:
+    """The claims (`C<n>`, any case, upper-cased) a status word at `at` is said of; empty when
+    there is none. Read are the IDs of its sentence, at most `TIE_CHARS` characters before it and
+    after the status named before it, if any stands there (`C1 is CONTRADICTED and C2 is ...`).
+
+    An ID right before the word (`C2 is`, `C1 and C2:`) ties the word to its list alone, a range
+    (`C1-C3`) to every claim in it; in any other form (`C1, like C2, is`, M10-05) the word is tied
+    to every ID read, so a right sentence that names another claim in passing may be refused. A
+    claim after "unlike" is said to differ and is not read."""
+    window = _TIE_ASIDE.sub(r"\1", text[max(0, at - _DENIED_CHARS) : at])[-TIE_CHARS:]
     window = re.split(r"[.!?;\n]\s", window)[-1]
-    found = re.findall(r"(?<![A-Za-z0-9_])[Cc]([1-9][0-9]*)(?![A-Za-z0-9_])", window)
-    return f"C{found[-1]}" if found else None
+    window = _TIE_UNLIKE.sub(lambda m: " " * len(m[0]), window)
+    ids = list(re.finditer(_TIE_ID, window))
+    for status in reversed(list(_TIE_STATUS.finditer(window))):
+        later = [m for m in ids if m.start() >= status.end()]
+        if later:
+            ids = later
+            break
+        ids = [m for m in ids if m.end() <= status.start()]
+        window = window[: status.start()]
+    if not ids:
+        return frozenset()
+    last = ids[-1]
+    found = _TIE_LIST.search(window[: last.end()], ids[0].start())
+    listed = last[0] if found is None else found[0]
+    numbers = {int(m[0][1:]) for m in re.finditer(_TIE_ID, listed)}
+    direct = _TIE_DIRECT.fullmatch(window[last.end() :]) is not None
+    if not direct:
+        items = list(_LIST_ITEM.finditer(window, 0, last.start()))
+        start = items[-1].start() if items else 0
+        numbers |= {int(m[0][1:]) for m in ids if m.start() >= start}
+    for match in _TIE_SPAN.finditer(listed):
+        numbers.update(range(int(match[1][1:]), min(int(match[2][1:]), _MAX_CLAIM) + 1))
+    return frozenset(f"C{n}" for n in numbers)
 
 
 def _status_allowed(
@@ -804,15 +891,292 @@ def _status_allowed(
     check_statuses: bool = True,
 ) -> bool:
     """A claim-status word at `at`: tied to a claim ID in its sentence, it must be that claim's
-    status; untied, `UNVERIFIED` must be an allowed verdict and `SUPPORTED`/`CONTRADICTED` the
-    status of some claim. Without `check_statuses` (an open run) a status is never checked:
-    tied, any status passes; untied, only `UNVERIFIED` is read as a verdict."""
-    claim = _tied_claim(text, at)
-    if claim is not None:
-        return statuses.get(claim) == name or not check_statuses
+    status, and that of every claim it is tied to (`_tied_claims`); untied, `UNVERIFIED` must be
+    an allowed verdict and `SUPPORTED`/`CONTRADICTED` the status of some claim.
+    Without `check_statuses` (an open run) a status is never checked: tied, any status passes;
+    untied, only `UNVERIFIED` is read as a verdict."""
+    claims = _tied_claims(text, at)
+    if claims:
+        return not check_statuses or all(statuses.get(claim) == name for claim in claims)
     if name == "UNVERIFIED":
         return "UNVERIFIED" in allowed
     return name in statuses.values() or not check_statuses
+
+
+# The board's own verdict denied in everyday words ("isn't out of context", "was never
+# manipulated"), on normalised text; "not <verdict>" is listed under the verdict it states.
+_OWN_WORDS: dict[str, str] = {
+    "AUTHENTIC": "authentic",
+    "AI_GENERATED": "ai[ -]generated",
+    "MANIPULATED": "manipulated",
+    "OUT_OF_CONTEXT": "out of context",
+    "UNVERIFIED": "unverified",
+}
+_DENIES = (
+    r"(?:\b(?:not|never|cannot|no longer|neither|nor|hardly)|n['\u2019]t) "
+    r"(?:(?:yet|been|be|fully|really|actually|taken) )*"
+)
+
+# --- stated confidence, the rules' line and new labels (M10-05), both modes ---
+
+
+@dataclass(frozen=True)
+class StatedLevels:
+    """The confidence (`low`, `medium`, `high`; none for an undecided verdict) the agent's words
+    may state: `by_name` beside each verdict name (in an open run the agent's nearest, its new
+    label and the rules' verdict), `rules` for the rules' own and `agent` for "my confidence" (None
+    when the agent states no verdict). A level that is allowed is the one
+    recorded, not one the evidence proves."""
+
+    by_name: Mapping[str, frozenset[str]]
+    rules: frozenset[str]
+    agent: frozenset[str] | None = None
+
+    def beside(self, name: str | None) -> frozenset[str]:
+        """The levels allowed beside `name`; any recorded one beside no name or another name."""
+        found = self.by_name.get(name) if name is not None else None
+        return frozenset().union(self.rules, *self.by_name.values()) if found is None else found
+
+
+_NAME_WORDS = (
+    r"authentic|ai[\s_-]?generated|manipulated|out[\s_-]+of[\s_-]+context|unverified|supported"
+    r"|contradicted"
+)
+_LEVEL = r"(?P<level>low|medium|high)"
+_ANY_LEVEL = r"(?:low|medium|high)"
+# "medium or high", "medium-to-high"; a hyphen after a line break is a list marker.
+_OR_LEVEL = r"[\s-]{0,2}(?:\bor\b|\bto\b|/)[\s-]{0,2}"
+_TO_LEVEL = rf"(?:{_OR_LEVEL}|[ ]?-[ ]?)"
+_CONFIDENCE_IS = (
+    r"(?<![a-z0-9])confidence(?:\s+level)?\s*(?:[:=|(\u2013\u2014-]\s*)*"
+    r"(?:(?:is|was|remains|stays|of)\s+)?"
+    r"(?:(?:only|thus|therefore|also|still|now|very|quite|rather|fairly|at\s+most)\s+)*"
+)
+# Both levels of a pair are read, each by a form of its own.
+_CONFIDENCE_FORMS = (
+    # "with high confidence", "a high level of confidence"
+    rf"(?<![a-z0-9]){_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?[\s-]{{1,3}}confidence(?![a-z])"
+    r"(?!\s+(?:would|needs?|requires?|takes?)\b)",
+    # "with high or medium confidence", the first
+    rf"(?<![a-z0-9]){_LEVEL}(?=(?:{_TO_LEVEL}|\s+and\s+){_ANY_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?"
+    r"[\s-]{1,3}confidence(?![a-z]))",
+    # "confidence: high", "the confidence is therefore high", "| Confidence | high |"
+    rf"{_CONFIDENCE_IS}{_LEVEL}(?![\w-])",
+    rf"{_CONFIDENCE_IS}{_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?![\w-]))",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_OR_LEVEL}{_LEVEL}(?![\w-])",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}[ ]?-[ ]?{_LEVEL}(?=\s*(?:$|[).,;:|!\n\u2013\u2014]))",
+)
+_CONFIDENCE = tuple(re.compile(f"(?i){form}") for form in _CONFIDENCE_FORMS)
+_LEVEL_ENDS = rf"(?=\s*(?:$|[).,;:|!\n\u2013\u2014]|-\s)|{_TO_LEVEL}{_ANY_LEVEL}\b)"
+_MY_OWN = re.compile(r"(?i)\bmy\s+(?:own\s+)?$")
+_SENTENCE = re.compile(rf"[.!?;]\s|{BLOCK_BREAK.pattern}")
+_CLAUSE = re.compile(
+    r"(?i)[,:\u2013\u2014]\s|\band\s+(?=with\b)|\b(?:but|while|whereas|though|although)\b"
+)
+_RULES = r"\b(?:rules['\u2019]?|board(?:['\u2019]s)?)"
+_RULES_VERDICT = r"\bthe\s+(?:rules['\u2019]?|board['\u2019]s)\s+(?:own\s+)?verdict\b"
+_RULES_SAY = (
+    r"\b(?:rules|board)\s+(?:also\s+)?(?:gives?|gave|says?|said|finds?|found)\b"
+    r"|\b(?:rules['\u2019]?|board['\u2019]s)\s+(?:own\s+)?verdict\b"
+)
+_RULES_GAP = (
+    r"(?:\s{0,8}(?:[:=(|>\u2192'\u2018\u2013\u2014-]|\n\s*[0-9]+[.)](?=\s)|\b(?:is|on|of|for|about|was"
+    r"|that|it|this|a|an|the|as|to|be|verdict|picture|photo|image|video|text|post|also|now|still"
+    r"|here|clearly|therefore|thus|simply)\b)){0,8}\s{0,8}"
+)
+_NAMED_NEXT = rf"{_RULES_VERDICT}\s*,\s*"  # "the rules' verdict, X, rests on E1"
+# What stands right before a verdict's name, or before a level, that is said of the rules.
+_RULES_GIVE_IT = re.compile(
+    rf"(?i)(?:(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?|{_NAMED_NEXT})$"
+)
+_IS_THE_RULES = re.compile(rf"(?i)\s*(?:\([^()\n]*\)\s*)?(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT}")
+_RULES_OWN = re.compile(
+    rf"(?i){_RULES}\s+(?:own\s+)?$|{_RULES}\s*,?\s+(?:with|have|has)\s+(?:a\s+)?$"
+)
+_RULES_LEVEL = re.compile(rf"(?i){_RULES_VERDICT}\s*(?:[(:=]|is\b)\s*{_LEVEL}{_LEVEL_ENDS}")
+_QUOTE_MARKS = str.maketrans(
+    {**dict.fromkeys('"\u201c\u201d\u201e\u00ab\u00bb'), "[": "(", "]": ")"}
+)
+
+
+def _name_pattern(label: str | None) -> str:
+    """Any verdict or claim-status name, spelled out or not, in any case, or the new label."""
+    own = "" if label is None else rf"(?-i:{re.escape(label)})|"
+    return rf"(?<![A-Za-z0-9_])(?P<name>{own}{_NAME_WORDS})(?![A-Za-z0-9_])"
+
+
+def _named(words: str, label: str | None) -> str:
+    """The name `words` (a match of `_name_pattern`) spells, or the label as it is."""
+    if words == label:
+        return words
+    joined = re.sub(r"[\s_-]+", "_", words).upper()
+    return "AI_GENERATED" if joined == "AIGENERATED" else joined
+
+
+def _bare(text: str) -> str:
+    """`text` without quotation marks, square brackets read as round ones, and spaces and tabs in
+    a row as one and blank lines in a row as one, as Markdown shows them."""
+    text = re.sub(r"[ \t]{2,}", " ", text.translate(_QUOTE_MARKS))
+    return re.sub(r"\n(?: ?\n){2,}", "\n\n", text)
+
+
+def confidence_violations(text: str, stated: StatedLevels, label: str | None) -> list[str]:
+    """Each confidence `text` (emphasis removed) states that is not the recorded one: a level
+    right after a verdict name with nothing after it (`AUTHENTIC (high)`), or tied to the word
+    "confidence" (`with high confidence`, `confidence: high`), read beside a name in its own clause
+    (the nearest before it, else the first after it), else in its sentence likewise. After "the
+    rules give" it is the rules' own, also where the agent's verdict has the same name. Levels of
+    anything else ("a high wall") are not read; a level said of somebody else's confidence is, a
+    stated cost."""
+    text = _bare(text)
+    names = _name_pattern(label)
+    beside = re.compile(
+        rf"(?i){names}(?:\s*(?:[(,:=|/\u2013\u2014-]\s*)+|[ ]+){_LEVEL}{_LEVEL_ENDS}"
+    )
+    other_is_rules = re.compile(
+        rf"(?i){names}\s*(?:\([^()\n]*\)\s*)?(?:is|was)\s+(?:also\s+)?{_NAMED_NEXT}$"
+    )
+    second = re.compile(
+        rf"(?i){names}(?:\s*[(,:=|\u2013\u2014-]\s*|[ ]+){_ANY_LEVEL}{_TO_LEVEL}"
+        rf"{_LEVEL}{_LEVEL_ENDS}"
+    )
+    found: set[str] = set()
+
+    def check(match: re.Match[str], allowed: frozenset[str]) -> None:
+        level = match["level"].lower()
+        if level not in allowed:
+            found.add(f'"{" ".join(match[0].split())}" (confidence {level})')
+
+    def allowed_at(name: str, at: int) -> frozenset[str]:
+        """The levels of the verdict `name` that stands at `at`."""
+        said = text[max(0, at - _DENIED_CHARS) : at]
+        if other_is_rules.search(said):  # "Y is the rules' verdict, X is mine"
+            return stated.beside(_named(name, label))
+        if _RULES_GIVE_IT.search(said) or _IS_THE_RULES.match(text, at + len(name)):
+            return stated.rules
+        return stated.beside(_named(name, label))
+
+    for match in (*beside.finditer(text), *second.finditer(text)):
+        check(match, allowed_at(match["name"], match.start()))
+    for match in _RULES_LEVEL.finditer(text):
+        check(match, stated.rules)
+    for match in (m for form in _CONFIDENCE for m in form.finditer(text)):
+        said = text[max(0, match.start() - _DENIED_CHARS) : match.start()]
+        if _RULES_OWN.search(said) or _RULES_GIVE_IT.search(said):
+            check(match, stated.rules)
+            continue
+        if stated.agent is not None and _MY_OWN.search(said):
+            check(match, stated.agent)
+            continue
+        start = max((m.end() for m in _SENTENCE.finditer(text, 0, match.start())), default=0)
+        ends = _SENTENCE.search(text, match.end())
+        end = ends.start() if ends else len(text)
+        cuts = [m.end() for m in _CLAUSE.finditer(text, start, match.start())]
+        cut = _CLAUSE.search(text, match.end(), end)
+        clause = max(cuts, default=start), cut.start() if cut else end
+        near = None
+        for left, right in (clause, (start, end)):
+            before = list(re.compile(f"(?i){names}").finditer(text, left, match.start()))
+            after = re.compile(f"(?i){names}").search(text, match.end(), right)
+            near = before[-1] if before else after
+            if near is not None:
+                break
+        check(
+            match, stated.beside(None) if near is None else allowed_at(near["name"], near.start())
+        )
+    return sorted(found)
+
+
+# "SUPPORTED for C1" is a claim's status, not the rules' verdict; "for C1 and the text" is both.
+_OF_A_CLAIM = re.compile(
+    r"(?i)\s+(?:only\s+)?(?:for|to|on)\s+(?:(?:(?:claims?|both)\s+)*C[0-9]+|the\s+\w+\s+claims?\b)"
+    r"(?!\s*,?\s*and\s+(?:for\s+|to\s+)?the\s+(?:whole\s+)?(?:text|post))"
+)
+
+
+# "The board found a manipulated copy": small letters said of a thing on the same line, after a
+# word that is not "give" or "verdict".
+_FOUND = re.compile(r"(?i)\b(?:says?|said|finds?|found)\b")
+_OF_A_THING = re.compile(
+    r" +(?:claims?|cop(?:y|ies)|pictures?|photos?|images?|videos?|versions?|pages?)\b"
+)
+
+
+def rules_line_violations(
+    text: str, rules: str, label: str | None, values: Sequence[str]
+) -> list[str]:
+    """The places where `text` (emphasis removed) gives the rules a verdict that is not theirs
+    (`rules`): "the rules give X", "the rules' verdict is X", "the rules' verdict, X, rests on", "X
+    is the board's verdict" (M10-05, for an open run, where the agent's own verdict is an allowed
+    name). X is one of the run's `values`, in any case, spelled out or in quotes, or the new
+    `label`; in a claims run also "true" and "false". A status given for a claim ("the rules give
+    SUPPORTED for C1") is not read as the verdict. A closed list of forms: a paraphrase passes."""
+    text = _bare(text)
+    names = _name_pattern(label)
+    found: set[str] = set()
+    for pattern in (
+        rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}",
+        rf"{_NAMED_NEXT}{names}(?=\s*(?:\([^()\n]*\)\s*)?(?:[,.;:!\n]|$))",
+        rf"{names}\s*(?:\(\s*{_RULES_VERDICT}\s*\)|(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT})",
+    ):
+        for match in re.finditer(f"(?i){pattern}", text):
+            name = _named(match["name"], label)
+            if name in CLAIM_STATUSES and _OF_A_CLAIM.match(text, match.end()):
+                continue
+            thing = match["name"].islower() and _OF_A_THING.match(text, match.end())
+            if thing and _FOUND.search(match[0]):
+                continue
+            if name != rules and (name in values or name == label):
+                found.add(f'"{" ".join(match[0].split())}" (rules {name})')
+    if "SUPPORTED" in values:
+        words = {"true": "SUPPORTED", "false": "CONTRADICTED"}
+        said = rf"(?i)(?:{_RULES_SAY}){_RULES_GAP}(true|false)(?=\s*(?:$|[.,;:()!]))"
+        for match in re.finditer(said, text):
+            if words[match[1].lower()] != rules:
+                found.add(f'"{" ".join(match[0].split())}" (rules {words[match[1].lower()]})')
+    return sorted(found)
+
+
+def stated_rule(violation: str) -> str | None:
+    """The rule a `confidence_violations` or `rules_line_violations` entry breaks, in words; None
+    for another entry."""
+    match = re.search(r" \((confidence|rules) (\w+)\)$", violation)
+    if match is None:
+        return None
+    if match[1] == "confidence":
+        return (
+            f"a stated confidence ({match[2]}) that is not the recorded one: the board's, or in "
+            "an open run yours or the rules', each beside its own verdict"
+        )
+    return f"the rules or the board are said to give {match[2]}, which is not the rules' verdict"
+
+
+def label_conflict(label: str, nearest: str, terms: VerdictTerms) -> str | None:
+    """The part of a new label that names a verdict it may not (ADR-0038 section 6), or None. A
+    label's words are its parts between separators (a digit is one too). Refused are a run of them
+    that spells a verdict or claim-status name of either mode other than `nearest`
+    (`AI_GENERATED_IMAGE`), a label that is such a name or an integrity name but for its separators
+    (`SUPPORTED_`), and a single word of the wording lists (`NOT`). A label without a conflict names
+    no other verdict; it may still be a bad description."""
+    parts = [part for part in label.split("_") if part]
+    names = {name.replace("_", ""): name for name in (*VERDICTS, *CLAIM_STATUSES)}
+    if "".join(re.findall(r"[A-Z]+", label)) in {*names, "AUTHENTICCAPTURE", "CONFLICT", "UNKNOWN"}:
+        return label
+    if len(parts) == 1:
+        phrases = [p for table in (terms.phrases, terms.claims) for v in table.values() for p in v]
+        words = {
+            word
+            for phrase in phrases
+            for word in re.findall(r"[a-z0-9]+", f"{phrase} {phrase.replace(chr(39), '')}")
+        }
+        return label if parts[0].rstrip("0123456789").lower() in words else None
+    parts = re.findall(r"[A-Z]+", label)  # a digit hides no name: `MANIPULATED1_SCENE`
+    for start in range(len(parts)):
+        for end in range(len(parts), start, -1):
+            name = names.get("".join(parts[start:end]))
+            if name is not None and name != nearest:
+                return "_".join(parts[start:end])
+    return None
 
 
 def without_label(text: str, label: str | None) -> str:
@@ -830,6 +1194,7 @@ def wording_violations(
     *,
     also: Verdict | None = None,
     label: str | None = None,
+    stated: StatedLevels | None = None,
 ) -> list[str]:
     """The words of `text` that name another verdict or claim status than the board's
     (ADR-0027 section 3), on the text as a reader sees it (`seen_text`, NFKC, Markdown emphasis
@@ -838,28 +1203,43 @@ def wording_violations(
     - a canonical verdict name other than the board's, case-sensitive as a whole token, and any
       verdict name after the word "verdict" in any case ("Verdict: Authentic");
     - `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED` tied to a claim ID in the same sentence
-      (`C1 is SUPPORTED`, at most `TIE_CHARS` characters before the word) that is not that
-      claim's status; untied, `UNVERIFIED` other than the verdict, `SUPPORTED`/`CONTRADICTED`
-      that no claim has (the phrases of `UNVERIFIED` follow the same rule);
+      (`C1 is SUPPORTED`, at most `TIE_CHARS` characters before the word) that is not the
+      status of every claim it is tied to (`_tied_claims`); untied, `UNVERIFIED` other than the
+      verdict, `SUPPORTED`/`CONTRADICTED` that no claim has (the phrases of `UNVERIFIED` follow
+      the same rule);
     - a phrase of another verdict's list (whole phrase on `normalize_text`), unless the board's
       verdict lists it too or the match lies inside a longer phrase of the board's own verdict
       ("not out of context" under `AUTHENTIC`). Each negation is listed under the verdict it
       states, so a draft cannot deny the board's verdict; a negated phrase of another verdict
-      is refused too (stated cost).
+      is refused too (stated cost);
+    - in a strict run, a denial of the board's own verdict name (`not OUT_OF_CONTEXT`,
+      `DENIED_NAME`: up to five words between) or of its words ("isn't out of context"), M10-05;
+    - with `stated`, a confidence other than the recorded one (`confidence_violations`).
 
     In an open run (ADR-0035 section 5, M8-03) `also` is the second allowed verdict (`verdict`
     the agent's nearest, `also` the rules' verdict), `label` the agent's new label (never
     checked), and claim-status names are not checked (`_status_allowed`); an untied
-    `UNVERIFIED` still reads as a verdict. Without them the check is the strict one above.
+    `UNVERIFIED` still reads as a verdict, and the rules may be given no verdict but their own
+    (`rules_line_violations`). Without them the check is the strict one above.
 
     Sorted and unique; empty when the text passes. A pass says the words match the verdict,
     not that the text is right: a closed word list, not a judgement of the text."""
     allowed = frozenset({verdict} if also is None else {verdict, also})
     check_statuses = also is None and label is None
-    text = without_label(text, label)
-    visible = unicodedata.normalize("NFKC", EMPHASIS.sub("", seen_text(text)))  # fullwidth too
-    names = EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
+
+    def shown(words: str) -> str:
+        """As a reader sees it, `* ` read as the list marker `- ` is; fullwidth letters too."""
+        marked = STAR_ITEM.sub(r"\1-", seen_text(words))
+        return unicodedata.normalize("NFKC", EMPHASIS.sub("", marked))
+
+    whole = EMPHASIS_UNDERSCORE.sub("", shown(text))
+    if stated is not None:
+        found.update(confidence_violations(whole, stated, label))
+    if also is not None:
+        found.update(rules_line_violations(whole, also, label, VERDICTS))
+    visible = shown(without_label(text, label))
+    names = EMPHASIS_UNDERSCORE.sub("", visible)
     for name in _NAMES:
         for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
             if name in CLAIM_STATUSES:
@@ -867,8 +1247,12 @@ def wording_violations(
                     name, names, match.start(), allowed, statuses, check_statuses
                 ):
                     found.add(name)
+                    continue
             elif name not in allowed:
                 found.add(name)
+                continue
+            if check_statuses and name == verdict and denied(names[: match.start()]):
+                found.add(f'"not {name}" ({name})')
     for match in _VERDICT_LABEL.finditer(names):
         named = _LABEL_NAMES[re.sub(r"[\s_-]+", " ", match.group(1).casefold())]
         if named not in allowed and not (
@@ -893,6 +1277,16 @@ def wording_violations(
                 ):
                     continue
                 found.add(f'"{phrase}" ({other})')
+    if check_statuses:
+        blocks = "\n".join(
+            normalize_text(line)
+            for block in BLOCK_BREAK.split(visible.replace("_", ""))
+            for line in (*_HEADING_LINE.findall(block), _HEADING_LINE.sub("", block))
+        )
+        for match in re.finditer(rf"{_DENIES}(?:{_OWN_WORDS[verdict]})\b", blocks):
+            listed = (p for v in VERDICTS if v != verdict for p in terms.phrases[v])
+            if not any(phrase in match[0] for phrase in listed):  # else refused as that phrase
+                found.add(f'"{match[0]}" ({verdict})')
     return sorted(found)
 
 
@@ -913,10 +1307,14 @@ class WordingFinding:
 
 def _rule_of(violation: str) -> str:
     """The rule a `wording_violations` entry breaks, in words."""
+    stated = stated_rule(violation)
+    if stated is not None:
+        return stated
     if violation in CLAIM_STATUSES:
         return (
             f"{violation} names a claim status the claim does not have (tied to a claim ID in "
-            "its sentence), or, without a claim ID, no claim's status or not the verdict"
+            "its sentence; every claim it is said of), or, without a claim ID, no claim's status "
+            "or not the verdict"
         )
     if violation in VERDICTS:
         return "a verdict name other than the board's verdict"
@@ -924,6 +1322,10 @@ def _rule_of(violation: str) -> str:
     named = named.rstrip(")")
     if quoted.strip('"').casefold().startswith("verdict"):
         return f"the word verdict followed by another verdict ({named})"
+    if re.match(rf'"{_DENIES}', quoted) and re.search(
+        rf"{_OWN_WORDS.get(named, named)}|{named}", quoted
+    ):
+        return f"a denial of the board's own {named}"
     return (
         f"a phrase listed for {named} in data/report-verdict-terms.json (a negation of it is "
         "refused too)"
@@ -957,6 +1359,7 @@ def wording_findings(
     *,
     also: Verdict | None = None,
     label: str | None = None,
+    stated: StatedLevels | None = None,
 ) -> list[WordingFinding]:
     """The `wording_violations` of `prepare(raw)` (the text as the report shows it), each with
     the first line of `raw` that shows it when that line is checked alone (`prepare` applied
@@ -964,7 +1367,9 @@ def wording_findings(
     the words; the check itself is `wording_violations` on the whole text."""
 
     def check(text: str) -> list[str]:
-        return wording_violations(text, verdict, statuses, terms, also=also, label=label)
+        return wording_violations(
+            text, verdict, statuses, terms, also=also, label=label, stated=stated
+        )
 
     return wording_findings_of(raw, prepare, check, _rule_of)
 
@@ -1017,7 +1422,7 @@ CLAIMS_WITHDRAWN_TAG = "the item is withdrawn"
 NOT_CHECKED_REASONS: dict[NotCheckedReason, str] = {
     "opinion": "opinion",
     "prediction": "prediction",
-    "private": "about a private person",
+    "private": "a statement about a private person; its words are not repeated here",
     "other": "other",
 }
 
@@ -1025,6 +1430,23 @@ NOT_CHECKED_REASONS: dict[NotCheckedReason, str] = {
 def claims_verdict_sentence(verdict: ClaimsVerdict, confidence: Confidence) -> str:
     """The template sentence of a claims-mode verdict; KeyError for a pair the rules never give."""
     return CLAIMS_VERDICT_SENTENCES[(verdict, confidence)]
+
+
+# Added where a claim lacks its second origin and has one (M10-05): some figures have one source.
+ONE_OFFICE_LINE = (
+    "If only one office can have this figure, no second source exists, and UNVERIFIED is the "
+    "right status under the rules."
+)
+
+# --- the text searches of the run (M10-05) ---
+PRIVATE_QUERY = "withheld: it holds words of a statement about a private person"
+NO_TEXT_SEARCH = "No text search is recorded."
+TEXT_SEARCHES_LINE = (
+    "Listed are the latest records of search.py and of factcheck.py's searches by text; searches "
+    "outside the scripts are not seen here. A links record holds addresses of search pages, not "
+    "results. What a search did not find proves nothing."
+)
+TEXT_SEARCHES_UNSEEN = "Searches outside the scripts are not seen here."
 
 
 # A note that lacks only the text comparison (`board_rules_claims.comparison_gap`, always the last
@@ -1093,29 +1515,42 @@ def claims_hint(note: str) -> str | None:
     return next((hint for pattern, hint in _CLAIMS_HINT_RES if pattern.search(note)), None)
 
 
+GROUP_SHOWN = 5  # origins of a group a line names before "and <n> more"
+
+
 def network_lines(
     source: NetworkSource,
     project_lists: frozenset[str],
     *,
     shared: bool = False,
     publisher: str | None = None,
+    through: Sequence[str] = (),
 ) -> list[str]:
     """Who places the item's site in the network, one sentence per kind of list (ADR-0036 section
     4 rule 1): a published list by its name, an entry of the project's own list
     (`project_lists`, the names of those) by the publishers of the reports it cites. The words
     are the lists' and the publishers'; the skill adds none about the site. `shared`: the item's
     own site is not the listed one (a merge joins their pages), and the line says so first, with
-    the `publisher` whose domains are part of that (M10-01)."""
+    the `publisher` whose domains are part of that (M10-01). `through`: the origins of the item's
+    group when its own page is joined to the listed one through others only; the line then names
+    the group and not the listed site, which the item's page need not resemble (M10-05)."""
     published = [name for name in source.lists if name not in project_lists]
     publishers = list(dict.fromkeys(c.publisher for c in source.cited))
     also = f"; {publisher}" if publisher is not None else ""
-    joined = (
-        f" its page counts as one source with a page of {source.domain} (near-identical texts or a "
-        f"recorded merge, directly or through other pages{also});"
-        if shared
-        else ""
-    )
-    head = f"{source.evidence}:{joined} {source.domain} is"
+    if shared and through:
+        shown = [origin.removeprefix("domain:") for origin in through[:GROUP_SHOWN]]
+        more = f" and {len(through) - len(shown)} more" if len(through) > len(shown) else ""
+        head = (
+            f"{source.evidence}: its page counts as one source with a page of a listed site, "
+            f"through other pages of its group ({', '.join(shown)}{more}{also}); that site is"
+        )
+    elif shared:
+        head = (
+            f"{source.evidence}: its page counts as one source with a page of {source.domain} "
+            f"(near-identical texts or a recorded merge{also}); {source.domain} is"
+        )
+    else:
+        head = f"{source.evidence}: {source.domain} is"
     tail = f"as part of {source.network_name}."
     return [
         *([f"{head} listed by {' and '.join(published)} {tail}"] if published else []),
