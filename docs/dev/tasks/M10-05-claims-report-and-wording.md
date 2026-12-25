@@ -97,7 +97,8 @@ Wording check:
 - **The rules' line** in claims mode also reads "true" and "false". A status given for one claim ("the rules give
   SUPPORTED for C1") is not read as the verdict. Stated cost: prose that uses a verdict's everyday words of the rules
   ("the board says that a manipulated picture needs an edit tag" passes, "the rules found that the photo was manipulated"
-  does not) is read as the rules' line.
+  does not) is read as the rules' line, and so is "I go against the rules' verdict: MANIPULATED": write "I say
+  MANIPULATED, against the rules".
 - **Labels:** parts are matched also when written without a separator (`AIGENERATED_IMAGE`) or with a digit
   (`MANIPULATED1`). An integrity name with other separators (`CONFLICT_`) is refused as the name itself is.
 - **`* ` as a list marker** (item 6) also means that "The picture is", a line break and "* authentic" pass, as with `- `.
@@ -116,8 +117,8 @@ Report:
   row has `through` (the unlisted origins of its group) and keeps `domain` as the listed site of the group.
 - **Text searches:** `results` is null for `links` (it holds search addresses, no result). An import whose record names no
   query is listed with a null query. A `factcheck.py` search by picture is not a text search.
-- **Private words in a query** (found in the review): a query with a word of a private span (four letters or more, or a
-  shorter name), or two of its words in a row, that no claim holds is withheld, common English words aside: `query` is null and the row has `"withheld": true`, a key left out
+- **Private words in a query** (found in the review): a query with a word of a private span that no claim holds, common
+  English words aside, is withheld: `query` is null and the row has `"withheld": true`, a key left out
   otherwise. Another language or a paraphrase is not recognised.
 - **One office:** the line is added to the hint of the claim's `open:` note only, whatever the claim's kind, when
   exactly one origin counts for and against it together. A claim that only a fact-check rating contradicts gets none: it

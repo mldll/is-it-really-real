@@ -15,7 +15,6 @@ the site. Escaping and cleaning are those of the media report (`report_render`, 
 import re
 import unicodedata
 from collections.abc import Sequence
-from itertools import pairwise
 from typing import get_args
 
 import irr_common
@@ -318,7 +317,7 @@ def _network_rows(
     return rows, read
 
 
-# English words that tell nothing of whom a statement is about.
+# English words that tell nothing of whom a statement is about ("said" and "will" are names too).
 _COMMON = frozenset(
     [
         "a",
@@ -361,7 +360,6 @@ _COMMON = frozenset(
         "or",
         "our",
         "out",
-        "said",
         "saw",
         "she",
         "so",
@@ -387,7 +385,6 @@ _COMMON = frozenset(
         "when",
         "which",
         "who",
-        "will",
         "with",
         "would",
         "you",
@@ -405,18 +402,11 @@ def _plain_words(text: str) -> tuple[str, ...]:
 
 
 def _marks(text: str) -> set[str]:
-    """What `_private_words` compares, of the words of `text` that are not `_COMMON`: those of four
-    letters or more, a shorter one written with a capital (a name), each two in a row ("jan li"),
-    and each pair of wide letters (scripts without spaces)."""
+    """What `_private_words` compares: the words of `text` that are not `_COMMON`, and each pair of
+    wide letters (scripts without spaces)."""
     words = _plain_words(text)
-    marks = {w for w in words if len(w) > 3}
-    for raw in re.findall(r"\w+", text):
-        if raw[0].isupper() and len(raw) > 1:
-            marks.update(_plain_words(raw))
-    marks |= {f"{a} {b}" for a, b in pairwise(words) if not {a, b} & _COMMON}
     wide = (w for w in words if unicodedata.east_asian_width(w[0]) in "WF")
-    marks |= {w[i : i + 2] for w in wide for i in range(len(w) - 1)}
-    return marks - _COMMON
+    return ({*words} | {w[i : i + 2] for w in wide for i in range(len(w) - 1)}) - _COMMON
 
 
 def _private_words(board: Board) -> frozenset[str]:
@@ -437,7 +427,7 @@ def _query(text: str | None, private: frozenset[str]) -> tuple[UntrustedText | N
     every hint."""
     if text is None:
         return None, False
-    asked = _marks(text) | set(_plain_words(text)) - _COMMON
+    asked = _marks(text)
     for word in private:
         for other in asked:
             alike = min(len(word), len(other)) > 3 and (word in other or other in word)

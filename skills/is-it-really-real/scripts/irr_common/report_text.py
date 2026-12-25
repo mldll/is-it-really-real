@@ -944,7 +944,8 @@ _NAME_WORDS = (
 )
 _LEVEL = r"(?P<level>low|medium|high)"
 _ANY_LEVEL = r"(?:low|medium|high)"
-_TO_LEVEL = r"[\s-]{0,3}(?:or|to|and|/|-)[\s-]{0,3}"  # "medium or high", "medium-to-high"
+# "medium or high", "medium-to-high"; a hyphen after a line break is a list marker.
+_TO_LEVEL = r"(?:[\s-]?(?:\bor\b|\bto\b|/)[\s-]?|[ ]?-[ ]?)"
 _CONFIDENCE_IS = (
     r"(?<![a-z0-9])confidence(?:\s+level)?\s*(?:[:=|(\u2013\u2014-]\s*)*"
     r"(?:(?:is|was|remains|stays|of)\s+)?"
@@ -956,11 +957,12 @@ _CONFIDENCE_FORMS = (
     rf"(?<![a-z0-9]){_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?[\s-]{{1,3}}confidence(?![a-z])"
     r"(?!\s+(?:would|needs?|requires?|takes?)\b)",
     # "with high or medium confidence", the first
-    rf"(?<![a-z0-9]){_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}[\s-]{{1,3}}confidence(?![a-z]))",
+    rf"(?<![a-z0-9]){_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?:[\s-]+(?:level|degree)\s+of)?"
+    r"[\s-]{1,3}confidence(?![a-z]))",
     # "confidence: high", "the confidence is therefore high", "| Confidence | high |"
     rf"{_CONFIDENCE_IS}{_LEVEL}(?![\w-])",
     rf"{_CONFIDENCE_IS}{_LEVEL}(?={_TO_LEVEL}{_ANY_LEVEL}(?![\w-]))",
-    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}(?![\w-])",
+    rf"{_CONFIDENCE_IS}{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}(?=\s*(?:$|[).,;:|!\n]))",
 )
 _CONFIDENCE = tuple(re.compile(f"(?i){form}") for form in _CONFIDENCE_FORMS)
 _LEVEL_ENDS = rf"(?=\s*(?:$|[).,;:|!\n\u2013\u2014]|-\s)|{_TO_LEVEL}{_ANY_LEVEL}\b)"
@@ -980,9 +982,11 @@ _RULES_GAP = (
     r"|that|it|this|a|an|the|as|to|be|verdict|picture|photo|image|video|text|post|also|now|still"
     r"|here|clearly|therefore|thus|simply)\b)){0,8}\s{0,8}"
 )
+# "the rules' verdict, X, rests on E1"; not "Y is the rules' verdict, X is mine".
+_NAMED_NEXT = rf"(?<!is )(?<!was ){_RULES_VERDICT}\s*,\s*"
 # What stands right before a verdict's name, or before a level, that is said of the rules.
 _RULES_GIVE_IT = re.compile(
-    rf"(?i)(?:(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?|{_RULES_VERDICT}\s*,\s*)$"
+    rf"(?i)(?:(?:{_RULES_SAY}){_RULES_GAP}(?:(?:has|have|with)\s+(?:a\s+)?)?|{_NAMED_NEXT})$"
 )
 _IS_THE_RULES = re.compile(rf"(?i)\s*(?:\([^()\n]*\)\s*)?(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT}")
 _RULES_OWN = re.compile(
@@ -1008,6 +1012,12 @@ def _named(words: str, label: str | None) -> str:
     return "AI_GENERATED" if joined == "AIGENERATED" else joined
 
 
+def _bare(text: str) -> str:
+    """`text` without quotation marks, square brackets read as round ones, and spaces and tabs in
+    a row as one, as Markdown shows them."""
+    return re.sub(r"[ \t]{2,}", " ", text.translate(_QUOTE_MARKS))
+
+
 def confidence_violations(text: str, stated: StatedLevels, label: str | None) -> list[str]:
     """Each confidence `text` (emphasis removed) states that is not the recorded one: a level
     right after a verdict name with nothing after it (`AUTHENTIC (high)`), or tied to the word
@@ -1016,13 +1026,14 @@ def confidence_violations(text: str, stated: StatedLevels, label: str | None) ->
     rules give" it is the rules' own, also where the agent's verdict has the same name. Levels of
     anything else ("a high wall") are not read; a level said of somebody else's confidence is, a
     stated cost."""
-    text = text.translate(_QUOTE_MARKS)
+    text = _bare(text)
     names = _name_pattern(label)
     beside = re.compile(
         rf"(?i){names}(?:\s*(?:[(,:=|/\u2013\u2014-]\s*)+|[ ]+){_LEVEL}{_LEVEL_ENDS}"
     )
     second = re.compile(
-        rf"(?i){names}\s*[(,:=|\u2013\u2014-]\s*{_ANY_LEVEL}{_TO_LEVEL}{_LEVEL}{_LEVEL_ENDS}"
+        rf"(?i){names}(?:\s*[(,:=|\u2013\u2014-]\s*|[ ]+){_ANY_LEVEL}{_TO_LEVEL}"
+        rf"{_LEVEL}{_LEVEL_ENDS}"
     )
     found: set[str] = set()
 
@@ -1076,14 +1087,11 @@ _OF_A_CLAIM = re.compile(
 )
 
 
-# "The board found a manipulated copy": said of a thing, not a verdict.
-_OF_A_THING = (
-    r"(?!\s+(?:claims?|cop(?:y|ies)|pictures?|photos?|images?|videos?|versions?|pages?"
-    r"|in\s+part)\b)"
-)
-# "I go against the rules' verdict: X" gives X to the agent.
-_AGAINST = re.compile(
-    r"(?i)\b(?:against|(?<!not )(?:differs?|departs?)\s+from|unlike|despite)\s+(?:the\s+)?$"
+# "The board found a manipulated copy": small letters said of a thing on the same line, after a
+# word that is not "give" or "verdict".
+_FOUND = re.compile(r"(?i)\b(?:says?|said|finds?|found)\b")
+_OF_A_THING = re.compile(
+    r" +(?:claims?|cop(?:y|ies)|pictures?|photos?|images?|videos?|versions?|pages?)\b"
 )
 
 
@@ -1095,21 +1103,21 @@ def rules_line_violations(
     is the board's verdict" (M10-05, for an open run, where the agent's own verdict is an allowed
     name). X is one of the run's `values`, in any case, spelled out or in quotes, or the new
     `label`; in a claims run also "true" and "false". A status given for a claim ("the rules give
-    SUPPORTED for C1") is not read as the verdict, nor a name after "against the rules' verdict". A
-    closed list of forms: a paraphrase passes."""
-    text = text.translate(_QUOTE_MARKS)
+    SUPPORTED for C1") is not read as the verdict. A closed list of forms: a paraphrase passes."""
+    text = _bare(text)
     names = _name_pattern(label)
     found: set[str] = set()
     for pattern in (
-        rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}{_OF_A_THING}",
-        rf"{_RULES_VERDICT}\s*,\s*{names}(?=\s*[,.])",
+        rf"(?:the\s+)?(?:{_RULES_SAY}){_RULES_GAP}{names}",
+        rf"{_NAMED_NEXT}{names}(?=\s*[,.])",
         rf"{names}\s*(?:\(\s*{_RULES_VERDICT}\s*\)|(?:is|was)\s+(?:also\s+)?{_RULES_VERDICT})",
     ):
         for match in re.finditer(f"(?i){pattern}", text):
             name = _named(match["name"], label)
             if name in CLAIM_STATUSES and _OF_A_CLAIM.match(text, match.end()):
                 continue
-            if _AGAINST.search(text[max(0, match.start() - TIE_CHARS) : match.start()]):
+            thing = match["name"].islower() and _OF_A_THING.match(text, match.end())
+            if thing and _FOUND.search(match[0]):
                 continue
             if name != rules and (name in values or name == label):
                 found.add(f'"{" ".join(match[0].split())}" (rules {name})')

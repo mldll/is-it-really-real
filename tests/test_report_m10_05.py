@@ -692,6 +692,10 @@ def test_ac6_a_status_right_after_one_claim_is_said_of_it(text: str, passes: boo
     ("text", "passes"),
     [
         ("High confidence would need two origins.", True),
+        ("- Confidence: medium\n- High water marks differ between E1 and E2.", True),
+        ("Confidence: medium\n\n- Low light in E1.", True),
+        ("The confidence is medium and low light is no reason to doubt it.", True),
+        ("The confidence is medium - low light aside.", True),
         ("OUT_OF_CONTEXT high", False),
         ("OUT_OF_CONTEXT / high", False),
         ("OUT_OF_CONTEXT (high \u2013 two origins)", False),
@@ -716,9 +720,10 @@ def test_ac6_more_forms_of_a_stated_confidence(text: str, passes: bool) -> None:
         ("The rules give OUT_OF_CONTEXT and with low confidence.", False),
         ("The board found a manipulated copy of the picture (E2).", True),
         ("The board found the picture manipulated.", False),
-        ("I go against the rules' verdict: MANIPULATED.", True),
-        ("My verdict differs from the rules' verdict: MANIPULATED, not OUT_OF_CONTEXT.", True),
+        ("I go against the rules' verdict: MANIPULATED.", False),  # a stated cost
         ("I agree with the rules' verdict: MANIPULATED.", False),
+        ("OUT_OF_CONTEXT (medium) is the rules' verdict, MANIPULATED (low) is mine.", True),
+        ("## What speaks against\n\nThe rules' verdict is MANIPULATED.", False),
         ("MANIPULATED, with low confidence.", True),
         ("MANIPULATED, with medium confidence.", False),
         ("MANIPULATED (the board's verdict is OUT_OF_CONTEXT)", True),
@@ -788,6 +793,9 @@ def test_ac9_a_status_in_brackets_after_a_reason_is_not_denied(
     ("span", "query", "shown"),
     [
         ("jan li stole it", "jan li", False),
+        ("my neighbour kim stole it", "kim riverton", False),
+        ("My neighbour Said emptied the pharmacy", "Said Riverton", False),
+        ("My neighbour Will took it", "Will Riverton", False),
         ("Jan Nov\u00e1k stole it", "J. Novak Riverton", False),
         ("O'Neil took it", "oneil", False),
         ("Novak took it", "#JanNovak", False),
