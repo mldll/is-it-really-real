@@ -162,6 +162,7 @@ from irr_common.envelope import (
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.jsonio import canonical_dumps
 from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, issue_text, verdict_inputs
+from irr_common.report_text import ONE_OFFICE_LINE
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
@@ -1355,10 +1356,16 @@ def fit_claims_summary(entries: Sequence[str], out: str) -> list[str]:
     return [*entries[:shown], f"... not shown: {', '.join(parts)}, whole in {out}"]
 
 
-def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue]) -> list[str]:
+def verdict_lines(
+    report: VerdictReport,
+    board: Board,
+    warnings: list[CheckIssue],
+    counts: ClaimsCounts | None = None,
+) -> list[str]:
     """The entries of the `verdict` summary. An entry holds several lines only for a claims
     run's `missing:` and `open:` notes (`whole_note`); every other text is cut at 400
-    characters (`report/verdict.json` has it whole)."""
+    characters (`report/verdict.json` has it whole). `counts` (a claims run) adds one line before
+    the notes for the undecided claims with one counted origin and no second (M10-05)."""
     kinds = {c.id: c.kind for c in board.claims}
     lines = [
         f"verdict: {report.verdict}" + (" (claims mode)" if report.mode == "claims" else ""),
@@ -1373,6 +1380,13 @@ def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue
         extra = f"; corroborated by {', '.join(use.corroborated_by)}" if use.corroborated_by else ""
         lines.append(f"deciding: {use.tag} for {use.target} ({', '.join(use.evidence_ids)}{extra})")
     lines += [f"secondary: {one_line(f, 400)}" for f in report.secondary_findings]
+    single = [
+        cid
+        for cid, status in report.claims.items()
+        if counts is not None and status == "UNVERIFIED" and counts.one_origin(cid)
+    ]
+    if single:
+        lines.append(f"{', '.join(single)}: {ONE_OFFICE_LINE}")
     whole = WHOLE_NOTES if report.mode == "claims" else ()
     lines += [
         whole_note(n) if n.startswith(whole) else f"note: {one_line(n, 400)}" for n in report.notes
@@ -1423,7 +1437,8 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
     else:
-        lines = verdict_lines(report, board, result.warnings)
+        counts = claims_counts(board, tags, result.run_facts) if board.mode == "claims" else None
+        lines = verdict_lines(report, board, result.warnings, counts)
         if report.mode == "claims":
             lines = fit_claims_summary(lines, run.relative(out))
         print_summary(lines, out)

@@ -12,24 +12,32 @@ a project-written entry cites (`report_text.network_lines`); the template says n
 the site. Escaping and cleaning are those of the media report (`report_render`, `report_build`).
 """
 
+import re
+import unicodedata
 from collections.abc import Sequence
 from typing import get_args
 
 import irr_common
 from irr_common import origin as origins
-from irr_common.board_model import CLAIMS_GATE_TAGS, Evidence
+from irr_common import outputs
+from irr_common.board_model import CLAIMS_GATE_TAGS, Board, Evidence
 from irr_common.board_rules import ClaimsVerdict, VerdictReport
 from irr_common.board_rules_claims import ClaimsCounts, Uncounted, claims_counts
 from irr_common.board_store import BOARD_FILE
+from irr_common.board_textmatch import paired_origins
 from irr_common.cli import BadInputError
-from irr_common.envelope import InputRef
+from irr_common.envelope import InputRef, UntrustedText
+from irr_common.factcheck_model import FactcheckResult
 from irr_common.networks_model import PROJECT_LIST, NetworkSource
 from irr_common.origin import NETWORK_PREFIX
 from irr_common.report_build import (
     CLAIM_CHARS,
+    FACTCHECK_SCHEMA,
     NOTE_CHARS,
     QUOTING_KINDS,
+    SEARCH_SCHEMA,
     URL_CHARS,
+    RecordReader,
     agent,
     clean,
     evidence_rows,
@@ -46,6 +54,7 @@ from irr_common.report_claims_model import (
     NetworkOriginRow,
     NetworkRow,
     NotCheckedRow,
+    TextSearchRow,
 )
 from irr_common.report_inputs import CurrentVerdict
 from irr_common.report_model import (
@@ -78,11 +87,16 @@ from irr_common.report_text import (
     CLAIMS_WITHDRAWN_SENTENCE,
     CLAIMS_WITHDRAWN_TAG,
     MISSING_FALLBACK,
+    NO_TEXT_SEARCH,
     NOT_CHECKED_REASONS,
     NOTE_HEADING,
+    ONE_OFFICE_LINE,
     OPEN_AGENT_LINE,
+    PRIVATE_QUERY,
     PUBLISHER_SHORT,
     SHARED_SHORT,
+    TEXT_SEARCHES_LINE,
+    TEXT_SEARCHES_UNSEEN,
     UNCOUNTED_SHORT,
     UNLISTED_SHORT,
     WITHDRAWN_HEADING,
@@ -97,6 +111,8 @@ from irr_common.report_text import (
     uncounted_tag_line,
 )
 from irr_common.rundir import RunDir
+from irr_common.search_model import SearchResult
+from irr_common.textnorm import text_words
 
 __all__ = [
     "CLAIMS_TITLES",
@@ -111,10 +127,11 @@ SPAN_CHARS = 200
 _VERDICT, _CLAIMS, _NOT_CHECKED = "Verdict", "Claims", "Not checked"
 _NETWORKS, _EVIDENCE, _WHY = "Sources on network lists", "Evidence", "Why"
 _MISSING, _CREDITS, _RUN = "What is missing", "Credits and limits", "Run"
+_SEARCHES = "Text searches"
 # The report's own headings, which a draft may not pass its own for (`clean_draft`).
 CLAIMS_TITLES = frozenset(
     ("Report", APPENDIX_HEADING, NOTE_HEADING, WITHDRAWN_HEADING, _VERDICT, _CLAIMS,
-     _NOT_CHECKED, _NETWORKS, _EVIDENCE, _WHY, _MISSING, _CREDITS, _RUN)
+     _NOT_CHECKED, _NETWORKS, _EVIDENCE, _SEARCHES, _WHY, _MISSING, _CREDITS, _RUN)
 )  # fmt: skip
 
 
@@ -216,15 +233,18 @@ def _tag_reasons(uncounted: Sequence[Uncounted]) -> dict[tuple[str, str], str]:
     return reasons
 
 
-def _why(
-    report: VerdictReport, uncounted: Sequence[Uncounted], weightless: frozenset[str]
-) -> tuple[WhySection, list[MissingRow]]:
+_OPEN_NOTE = re.compile(r"^open: (C[1-9][0-9]*) \(")
+
+
+def _why(report: VerdictReport, counts: ClaimsCounts) -> tuple[WhySection, list[MissingRow]]:
     """The verdict's notes, with its `not counted:` notes in plain words (one per item and
-    reason, where the first of them stands), and what is missing with a hint."""
+    reason, where the first of them stands), and what is missing with a hint. The hint of an
+    undecided claim with one counted origin adds that a second may not exist (M10-05)."""
     notes: list[Note] = []
     missing: list[MissingRow] = []
     plain = [
-        Note(kind="not_counted", text=_plain(u, weightless), untrusted=False) for u in uncounted
+        Note(kind="not_counted", text=_plain(u, counts.weightless), untrusted=False)
+        for u in counts.uncounted
     ]
     for raw in report.notes:
         kind = note_kind(raw)
@@ -235,9 +255,147 @@ def _why(
         text = clean(raw, NOTE_CHARS)
         notes.append(Note(kind=kind, text=text, untrusted=kind in QUOTING_KINDS))
         if kind in ("missing", "open"):
-            missing.append(MissingRow(note=text, hint=claims_hint(raw) or MISSING_FALLBACK))
+            hint = claims_hint(raw) or MISSING_FALLBACK
+            opened = _OPEN_NOTE.match(raw)
+            if opened is not None and counts.one_origin(opened[1]):
+                hint = f"{hint} {ONE_OFFICE_LINE}"
+            missing.append(MissingRow(note=text, hint=hint))
     secondary = [clean(s, NOTE_CHARS) for s in report.secondary_findings]
     return WhySection(deciding=report.deciding_gates, notes=notes, secondary=secondary), missing
+
+
+def _network_rows(
+    run: RunDir, current: CurrentVerdict, counts: ClaimsCounts
+) -> tuple[list[NetworkRow], list[InputRef]]:
+    """The verdict's network sources, and the text comparisons read for them. An item that is one
+    through a merge only names the listed site its own page is joined with directly: by a text
+    pair (a supporting item; 11.5 lets none join a contradicting one) or by a recorded merge of
+    its own origin. Without one it is joined through other pages, and the row holds its group
+    (M10-05). This says which pages the board counts together, not who copied whom."""
+    board = current.board
+    listed = {u.item.id: u for u in counts.uncounted if u.reason == "network"}
+    items = {e.id: e for e in board.evidence}
+    pairs: dict[str, frozenset[str]] = {}
+    read: list[InputRef] = []
+    if any(found.shared for found in listed.values()):
+        pairs, read = paired_origins(board, run, current.check.run_facts.texts)
+    rows: list[NetworkRow] = []
+    for given in current.verdict.result.network_sources:
+        source, through = given, list[str]()
+        found = listed.get(given.evidence)
+        shared = found is not None and found.shared
+        if shared:
+            item = items[given.evidence]
+            joined = {m.from_ if m.into == item.origin else m.into
+                      for m in board.merges if item.origin in (m.into, m.from_)}  # fmt: skip
+            if item.direction == "supports":
+                joined |= pairs.get(item.id, frozenset())
+            direct = [
+                match.source(item.id)
+                for origin in sorted(joined)
+                if (match := origins.network_origin(origin)) is not None
+            ]
+            if direct:
+                source = min(
+                    direct, key=lambda s: (s.domain != given.domain, s.network != given.network)
+                )
+            else:
+                through = [
+                    origin
+                    for origin in counts.groups.get(item.id, ())
+                    if not origin.startswith(NETWORK_PREFIX)
+                    and origins.network_origin(origin) is None
+                ]
+        rows.append(
+            NetworkRow(
+                **source.model_dump(),
+                shared=shared,
+                publisher=_publisher_text(found),
+                through=through,
+            )
+        )
+    return rows, read
+
+
+def _marks(text: str) -> set[str]:
+    """What `_private_words` compares: the words of `text` of four letters or more, a shorter word
+    written with a capital (a name), and each pair of wide letters (scripts without spaces)."""
+    words = {w for w in text_words(text) if len(w) > 3}
+    for raw in re.findall(r"\w+", text):
+        if raw[0].isupper() and len(raw) > 1:
+            words.update(text_words(raw))
+    wide = (w for w in text_words(text) if unicodedata.east_asian_width(w[0]) in "WF")
+    return words | {w[i : i + 2] for w in wide for i in range(len(w) - 1)}
+
+
+def _private_words(board: Board) -> frozenset[str]:
+    """The words of the statements about a private person that no claim holds too (`_marks`)."""
+    private: set[str] = set()
+    for entry in board.not_checked:
+        if entry.reason == "private":
+            private |= _marks(entry.span)
+    for claim in board.claims:
+        private -= _marks(f"{claim.text}\n{claim.span or ''}")
+    return frozenset(private)
+
+
+def _query(text: str | None, private: frozenset[str]) -> tuple[UntrustedText | None, bool]:
+    """A recorded query as the report shows it, or None and True when it holds one of the
+    `private` words, or an inflected form that starts alike. A query in other words, or in another
+    language, is shown: this keeps the report from repeating words, not from every hint."""
+    if text is None:
+        return None, False
+    asked = _marks(text) | set(text_words(text))
+    for word in private:
+        for other in asked:
+            alike = min(len(word), len(other)) > 3 and (
+                word.startswith(other) or other.startswith(word)
+            )
+            if word == other or alike:
+                return None, True
+    return untrusted(text, SPAN_CHARS), False
+
+
+def _text_searches(run: RunDir, board: Board) -> tuple[list[TextSearchRow], list[InputRef]]:
+    """The run's latest records of searches by text, by record and query, and those read: every
+    `irr.search/1`, and each `irr.factcheck/1` that is not about a picture. A search outside the
+    scripts leaves no record, so no row says it was not made. A query with words of a statement
+    about a private person is withheld (`_query`)."""
+    reader = RecordReader(run, latest=outputs.latest_records(run))
+    private = _private_words(board)
+    rows: list[TextSearchRow] = []
+    for ref, found in reader.recorded_models(SEARCH_SCHEMA, SearchResult):
+        query, withheld = _query(found.query.text, private)
+        rows.append(
+            TextSearchRow(
+                record=ref.path,
+                tool="search",
+                mode="links" if found.links else "import",
+                engine=found.engine,
+                query=query,
+                language=found.language,
+                results=None if found.links else len(found.candidates),
+                withheld=withheld,
+            )
+        )
+    for ref, asked in reader.recorded_models(FACTCHECK_SCHEMA, FactcheckResult):
+        if asked.image_url is not None:
+            continue
+        query, withheld = _query(None if asked.query is None else asked.query.text, private)
+        rows.append(
+            TextSearchRow(
+                record=ref.path,
+                tool="factcheck",
+                mode=asked.mode,
+                engine=None,
+                query=query,
+                language=asked.language,
+                results=None if asked.mode == "links" else len(asked.reviews),
+                withheld=withheld,
+            )
+        )
+    rows.sort(key=lambda r: (r.record, r.query.text if r.query is not None else ""))
+    return rows, list(reader.read.values())
 
 
 def _network_origins(
@@ -303,10 +461,11 @@ def build_claims_report(
     (it sets `judgement`)."""
     board, report = current.board, current.verdict.result
     counts = claims_counts(board, current.tags, current.check.run_facts)
-    listed = {u.item.id: u for u in counts.uncounted if u.reason == "network"}
+    networks, comparisons = _network_rows(run, current, counts)
+    searches, records = _text_searches(run, current.board)
     network_origins = _network_origins(board.evidence, report.network_sources)
     verdict = claims_verdict_of(report)
-    why, missing = _why(report, counts.uncounted, counts.weightless)
+    why, missing = _why(report, counts)
     result = ClaimsReportResult(
         mode=mode,
         judgement="strict" if agent_verdict is None else "open",
@@ -320,24 +479,22 @@ def build_claims_report(
         agent_verdict=agent_verdict,
         claims=_claims(current, counts),
         not_checked=[
-            NotCheckedRow(id=n.id, span=untrusted(n.span, SPAN_CHARS), reason=n.reason)
+            NotCheckedRow(
+                id=n.id,
+                span=untrusted(n.span, SPAN_CHARS) if n.reason != "private" else None,
+                reason=n.reason,
+            )
             for n in sorted(board.not_checked, key=lambda n: _number(n.id))
         ],
-        network_sources=[
-            NetworkRow(
-                **source.model_dump(),
-                shared=source.evidence in listed and listed[source.evidence].shared,
-                publisher=_publisher_text(listed.get(source.evidence)),
-            )
-            for source in report.network_sources
-        ],
+        network_sources=networks,
         network_origins=network_origins,
         evidence=evidence_rows(
             current, _tag_reasons(counts.uncounted), CLAIMS_WITHDRAWN_TAG, {}, {}
         ),
+        text_searches=searches,
         why=why,
         missing=missing,
-        credits=_credits(report.network_sources, network_origins),
+        credits=_credits(networks, network_origins),
         limits=CLAIMS_LIMITS,
         run=RunSection(
             run_id=run.run_id,
@@ -348,7 +505,8 @@ def build_claims_report(
         agent_text=agent_text,
         tools={"verdict_terms_sha256": terms.sha256},
     )
-    return result, [InputRef(path=BOARD_FILE, sha256=current.board_sha256), current.ref]
+    board_ref = InputRef(path=BOARD_FILE, sha256=current.board_sha256)
+    return result, [board_ref, current.ref, *comparisons, *records]
 
 
 # --- report.md -------------------------------------------------------------------------------
@@ -432,7 +590,11 @@ def _network_lines(r: ClaimsReportResult) -> list[str]:
         lines += [
             f"- {escape(line)}"
             for line in network_lines(
-                source, frozenset(project), shared=source.shared, publisher=source.publisher
+                source,
+                frozenset(project),
+                shared=source.shared,
+                publisher=source.publisher,
+                through=source.through,
             )
         ]
     for row in r.network_origins:
@@ -447,27 +609,60 @@ def _quoted(text: str) -> str:
     return "“" + escape(text.replace("“", '"').replace("”", '"')) + "”"
 
 
+def _not_checked_line(row: NotCheckedRow) -> str:
+    """The words left unchecked and why; a private statement by its ID only (M10-05)."""
+    reason = NOT_CHECKED_REASONS[row.reason]
+    if row.span is None:
+        return f"- {row.id} ({row.reason}): {reason}"
+    return f"- {_quoted(row.span.text)} (untrusted): {reason}"
+
+
+def _shown_query(row: TextSearchRow) -> str:
+    if row.query is not None:
+        return _quoted(row.query.text)
+    return PRIVATE_QUERY if row.withheld else "not recorded"
+
+
+def _searches_lines(r: ClaimsReportResult) -> list[str]:
+    lines = [f"## {_SEARCHES}", ""]
+    if not r.text_searches:
+        return [*lines, f"{NO_TEXT_SEARCH} {TEXT_SEARCHES_UNSEEN}"]
+    return [
+        *lines,
+        "| Search | Engine | Query (untrusted) | Language | Results | Record |",
+        "|---|---|---|---|---|---|",
+        *(
+            f"| {s.tool}.py {s.mode} | {escape(s.engine or 'none')} | "
+            f"{_shown_query(s)} | "
+            f"{s.language or 'none'} | {'none recorded' if s.results is None else s.results} | "
+            f"{escape(s.record)} |"
+            for s in r.text_searches
+        ),
+        "",
+        TEXT_SEARCHES_LINE,
+    ]
+
+
 def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None) -> str:
     """`report.md` of a claims-mode run (M9-08): header, verdict, claims, what was not checked,
-    the sources on network lists, evidence, why, what is missing, credits and limits, the run. In
-    mode `agent` the cleaned `draft` stands after the verdict and the rest is the appendix; in
-    `noted` the note follows what is missing. `base` is the run-relative folder of `report.md`."""
+    the sources on network lists, evidence, the text searches, why, what is missing, credits and
+    limits, the run. In mode `agent` the cleaned `draft` stands after the verdict and the rest is
+    the appendix; in `noted` the note follows what is missing. `base` is the run-relative folder
+    of `report.md`."""
     sections: list[list[str]] = [_claims_lines(r)]
     if r.not_checked:
         sections.append(
             [
                 f"## {_NOT_CHECKED}",
                 "",
-                *(
-                    f"- {_quoted(n.span.text)} (untrusted): {NOT_CHECKED_REASONS[n.reason]}"
-                    for n in r.not_checked
-                ),
+                *(_not_checked_line(n) for n in r.not_checked),
             ]
         )
     if r.network_sources or r.network_origins:
         sections.append([f"## {_NETWORKS}", "", *_network_lines(r)])
     sections += [
         evidence_lines(r.evidence, base, _EVIDENCE, CLAIMS_WITHDRAWN_SENTENCE),
+        _searches_lines(r),
         why_lines(r.why, _WHY),
         missing_lines(r.missing, r.verdict.verdict, _MISSING),
     ]

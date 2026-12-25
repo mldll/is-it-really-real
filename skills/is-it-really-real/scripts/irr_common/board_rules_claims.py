@@ -940,13 +940,27 @@ class ClaimsCounts:
     `show` and the report: `scores` per target with their groups, equal to the verdict's;
     `weightless`, the active items that add nothing to them (11.5); `origins`, per claim and
     direction, the counted origins of the gate items a claims-mode tag counts on (what `SUPPORTED`
-    and `CONTRADICTED` need two of); `uncounted`, every item the `not counted:` notes name, in
+    and `CONTRADICTED` need two of); `groups`, for each item of a listed network, the origins merged
+    with its counted one; `rated`, the claims a counted `FACTCHECK_RATED` item contradicts, which
+    needs no second origin (11.6); `uncounted`, every item the `not counted:` notes name, in
     their order. No count is a status or a verdict."""
 
     scores: dict[str, TargetScore]
     weightless: frozenset[str]
     origins: dict[tuple[str, Direction], list[str]]
     uncounted: tuple[Uncounted, ...]
+    groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    rated: frozenset[str] = frozenset()
+
+    def one_origin(self, claim: str) -> bool:
+        """Whether `claim` has one counted origin, for and against it together, where a second is
+        needed: for a claim left `UNVERIFIED`, the case where a second source may not exist
+        (M10-05). A claim that only a rating contradicts lacks weight, not an origin. It says how
+        many origins count, not whether another one can be found."""
+        supporting = self.origins[(claim, "supports")]
+        if claim in self.rated and not supporting:
+            return False
+        return len({*supporting, *self.origins[(claim, "contradicts")]}) == 1
 
     def rank(self) -> RankResult:
         """The scores as `board.py rank` orders them."""
@@ -978,6 +992,21 @@ def claims_counts(
             found
             for source in (_uncounted_tags(view, rules), _uncounted_origins(view, rules))
             for found, _ in source
+        ),
+        groups={
+            item.id: tuple(sorted(_joined_to(view, item)))
+            for item in view.evidence
+            if item.id in rules.networks
+        },
+        rated=frozenset(
+            claim.id
+            for claim in board.claims
+            if _carrying(
+                view,
+                rules,
+                _gate_items(view, rules, claim.id, "contradicts"),
+                GateTag.FACTCHECK_RATED,
+            )
         ),
     )
 

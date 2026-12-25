@@ -19,13 +19,20 @@ from typing import NamedTuple
 
 from irr_common.board_rules import ClaimStatus, ClaimsVerdict
 from irr_common.report_text import (
+    BLOCK_BREAK,
     CLAIMS_VERDICTS,
     EMPHASIS,
     EMPHASIS_UNDERSCORE,
+    STAR_ITEM,
+    StatedLevels,
     VerdictTerms,
     WordingFinding,
+    confidence_violations,
+    denied,
     phrase_spans,
+    rules_line_violations,
     seen_text,
+    stated_rule,
     without_label,
     wording_findings_of,
 )
@@ -51,8 +58,6 @@ _STATUS_ALONE = re.compile(
 
 # Where one line of a draft ends for the reader: a blank line, or a list item, table row or
 # heading. A soft line break inside a paragraph does not end it.
-_BLOCK_BREAK = re.compile(r"\n(?=[ >]*(?:\n|[-+|#]|[0-9]+[.)] ))")
-_STAR_ITEM = re.compile(r"(?m)^([ >]*)\*(?= )")  # a list marker, not emphasis
 # "C1 is SUPPORTED. So is C2.": the second sentence is read with the first.
 _SENTENCE_END = re.compile(
     r"[.!?;]\s+(?!(?:and\s+|but\s+)?(?:(?:so|as)\s+(?:is|are|was|were)\b"
@@ -105,7 +110,7 @@ _ALONE = re.compile(
     r"|\bthe\s+(?:whole\s+)?(?:text|post)\b"
     r"|\b(?:rules?|board)\s+(?:gives?|says?|finds?)\s*:?|\|)"
     r"\s*\b(?P<word>supported|true|correct|contradicted|false|wrong|incorrect|untrue|unverified)"
-    r"(?=\s*(?:$|[.,;|)(!]))"
+    r"(?=\s*(?:$|[.,;|)(!])|\s+of\s+course\b)"
 )
 # One of the three names with its reason after it ("- C2: supported since two papers print it",
 # "Overall: supported by E1"), or before its claims ("Supported: C1, C2").
@@ -200,10 +205,6 @@ _UNDECIDED = re.compile(
 _DENIED = re.compile(
     r"(?i)(?:\b(?:not|never|cannot|no\s+longer|neither|nor|hardly)|n['\u2019]t)\s+"
     r"(?:(?:yet|been|be|fully)\s+)*$"
-)
-_DENIED_NAME = re.compile(
-    r"(?i)(?:\b(?:not|never|cannot|no\s+longer|neither|nor|hardly)|n['\u2019]t)"
-    r"(?:\s+(?!and\b|but\b|only\b|verdict\b)[\w'\u2019]+){0,5}\s*$"
 )
 _DENIED_WORDS: tuple[tuple[ClaimsVerdict, str], ...] = (
     ("SUPPORTED", "supported"),
@@ -387,7 +388,7 @@ def _headed_blocks(text: str) -> Iterator[tuple[str, frozenset[str]]]:
     starts with a claim's ID, or of the list item it is nested in."""
     headings: list[tuple[int, frozenset[str]]] = []
     item: tuple[int, frozenset[str]] = (0, frozenset())
-    for block in _BLOCK_BREAK.split(text):
+    for block in BLOCK_BREAK.split(text):
         line = block.lstrip(" >\n")
         if not line:
             continue
@@ -426,6 +427,7 @@ def claims_wording_violations(
     *,
     also: ClaimsVerdict | None = None,
     label: str | None = None,
+    stated: StatedLevels | None = None,
 ) -> list[str]:
     """The words of `text` that name another claims-mode verdict or claim status than the board's
     (M9-08), on the text as a reader sees it, as `wording_violations` reads it. The verdicts are
@@ -451,7 +453,10 @@ def claims_wording_violations(
     agent's words ("the fact-check says the claim is false"). In a strict run a denial of the
     board's own verdict or status ("C1 is not SUPPORTED") is refused as well. In an open run
     `also` is the second allowed verdict (the rules' beside the agent's nearest), `label` the
-    agent's new label, and a status said of a claim is not checked. A media-mode verdict name is
+    agent's new label, a status said of a claim is not checked, and the rules may be given no
+    verdict but their own (`rules_line_violations`). With `stated`, a confidence other than the
+    recorded one is refused in both (`confidence_violations`). "true of" is no status, except in
+    "true of course" (`_TRUE_OF`, M10-05). A media-mode verdict name is
     not checked: the text may name the result of the picture's own run (ADR-0036 section 1).
 
     Sorted and unique; empty when the text passes. A pass says the words match the verdict, not
@@ -467,10 +472,16 @@ def claims_wording_violations(
         said_of = statuses if reading.every else reading.ids
         return not check_statuses or all(statuses.get(claim) == name for claim in said_of)
 
-    text = without_label(text, label)
-    seen = _STAR_ITEM.sub(r"\1-", seen_text(text))
-    names = EMPHASIS_UNDERSCORE.sub("", unicodedata.normalize("NFKC", EMPHASIS.sub("", seen)))
+    def shown(words: str) -> str:
+        seen = STAR_ITEM.sub(r"\1-", seen_text(words))
+        return EMPHASIS_UNDERSCORE.sub("", unicodedata.normalize("NFKC", EMPHASIS.sub("", seen)))
+
+    whole, names = shown(text), shown(without_label(text, label))
     found: set[str] = set()
+    if stated is not None:
+        found.update(confidence_violations(whole, stated, label))
+    if also is not None:
+        found.update(rules_line_violations(whole, also, label, CLAIMS_VERDICTS))
     for match in _CLAIMS_VERDICT_LABEL.finditer(names):
         named = match.group(1).upper()
         if named not in allowed:
@@ -487,7 +498,7 @@ def claims_wording_violations(
         for mention in spelled:
             if not passes(block, mentions.index(mention), mentions, under):
                 found.add(mention.name)
-            elif check_statuses and _DENIED_NAME.search(block[: mention.start]):
+            elif check_statuses and denied(block[: mention.start]):
                 found.add(f'"not {mention.name}" ({mention.name})')
         normalised = _PADDED.sub(r"\1 ", normalize_text(block.replace("_", "")))
         phrases = _claims_phrases(normalised, terms)
@@ -534,13 +545,18 @@ def _alone(
     return found
 
 
+# "This is true of all registered voters" says whom a statement covers, not that a claim holds.
+_TRUE_OF = re.compile(r"\s+of\b(?!\s+course\b)")
+
+
 def _verdict(name: str) -> ClaimsVerdict:
     return next(v for v in CLAIMS_VERDICTS if v == name.upper())
 
 
 def _claims_phrases(normalised: str, terms: VerdictTerms) -> list[tuple[str, _Mention]]:
     """Each listed phrase in `normalised` with the verdict it states and its place, less those
-    that are part of another verdict's longer phrase, which is read itself."""
+    that are part of another verdict's longer phrase, which is read itself, and those whose "true"
+    is followed by "of" (`_TRUE_OF`)."""
     spans = [
         (name, phrase, start, end)
         for name in CLAIMS_VERDICTS
@@ -551,11 +567,15 @@ def _claims_phrases(normalised: str, terms: VerdictTerms) -> list[tuple[str, _Me
         (phrase, _Mention(name, start, end))
         for name, phrase, start, end in spans
         if not any(n != name and s <= start and end <= e for n, _, s, e in spans)
+        and not (phrase.endswith("true") and _TRUE_OF.match(normalised, end))
     ]
 
 
 def _claims_rule_of(violation: str) -> str:
     """The rule a `claims_wording_violations` entry breaks, in words."""
+    stated = stated_rule(violation)
+    if stated is not None:
+        return stated
     if violation in CLAIMS_VERDICTS:
         return (
             f"{violation} is not the status of every claim it is said of (C<n> is {violation}), "
@@ -586,11 +606,14 @@ def claims_wording_findings(
     *,
     also: ClaimsVerdict | None = None,
     label: str | None = None,
+    stated: StatedLevels | None = None,
 ) -> list[WordingFinding]:
     """The `claims_wording_violations` of `prepare(raw)`, each with its line and rule, as
     `wording_findings` gives them for a media run."""
 
     def check(text: str) -> list[str]:
-        return claims_wording_violations(text, verdict, statuses, terms, also=also, label=label)
+        return claims_wording_violations(
+            text, verdict, statuses, terms, also=also, label=label, stated=stated
+        )
 
     return wording_findings_of(raw, prepare, check, _claims_rule_of)

@@ -1540,12 +1540,15 @@ def _needs(texts: Iterable[str]) -> list[str]:
 
 
 def _cited_text(view: _View, target: str) -> str:
-    """The items citing `target`, grouped by direction, kind and counted origin (in that order,
-    so the text does not depend on how the items are numbered)."""
-    groups: dict[tuple[str, str, str], list[Evidence]] = {}
+    """The items citing `target`, grouped by direction, kind, their own origin and the counted
+    one where it differs (in that order, so the text does not depend on how the items are
+    numbered; M10-05: an item merged with another site's is not shown as that site's)."""
+    groups: dict[tuple[str, ...], list[Evidence]] = {}
     for e in view.evidence:
         if e.target == target:
-            groups.setdefault((e.direction, e.kind, view.origin_of(e)), []).append(e)
+            counted = view.origin_of(e)
+            merged = (f"counted as {counted}",) if counted != e.origin else ()
+            groups.setdefault((e.direction, e.kind, e.origin, *merged), []).append(e)
     if not groups:
         return "no evidence cites it"
     shown = "; ".join(f"{', '.join(_ids(items))} ({', '.join(key)})"

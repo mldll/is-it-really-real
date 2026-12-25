@@ -496,11 +496,11 @@ def test_ac5_the_label_and_a_claim_status_pass(
     ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     flags = agent_flags(
-        "STAGED_AUTHENTIC_SCENE",
+        "STAGED_REAL_SCENE",
         nearest="OUT_OF_CONTEXT",
         why_new="A real place, a staged flood.",
     )
-    draft = "STAGED_AUTHENTIC_SCENE: E1 shows it. I read C1 as SUPPORTED, not CONTRADICTED.\n"
+    draft = "STAGED_REAL_SCENE: E1 shows it. I read C1 as SUPPORTED, not CONTRADICTED.\n"
     result, _, _ = open_report(ooc_open, tmp_path, capsys, *flags, draft=draft)
     assert result.agent_verdict is not None
     assert result.agent_verdict.new_label

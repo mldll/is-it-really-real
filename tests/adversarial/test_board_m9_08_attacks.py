@@ -209,8 +209,8 @@ def test_the_verdict_words_in_ordinary_case_are_refused(
 )
 def test_the_boards_own_verdict_is_not_denied(words: str, given: ClaimsVerdict) -> None:
     """AC4 and the terms file ("a draft cannot deny the board's own verdict"): the negation of
-    the verdict's own name passes, since the name alone is the right one. A media run has the
-    same gap (`not OUT_OF_CONTEXT`)."""
+    the verdict's own name passed before M9-08's fix, since the name alone is the right one. A media
+    run refuses it since M10-05 (`not OUT_OF_CONTEXT`)."""
     statuses: dict[str, ClaimStatus] = {"C1": given}
     assert claims_wording_violations(words, given, statuses, TERMS)
 

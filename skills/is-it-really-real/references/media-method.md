@@ -305,13 +305,16 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
   `--confidence` (`low`, `medium` or `high`; not for `UNVERIFIED`) and `--verdict-sentence`. A
   strict run refuses each of these flags (exit 2). In an open run, exit 2 means one of these:
   - a flag is missing, contradicts another, or is given where it does not belong;
-  - a new label is an integrity or claim-status name;
+  - a new label is an integrity or claim-status name, or names a verdict or status other than its
+    nearest;
   - `--verdict-sentence` or `--why-new` is empty or over 300 characters once cleaned;
   - the draft names an item that is not on the board or is withdrawn;
   - a decided verdict names no item.
 
   Exit 1: the draft, the sentence or the reason names a verdict other than your nearest and the
-  rules'.
+  rules', gives the rules a verdict that is not theirs, or states a confidence other than the
+  recorded one (yours beside your verdict, the rules' beside theirs). A strict run refuses a wrong
+  confidence and a denial of the board's verdict in the same way.
 
 ## Writing the report
 

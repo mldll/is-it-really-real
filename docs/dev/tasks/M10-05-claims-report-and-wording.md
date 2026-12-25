@@ -1,6 +1,6 @@
 # M10-05: The claims report and the wording check
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0038-rule-decisions-after-claims-mode.md` section 6, `docs/decisions/0035-open-judgement-mode.md`
@@ -79,6 +79,64 @@ rendering old reports again.
 
 ## Decisions
 
+Wording check:
+
+- **"Any claim ID it is tied to"** is read as: the list of IDs right before the word when the tail is a direct tie in
+  the singular (`C1 is`, `C1:`), else every ID of the same line or list item since the last status name; ranges are
+  expanded. Stated cost: "C1 rests on two papers and C2 is SUPPORTED" is read of C2 only, but "with C1 and C2 read, the
+  rules give UNVERIFIED" is read of both and is refused when one has another status. A claim after "unlike" is not read.
+  "C1 is", "C1 alone is", "C1, which is" and "for C1 the status is" are read of C1 only; "while C1 is fine, C2, on
+  place, is CONTRADICTED" is still refused.
+- **Denials** of the board's own verdict are refused in strict runs only, as the claims check does: an open run's text
+  may deny the rules' verdict, which is where the two differ. The everyday words of the name ("isn't out of context") are
+  refused with it. A denial is read inside its own block: a heading "What I could not check" denies nothing below it.
+- **Confidence:** the level beside "confidence" is read whoever's it is, so "the OCR confidence is low" is refused on a
+  `medium` board (stated cost); "high confidence would need two origins" passes. After "the rules give" the level must be
+  the rules' own, also when the agent gives the same verdict at another level. "My confidence" is the agent's. An
+  undecided verdict has no level.
+- **The rules' line** in claims mode also reads "true" and "false". A status given for one claim ("the rules give
+  SUPPORTED for C1") is not read as the verdict.
+- **Labels:** parts are matched also when written without a separator (`AIGENERATED_IMAGE`) or with a digit
+  (`MANIPULATED1`). An integrity name with other separators (`CONFLICT_`) is refused as the name itself is.
+- **`* ` as a list marker** (item 6) also means that "The picture is", a line break and "* authentic" pass, as with `- `.
+- **AC9.** About 2,100 strings of the existing tests, the golden reports and three documents were run through the old
+  and the new functions, with every verdict, status pair and agent verdict. None became accepted. The newly refused ones
+  are the forms of items 6 to 9. One draft that an existing test accepted changed:
+  `test_ac5_the_label_and_a_claim_status_pass` used the label `STAGED_AUTHENTIC_SCENE`, refused by ADR-0038 section 6;
+  it uses `STAGED_REAL_SCENE`.
+
+Report:
+
+- **Private words:** `NotCheckedRow.span` is `UntrustedText | None`, as the field was `UntrustedText`, not `str`.
+- **Direct joins** (item 2): for a supporting item the pairs of the recorded text comparisons and the merges of its own
+  origin; for a contradicting one only the merges (11.5 lets no listed page join a denial). A publisher join counts as
+  "through other pages". Where several listed sites are joined directly, the one the verdict names is kept. An indirect
+  row has `through` (the unlisted origins of its group) and keeps `domain` as the listed site of the group.
+- **Text searches:** `results` is null for `links` (it holds search addresses, no result). An import whose record names no
+  query is listed with a null query. A `factcheck.py` search by picture is not a text search.
+- **Private words in a query** (found in the review): a query with a word of a private span (four letters or more, or a
+  shorter name) that no claim holds is withheld: `query` is null and the row has `"withheld": true`, a key left out
+  otherwise. Another language or a paraphrase is not recognised.
+- **One office:** the line is added to the hint of the claim's `open:` note only, whatever the claim's kind, when
+  exactly one origin counts for and against it together. A claim that only a fact-check rating contradicts gets none: it
+  lacks weight, not an origin (EVIDENCE-RULES 11.6). `board.py verdict` prints one line for all such claims
+  before the notes, so the 25-line summary keeps it.
+- **Files beyond the deliverables:** `board_textmatch.py` (`paired_origins`), `board_rules_claims.py`
+  (`ClaimsCounts.groups`, `rated`, `one_origin`), `report_build.py` (`SEARCH_SCHEMA`); none changes a verdict, score or gate.
+  `docs/EVIDENCE-RULES.md` 8.3 describes the new form of the note's citation.
+
 ## Outcome
 
+The claims report shows a private statement by its ID only, names the listed site an item's own page is joined with (or
+its group), lists the recorded text searches and says when a second source may not exist. The wording check of both modes
+refuses a denied verdict, a wrong confidence, a status that is not that of every claim it is tied to, and a verdict given
+to the rules that is not theirs; a new label may not name another verdict. No verdict, score or gate changed. The two
+B-348 tests lost their xfail marks. The review and the audit found further forms, now covered by tests.
+
 ## Follow-ups
+
+- The `not counted:` notes of `verdict.json` still name the group's first listed domain for an item joined through other
+  pages; only the report names the site its page is joined with.
+- A label such as `NOT_SUPPORTED` with `--nearest SUPPORTED` is accepted: ADR-0038 section 6 allows the nearest's own name
+  as a part, and `NOT` alone is refused only as a whole label. The same holds for `RULES_GIVE_SUPPORTED`.
+- The board accepts one span as a claim and as a `private` entry; the claims table then prints its words.

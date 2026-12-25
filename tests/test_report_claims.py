@@ -205,9 +205,10 @@ def test_ac2_every_section_appears_in_order_when_it_has_content(
     result, markdown, _ = write_report(run, capsys)
     headings = re.findall(r"(?m)^## (.+)$", markdown)
     assert headings == ["Verdict", "Claims", "Not checked", "Sources on network lists", "Evidence",
-                        "Why", "What is missing", "Credits and limits", "Run"]  # fmt: skip
+                        "Text searches", "Why", "What is missing", "Credits and limits",
+                        "Run"]  # fmt: skip
     assert f"“{SPAN_OPINION}” (untrusted): opinion" in markdown
-    assert f"“{SPAN_QUOTE}” (untrusted): about a private person" in markdown
+    assert SPAN_QUOTE not in markdown  # a private statement is named by its ID (M10-05)
     assert [n.reason for n in result.not_checked] == ["opinion", "private"]
 
 

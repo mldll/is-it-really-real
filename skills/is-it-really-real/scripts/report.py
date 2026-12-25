@@ -54,7 +54,10 @@ strict run, with `judgement` and `agent_verdict` added. A decided agent verdict 
 `UNVERIFIED`) needs the draft to name at least one active item (`E<n>`, also as
 `{{quote:E<n>}}`); an unknown or withdrawn `E<n>` is refused. The wording check then refuses a
 verdict other than the agent's nearest and the rules' verdict, in the draft and in the flags' text;
-the new label is allowed and claim-status names are not checked. `answer.md` begins with the
+the new label is allowed and claim-status names are not checked. A new label that names another
+verdict or status than its nearest is refused (exit 2, ADR-0038 section 6), and so is, with the
+wording check's exit code, a verdict given to the rules that is not theirs. In every run a stated
+confidence must be the one recorded beside its verdict (M10-05). `answer.md` begins with the
 agent's verdict and the rules' instead of the board's verdict line. An open run may also state a
 reverse search it left out by choice (M9-01): `--search-skipped chosen` with the agent's reason in
 `--search-skipped-why` (cleaned and checked as the sentence is), shown after the skip notice in
@@ -64,10 +67,10 @@ not evidence that no earlier copy exists.
 Claims-mode runs (ADR-0036, M9-08): `report.json` holds `irr_common.report_claims_model`'s result
 (`board_mode` `claims`; `mode` stays the report mode), and `report.md` its own sections: the run's
 settings and input, the verdict (the agent's first in an open run), the claims with their span,
-status and counted origins, what was not checked, the sources on network lists, evidence, why,
-what is missing, credits and limits, the run. The verdict values are `SUPPORTED`, `CONTRADICTED`
-and `UNVERIFIED`; the flags of an open run work alike with them; `--search-skipped` is refused; a
-wording refusal is exit 2.
+status and counted origins, what was not checked, the sources on network lists, evidence, the
+recorded text searches, why, what is missing, credits and limits, the run. The verdict values are
+`SUPPORTED`, `CONTRADICTED` and `UNVERIFIED`; the flags of an open run work alike with them;
+`--search-skipped` is refused; a wording refusal is exit 2.
 
 Meaning: the report repeats what the board, the verdict and the cited files say; it adds no
 finding and is never cited (`BOARD_OUTPUT_CITED`). In an open run the agent's verdict is the
@@ -90,7 +93,7 @@ from typing import Literal
 import irr_common
 from irr_common import envelope, outputs
 from irr_common.board_model import Board
-from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Verdict
+from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Confidence, Verdict
 from irr_common.board_store import (
     INIT_FILE,
     INIT_SCHEMA,
@@ -132,8 +135,10 @@ from irr_common.report_text import (
     VERDICTS,
     ReportMode,
     SkipReason,
+    StatedLevels,
     VerdictTerms,
     WordingFinding,
+    label_conflict,
     load_verdict_terms,
     seen_text,
     wording_findings,
@@ -303,21 +308,40 @@ def check_mode(mode: ReportMode, text: Path | None, note: Path | None) -> None:
         raise BadInputError(f"this run's report mode is {mode}: --note is taken in noted only")
 
 
+def stated_levels[V: str](
+    rules: V, confidence: Confidence, opened: OpenVerdict[V] | None = None
+) -> StatedLevels:
+    """The confidence the agent's words may state (M10-05): the rules' beside their verdict and,
+    in an open run, the agent's beside its nearest verdict and its label. An undecided verdict
+    has none."""
+    own = frozenset({confidence} - {"none"})
+    by_name: dict[str, frozenset[str]] = {rules: own}
+    if opened is not None:
+        given = frozenset(() if opened.confidence is None else (opened.confidence,))
+        by_name[opened.nearest] = by_name.get(opened.nearest, frozenset()) | given
+        by_name[opened.value] = by_name.get(opened.value, frozenset()) | given
+        return StatedLevels(by_name, own, given)
+    return StatedLevels(by_name, own)
+
+
 def check_wording(
     raw: str,
     prepare: Callable[[str], str],
     terms: VerdictTerms,
     verdict: Verdict,
+    confidence: Confidence,
     statuses: dict[str, ClaimStatus],
     flag: str,
 ) -> None:
     """Refuse (WordingError, exit 1) a draft or note whose words, as the report shows them
-    (`prepare(raw)`), name another verdict than the board's; stderr names each phrase, its line
-    in the file and the rule (G20, M6-15)."""
-    found = wording_findings(raw, prepare, verdict, statuses, terms)
+    (`prepare(raw)`), name another verdict or confidence than the board's; stderr names each
+    phrase, its line in the file and the rule (G20, M6-15)."""
+    stated = stated_levels(verdict, confidence)
+    found = wording_findings(raw, prepare, verdict, statuses, terms, stated=stated)
     if found:
         raise WordingError(
-            f"{flag}: the agent's text names another verdict than the board's ({verdict}); "
+            f"{flag}: the agent's text names another verdict than the board's ({verdict}), "
+            "denies it or states another confidence; "
             f"{len(found)} phrase(s) refused:\n" + "\n".join(f"  {flag} {f.text()}" for f in found),
             hint="rephrase without those words (also a negation is refused), or cite the item "
             "with {{quote:E<n>}}; the board's verdict is stated above the text",
@@ -364,9 +388,10 @@ def _open_text(value: str, flag: str) -> AgentText:
 def check_open_flags[V: str](flags: OpenFlags, words: VerdictWords[V]) -> OpenVerdict[V]:
     """The agent's verdict of an open run from its flags (ADR-0035 section 2), or BadInputError
     (exit 2): `--verdict` and `--verdict-sentence` are required; a new label needs `--nearest`
-    and `--why-new` and may not be an integrity or claim-status name; one of the five takes
-    neither; `--confidence` is required unless the verdict (or its nearest) is `UNVERIFIED`,
-    and refused for it. `words` are the values of the run's mode (a claims run has three,
+    and `--why-new`, may not be an integrity or claim-status name and names no verdict but its
+    nearest (`label_conflict`, M10-05); one of the five takes neither;
+    `--confidence` is required unless the verdict (or its nearest) is `UNVERIFIED`, and refused
+    for it. `words` are the values of the run's mode (a claims run has three,
     M9-08). A valid verdict says the flags fit together, not that it suits the evidence."""
     if flags.verdict is None:
         raise BadInputError(
@@ -407,6 +432,14 @@ def check_open_flags[V: str](flags: OpenFlags, words: VerdictWords[V]) -> OpenVe
     nearest = known if known is not None else words.value(flags.nearest or "")
     if nearest is None:  # argparse takes the values of both modes
         raise BadInputError(f"--nearest must be one of {', '.join(words.values)}")
+    part = label_conflict(value, nearest, load_verdict_terms()) if new_label else None
+    if part is not None:  # ADR-0038 section 6, M10-05
+        raise BadInputError(
+            f"--verdict {value}: a new label may not name a verdict or claim status other than "
+            f"its nearest ({nearest}), nor be one with other separators or a single word of the "
+            f"wording lists; it holds {part}",
+            hint=f"{part}: choose a label without it",
+        )
     confidence: AgentConfidence | None = None
     if nearest == "UNVERIFIED":
         if flags.confidence is not None:
@@ -487,20 +520,30 @@ def check_open_wording(
     terms: VerdictTerms,
     agent_verdict: OpenVerdict[Verdict],
     rules: Verdict,
+    confidence: Confidence,
     statuses: dict[str, ClaimStatus],
     flag: str,
 ) -> None:
     """The open run's wording check (ADR-0035 section 5): refuse (WordingError, exit 1) words
-    naming a verdict other than the agent's nearest and the rules' verdict; the new label passes
-    and claim-status names are not checked."""
+    naming a verdict other than the agent's nearest and the rules' verdict, giving the rules
+    another verdict than theirs, or stating a confidence that is not the one recorded beside its
+    verdict (M10-05); the new label passes and claim-status names are not checked."""
     label = agent_verdict.value if agent_verdict.new_label else None
     found = wording_findings(
-        raw, prepare, agent_verdict.nearest, statuses, terms, also=rules, label=label
+        raw,
+        prepare,
+        agent_verdict.nearest,
+        statuses,
+        terms,
+        also=rules,
+        label=label,
+        stated=stated_levels(rules, confidence, agent_verdict),
     )
     if found:
         raise WordingError(
             f"{flag}: the agent's text names a verdict other than the agent's "
-            f"({agent_verdict.nearest}) and the rules' ({rules}); {len(found)} phrase(s) "
+            f"({agent_verdict.nearest}) and the rules' ({rules}), gives the rules another one or "
+            f"states a confidence other than the recorded; {len(found)} phrase(s) "
             "refused:\n" + "\n".join(f"  {flag} {f.text()}" for f in found),
             hint="rephrase without those words (also a negation is refused), or cite the item "
             "with {{quote:E<n>}}",
@@ -642,6 +685,7 @@ def _run_media(
                 lambda text: clean_draft(text, lambda _: ""),
                 terms,
                 rules,
+                report.confidence,
                 dict(report.claims),
                 "--text",
             )
@@ -660,7 +704,16 @@ def _run_media(
                     else []
                 ),
             ):
-                check_open_wording(words, prepare, terms, opened, rules, dict(report.claims), flag)
+                check_open_wording(
+                    words,
+                    prepare,
+                    terms,
+                    opened,
+                    rules,
+                    report.confidence,
+                    dict(report.claims),
+                    flag,
+                )
         draft = _draft(raw, current.board)
         stored = AgentText(text=draft)
         params["text_sha256"] = sha256_bytes(raw.encode("utf-8"))
@@ -672,6 +725,7 @@ def _run_media(
             lambda text: agent(text, NOTE_CHARS).text,
             terms,
             rules,
+            report.confidence,
             dict(report.claims),
             "--note",
         )
@@ -765,27 +819,37 @@ def check_claims_wording(
     prepare: Callable[[str], str],
     terms: VerdictTerms,
     rules: ClaimsVerdict,
+    confidence: Confidence,
     statuses: Mapping[str, ClaimStatus],
     flag: str,
     opened: OpenVerdict[ClaimsVerdict] | None = None,
 ) -> None:
     """The wording check of a claims-mode run (`claims_wording_violations`): refuse, exit 2 (M9-08,
     acceptance criterion 4), words that name a verdict other than the rules' (and, in an open run,
-    the agent's nearest) or, in a strict run, a claim's status other than the board's."""
+    the agent's nearest) or, in a strict run, a claim's status other than the board's; and, in
+    both, a confidence other than the recorded one (`stated_levels`)."""
     found: list[WordingFinding]
+    stated = stated_levels(rules, confidence, opened)
     if opened is None:
-        found = claims_wording_findings(raw, prepare, rules, statuses, terms)
+        found = claims_wording_findings(raw, prepare, rules, statuses, terms, stated=stated)
         allowed = f"the board's ({rules})"
     else:
         label = opened.value if opened.new_label else None
         found = claims_wording_findings(
-            raw, prepare, opened.nearest, statuses, terms, also=rules, label=label
+            raw,
+            prepare,
+            opened.nearest,
+            statuses,
+            terms,
+            also=rules,
+            label=label,
+            stated=stated,
         )
         allowed = f"the agent's ({opened.nearest}) and the rules' ({rules})"
     if found:
         raise WordingError(
             f"{flag}: the agent's text names a verdict other than {allowed}, or a claim's status "
-            f"other than the board's; {len(found)} phrase(s) refused:\n"
+            f"or confidence other than the recorded; {len(found)} phrase(s) refused:\n"
             + "\n".join(f"  {flag} {f.text()}" for f in found),
             hint='write a claim\'s status as "C1 is <status>", "C1 and C2 are <status>" or in the '
             'claim\'s own table row, and the verdict as "the text is <verdict>"; rephrase '
@@ -824,7 +888,9 @@ def _run_claims(
     params: dict[str, JsonValue] = {}
 
     def check(raw: str, prepare: Callable[[str], str], flag: str) -> None:
-        check_claims_wording(raw, prepare, terms, rules, report.claims, flag, opened)
+        check_claims_wording(
+            raw, prepare, terms, rules, report.confidence, report.claims, flag, opened
+        )
 
     if mode == "agent" and text is not None:  # check_mode: agent always has a text
         raw = read_text_file(text, "--text", AGENT_TEXT_CHARS)
@@ -984,17 +1050,21 @@ def build_parser() -> argparse.ArgumentParser:
             "run refuses these flags (exit 2). The agent's verdict is the agent's judgement: "
             "the board did not derive it, it changes no rule, and it is not evidence that the "
             "media is genuine or false. Open-run exits: 2 a missing, contradictory or misplaced "
-            "flag, a new label that is an integrity or claim-status name, a --why-new or "
+            "flag, a new label that is an integrity or claim-status name or that names a verdict "
+            "or status other than its nearest, a --why-new or "
             "--verdict-sentence that is empty or over 300 characters, a cited item not on the "
             "board or withdrawn, or a decided verdict that names no item, --search-skipped "
             "chosen without --search-skipped-why (or the reason without chosen, or empty or "
             "over 300 characters); 1 a draft, sentence or reason naming a verdict other than "
-            "the agent's nearest and the rules'. In a strict run --search-skipped chosen is exit "
+            "the agent's nearest and the rules', or giving the rules another verdict. In every "
+            "run a confidence stated in these words must be the recorded one (same exit). In "
+            "a strict run --search-skipped chosen is exit "
             "2. A chosen reason is the agent's statement, not evidence that no earlier copy "
             "exists. A claims-mode run (board.py init --mode claims) gets a report on a text: "
             "each claim with its words of the text, its status and the origins counted, what was "
-            "not checked and why, and who lists a cited site as part of an influence network "
-            "(the list's statement, not a finding of this tool). Its verdicts are SUPPORTED, "
+            "not checked and why (a statement about a private person by its ID only), who lists a "
+            "cited site as part of an influence network (the list's statement, not a finding of "
+            "this tool), and the text searches the scripts recorded. Its verdicts are SUPPORTED, "
             "CONTRADICTED and UNVERIFIED: they are about the claims by the cited evidence, not "
             "about the text as a whole, its author or an outlet. There --search-skipped is not "
             "taken, and a draft, note, sentence or reason naming another verdict, or in a strict "

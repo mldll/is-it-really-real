@@ -99,11 +99,14 @@ __all__ = [
     "AGENT_TEXT_CHARS",
     "CLAIM_CHARS",
     "CONTEXT_CHARS",
+    "FACTCHECK_SCHEMA",
     "NOTE_CHARS",
     "QUOTE_CHARS",
     "QUOTING_KINDS",
+    "SEARCH_SCHEMA",
     "URL_CHARS",
     "Built",
+    "RecordReader",
     "agent",
     "build_report",
     "clean",
@@ -127,6 +130,7 @@ FIRSTSEEN_SCHEMA = "irr.firstseen/1"
 INTAKE_SCHEMA = "irr.intake/1"
 REVSEARCH_SCHEMA = "irr.revsearch/1"
 FACTCHECK_SCHEMA = "irr.factcheck/1"
+SEARCH_SCHEMA = "irr.search/1"
 # Rows above `different` (ADR-0019 section 9: a copy has been found).
 COPY_CLASSES = frozenset(CLASS_ORDER[: CLASS_ORDER.index("different")])
 # The scripts that write the records the searches section counts (M6-02 review, C4).
@@ -134,6 +138,7 @@ WRITERS: dict[str, frozenset[str]] = {
     REVSEARCH_SCHEMA: frozenset({"revsearch", "browsersearch"}),
     MATCH_SCHEMA: frozenset({"match"}),
     FACTCHECK_SCHEMA: frozenset({"factcheck"}),
+    SEARCH_SCHEMA: frozenset({"search"}),
 }
 FAILED_STATUSES = frozenset(
     {"blocked", "consent", "timeout", "parse_failed", "unavailable", "text_search"}
@@ -209,7 +214,9 @@ class Built:
 
 
 @dataclass
-class _Reader:
+class RecordReader:
+    """Reads the run's records for a report, as recorded, and keeps a reference to each."""
+
     run: RunDir
     read: dict[str, InputRef] = field(default_factory=dict)
     latest: dict[str, outputs.OutputRecord] = field(default_factory=dict)
@@ -535,7 +542,7 @@ def _mode_status(result: RevsearchResult) -> tuple[Any, SearchStatus]:
 
 
 def _searches(
-    reader: _Reader, skip_reason: SkipReason | None, skip_why: AgentText | None = None
+    reader: RecordReader, skip_reason: SkipReason | None, skip_why: AgentText | None = None
 ) -> SearchesSection:
     """Section 7. `skip_reason` states why no reverse search ran (refused when one ran, required
     when none did); `skip_why` is the agent's reason, given with `chosen` only (M9-01: an open
@@ -606,7 +613,7 @@ def _searches(
     )
 
 
-def _evidence_image(reader: _Reader, current: CurrentVerdict) -> InputRef | None:
+def _evidence_image(reader: RecordReader, current: CurrentVerdict) -> InputRef | None:
     """The picture of `report/evidence.json` when it is the recorded `irr.evidence/1` output
     made from this verdict and every file it names is unchanged, else None."""
     record = reader.latest.get(EVIDENCE_FILE)
@@ -633,7 +640,7 @@ def _evidence_image(reader: _Reader, current: CurrentVerdict) -> InputRef | None
     return doc.result.image
 
 
-def _credits(reader: _Reader, intakes: Iterable[IntakeResult]) -> list[Credit]:
+def _credits(reader: RecordReader, intakes: Iterable[IntakeResult]) -> list[Credit]:
     credits: list[Credit] = []
     if reader.recorded(WEATHER_SCHEMA):
         credits.append(Credit(text=OPEN_METEO_CREDIT, url=OPEN_METEO_URL))
@@ -662,7 +669,7 @@ def build_report(
     (`agent_verdict`, which sets `judgement` open; M8-03). BadInputError (exit 2) for a cited or
     recorded file that cannot be read as cited or recorded, and for a `--search-skipped`
     reason that does not fit the run's searches."""
-    reader = _Reader(run, latest=outputs.latest_records(run))
+    reader = RecordReader(run, latest=outputs.latest_records(run))
     reader.read[current.ref.path] = current.ref
     reader.read[BOARD_FILE] = InputRef(path=BOARD_FILE, sha256=current.board_sha256)
     report = current.verdict.result

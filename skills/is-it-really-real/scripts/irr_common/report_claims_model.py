@@ -46,6 +46,7 @@ __all__ = [
     "NetworkOriginRow",
     "NetworkRow",
     "NotCheckedRow",
+    "TextSearchRow",
 ]
 
 
@@ -79,17 +80,24 @@ class NetworkRow(NetworkSource):
     """A verdict's `NetworkSource`, with `shared`: the item's own site is not the listed one; its
     page only counts as one source with a page of `domain` (near-identical text or a recorded
     merge), so nothing is said to list the item's site. `publisher`: who publishes both the
-    item's site and the one so joined to the listed one (M10-01); absent when that is not so."""
+    item's site and the one so joined to the listed one (M10-01); absent when that is not so.
+
+    `domain` of a shared item is the listed site its own page is joined with directly (M10-05).
+    When it is joined through other pages only, `through` holds the origins of its group, its own
+    among them, and `domain` is a listed site of that group: the item's page need not resemble
+    it."""
 
     shared: bool
     publisher: str | None = None
+    through: list[str] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
-    def _without_absent_publisher(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """A row without a publisher reads as it did before the field existed."""
+    def _without_absent_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A row without a publisher or a group reads as it did before the fields existed."""
         data: dict[str, Any] = handler(self)
-        if data.get("publisher") is None:
-            data.pop("publisher", None)
+        for name in ("publisher", "through"):
+            if not data.get(name):
+                data.pop(name, None)
         return data
 
 
@@ -136,13 +144,42 @@ class ClaimsClaimRow(BaseModel):
 
 
 class NotCheckedRow(BaseModel):
-    """Words of the text the agent made no claim of, and why: a choice, never a finding."""
+    """Words of the text the agent made no claim of, and why: a choice, never a finding. `span`
+    is None for a statement about a private person: its words stay in `board.json` (M10-05)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
-    span: UntrustedText
+    span: UntrustedText | None
     reason: NotCheckedReason
+
+
+class TextSearchRow(BaseModel):
+    """One latest record of a search by text (M10-05): `search.py` (`irr.search/1`) or
+    `factcheck.py` without a picture (`irr.factcheck/1`), by the `tool` that recorded it. `engine`
+    is the one the agent named for an import; `query` and `language` are None where the record holds
+    none. `withheld` (left out when false) marks a query not shown, and then None, because it holds
+    words of a statement about a private person. `results` counts the addresses or reviews recorded,
+    None for `links`, which holds addresses of search pages and no result. A count of 0 says the
+    search returned nothing, not that nothing exists."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    record: str
+    tool: Literal["search", "factcheck"]
+    mode: Literal["links", "api", "import"]
+    engine: str | None
+    query: UntrustedText | None
+    language: str | None
+    results: int | None
+    withheld: bool = False
+
+    @model_serializer(mode="wrap")
+    def _without_false_withheld(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.withheld:
+            data.pop("withheld", None)
+        return data
 
 
 class ClaimsAgentVerdict(BaseModel):
@@ -178,8 +215,9 @@ class ClaimsAgentVerdict(BaseModel):
 class ClaimsReportResult(BaseModel):
     """The report on a text (ADR-0036, M9-08): `mode` is the report mode, `board_mode` says the
     run is a claims run. `network_sources` are the verdict's: who lists a cited site as part of an
-    influence network, never a finding about one page. `agent_verdict` is set exactly when
-    `judgement` is `open`."""
+    influence network, never a finding about one page. `text_searches` are the recorded searches
+    by text, by record and query; a search outside the scripts is in none.
+    `agent_verdict` is set exactly when `judgement` is `open`."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -194,6 +232,7 @@ class ClaimsReportResult(BaseModel):
     network_sources: list[NetworkRow]
     network_origins: list[NetworkOriginRow]
     evidence: list[EvidenceRow]
+    text_searches: list[TextSearchRow]
     why: WhySection
     missing: list[MissingRow]
     credits: list[Credit]
