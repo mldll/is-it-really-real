@@ -166,6 +166,7 @@ class Walk:
             "query": "Riverton flood number of people evacuated",
             "quote": QUOTE,
             "claim reviewed": CLAIMED,
+            "reason": "The review is about an earlier flood.",
             "verdict": "CONTRADICTED",
             "confidence": "medium",
             "sentence": "A listed review and a local report disagree on the figure.",
@@ -191,6 +192,8 @@ class Walk:
         return [self.fill(w, words) for w in words]
 
     def fill(self, word: str, words: list[str]) -> str:
+        if word == "E<n>":  # the last item; the draft names E1
+            return load_board(RunDir.open(self.path)).evidence[-1].id
         if word == "factcheck/factcheck-<sha8>.json":
             return self.records("factcheck/factcheck-*.json", "reviews")[-1]
         if word == "search/search-<sha8>.json":
@@ -367,7 +370,8 @@ def test_the_hard_rules_of_a_text() -> None:
                                   "true", '"Correct attribution" gives no tag',
                                   "that second source is neither the record nor another page "
                                   "that passes it on (step 5)"]),
-        ("Step 8: report", ["Everyday words for another verdict count too, also negated"]),
+        ("Step 8: report", ["Everyday words for another verdict count too, also negated",
+                            "In an open run name no withdrawn item as `E<n>`"]),
         ("Open mode", ["`MISLEADING`", "`MISSING_CONTEXT`", "`SATIRE`", "Nearest",
                        "a review that rates the claim true and rests only on that record is "
                        "one source with it, and with every other such review"]),
@@ -439,14 +443,14 @@ def test_ac4_the_limits_stated_before_are_kept(title: str) -> None:
 
 
 def test_every_fetch_of_imported_addresses_names_their_number() -> None:
-    """Without `--top` the pages after `fetch.DEFAULT_TOP` are left out silently."""
+    """Without `--top` the pages after `fetch.DEFAULT_TOP` are left out, with a warning (M10-04)."""
     for path in (METHOD, SKILL_MD):
         fetches = [ln for ln in claims_commands(path) if "--candidates" in ln]
         assert len(fetches) == 2, path.name
         for line in fetches:
             assert "--top <n>" in line, (path.name, line)
     step = _flat(_section(_text(METHOD), "Step 3: existing fact-checks"))
-    assert f"takes only the first {fetch.DEFAULT_TOP}" in step
+    assert f"takes only the first {fetch.DEFAULT_TOP} and warns how many it left out" in step
 
 
 def test_the_method_does_not_invite_steering_the_verdict() -> None:
@@ -660,3 +664,110 @@ def test_ac5_open_mode_and_what_not_to_do_agree_on_an_offices_own_release() -> N
 def test_skill_md_states_the_source_rule_of_a_text() -> None:
     flat = _flat(_section(_text(SKILL_MD), CLAIMS_SECTION))
     assert "Pages that pass on one record are one source with it, however each is worded" in flat
+
+
+# --- The instructions agree with the scripts (M10-06) ---------------------------------------
+
+
+def test_m10_06_the_strict_answer_of_a_text() -> None:
+    """B-372: what may be added to `report/answer.md`, and the limit for many claims."""
+    answer = _flat(_section(_text(SKILL_MD), "Answer"))
+    for phrase in (
+        "In a strict run the only addition to `report/answer.md` is the link of each source it "
+        "cites, from the report",
+        "`final_url` in the fetch record",
+        'no line "Outside this check"',
+        "eight lines, or two per claim when there are more than four claims",
+    ):
+        assert phrase in answer, phrase
+    media, text = answer.split("For a text the same rules hold", 1)
+    assert "two per claim" not in media, "media mode keeps its limit"
+    assert "use at most eight lines (a bullet or sentence each;" in media
+    assert "two per claim" in text
+
+
+def test_m10_06_step_3_says_what_to_do_when_no_review_is_found() -> None:
+    step = _flat(_section(_text(METHOD), "Step 3: existing fact-checks"))
+    for phrase in (
+        "**No review found:** record nothing on the board",
+        'the report lists it under "Text searches"',
+        "It says nothing about the claim",
+    ):
+        assert phrase in step, phrase
+
+
+def test_m10_06_a_search_without_a_review_is_recorded_and_reported(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """What step 3 says to do: an empty results file with the query. The report lists the search
+    with 0 results, and the board holds nothing for it."""
+    claims = Run(tmp_path, capsys)
+    run, empty = claims.run, tmp_path / "none.txt"
+    empty.write_text("", encoding="utf-8")
+    argv = ["import", "--run", str(run.path), "--results", str(empty)]
+    code, out, err = cli([*argv, "--query", "Riverton evacuated"], capsys, main=factcheck.main)
+    assert code == 0, err
+    assert "reviews imported: 0" in out
+    assert load_board(run).evidence == []
+    claims.verdict()
+    draft = tmp_path / "draft.md"
+    draft.write_text("## What was checked\n\nNo review was found.\n", encoding="utf-8")
+    argv = ["--run", str(run.path), "--text", str(draft), "--verdict", "UNVERIFIED"]
+    argv += ["--verdict-sentence", "No source was found."]
+    code, _, err = cli(argv, capsys, main=report.main)
+    assert code == 0, err
+    result = json.loads((run.path / "report" / "report.json").read_text(encoding="utf-8"))
+    (row,) = result["result"]["text_searches"]
+    assert (row["tool"], row["mode"], row["results"]) == ("factcheck", "import", 0)
+
+
+def test_m10_06_step_6_shows_how_to_withdraw_an_item() -> None:
+    step = _section(_text(METHOD), "Step 6: evidence")
+    commands = [ln for ln in _commands_in(step) if "evidence withdraw" in ln]
+    assert commands == [
+        "uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence withdraw --run <run> --id E<n> "
+        '--why "<reason>"'
+    ]
+    assert "`skip add` (step 2) takes `--reason`" in _flat(step)
+
+
+def test_m10_06_the_agents_own_tools_in_an_open_run() -> None:
+    """B-375: rule 9 points to the sentence, and the sentence is there."""
+    rules = _flat(_section(_text(SKILL_MD), "Hard rules"))
+    assert 'for a text, `references/claims-method.md`, "Open mode")' in rules
+    open_mode = _flat(_section(_text(METHOD), "Open mode"))
+    assert "your own read-only tools" in open_mode
+    assert "find leads: a page counts only after `fetch.py` fetched it" in open_mode
+
+
+def test_m10_06_when_evidence_for_agents_is_read() -> None:
+    when = "before you write claims (step 1 for a picture, step 2 for a text) and before evidence"
+    references = _flat(_section(_text(SKILL_MD), "References"))
+    assert (
+        f"[references/evidence-for-agents.md](references/evidence-for-agents.md): read {when}"
+        in (references)
+    )
+    assert "are for a media run, except `evidence-for-agents.md`" in references
+    head = _flat(_text(REFERENCES / "evidence-for-agents.md").split("## Contents", 1)[0])
+    assert when in head
+    assert "where the two differ, `claims-method.md` holds" in head
+    intro = _flat(_text(METHOD).split("## Contents", 1)[0])
+    assert "`evidence-for-agents.md`" in intro
+    assert "the only reference" not in intro
+
+
+@pytest.mark.parametrize(
+    ("section", "outdated", "now"),
+    [
+        ("Step 3: existing fact-checks", "does not say that it left some out", None),
+        ("Step 3: existing fact-checks", "`--page-pictures 8`", None),
+        ("Step 3: existing fact-checks", "is for media runs", None),
+        ("Step 6: evidence", "prints only the addresses", "its text file"),
+        ("Step 8: report", "cuts long notes", "its last line counts the notes left out"),
+    ],
+)
+def test_m10_06_outdated_sentences_are_gone(section: str, outdated: str, now: str | None) -> None:
+    """What the scripts print since M10-04 (`tests/test_m10_04_script_messages.py`)."""
+    flat = _flat(_section(_text(METHOD), section))
+    assert outdated not in flat
+    assert now is None or now in flat

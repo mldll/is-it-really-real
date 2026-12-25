@@ -3,7 +3,7 @@ and install hints.
 
 `run_tool` runs an argument list (never a shell) with a timeout and a limit on the output it
 keeps, and kills the process (its whole group on POSIX) when either is exceeded.
-`install_hint` gives the install command for a tool on the current platform (ADR-0006).
+`install_hint` says how to install a tool on the current platform (ADR-0006).
 `doctor.py`, `irr_common.metadata`, `keyframes.py` and `irr_common.detectors` (M4-05) use these
 helpers, so every tool call has the same limits.
 
@@ -39,7 +39,7 @@ INSTALL_HINTS = {
         "ffmpeg": "install ffmpeg (includes ffprobe): `brew install ffmpeg`",
     },
     "linux": {
-        "uv": "install uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`",
+        "uv": "install uv: see https://docs.astral.sh/uv/getting-started/installation/",
         "exiftool": "install exiftool: Debian/Ubuntu `sudo apt-get install libimage-exiftool-perl`",
         "ffmpeg": "install ffmpeg (includes ffprobe): Debian/Ubuntu `sudo apt-get install ffmpeg`",
     },
@@ -47,7 +47,8 @@ INSTALL_HINTS = {
 
 
 def install_hint(tool: str, platform: str | None = None) -> str:
-    """The install command for `tool` on `platform` (default: this one); else the Linux one."""
+    """How to install `tool` on `platform` (default: this one; an unknown one gets the Linux hint):
+    a command, or the page that gives it. No hint pipes a download into a shell (M10-06)."""
     return INSTALL_HINTS.get(platform or sys.platform, INSTALL_HINTS["linux"])[tool]
 
 

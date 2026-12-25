@@ -6,8 +6,12 @@ The M4 schemas do not exist yet: tests register stand-ins (`irr.fixture/<n>`, or
 `forget_schema_for_tests`, since `clear_gates_for_tests` removes only `irr.test/*`.
 """
 
+import ast
 import hashlib
+import importlib
 import re
+import sys
+import types
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -241,23 +245,55 @@ def test_detector_family_registration_checks_spelling() -> None:
 # --- AC4: B-094 ------------------------------------------------------------------------------
 
 
-def schemas_without_origin() -> list[str]:
-    """The repository rule (ADR-0021 section 1): production schemas, registered or named by a
-    script's `SCHEMA` constant, that declare neither an origin nor a resolver.
+SCHEMA_NAME_RE = re.compile(r"[A-Z_]*SCHEMA")
+# Production records an item may name but that need neither an origin nor a resolver, with the
+# reason (M10-06, B-378). `test_the_records_without_an_origin_support_nothing` holds the reasons.
+WITHOUT_ORIGIN = {
+    "irr.crop/1": "the record says where a crop was cut; an observed item cites the PNG, whose "
+    "origin is the source picture's, and the board refuses the record as computed, read, "
+    "observed or detector evidence",
+    "irr.textmatch/1": "the board reads it itself to join origins (EVIDENCE-RULES 11.5); it "
+    "states nothing about a claim, and the board refuses it as computed, read, observed or "
+    "detector evidence",
+}
 
-    Excluded: `irr.test/*`; the board's own schemas (never evidence); `irr.doctor/1`, whose
-    envelope is printed, never written into a run (`run_id` null), so it can never be cited."""
+
+def script_schemas(scripts: Path) -> set[str]:
+    """The schemas the scripts in `scripts` name: by a `...SCHEMA` constant of their own, or by
+    one they import from `irr_common`, under whatever name."""
     named: set[str] = set()
-    for script in sorted(SCRIPTS_DIR.glob("*.py")):
+    for script in sorted(scripts.glob("*.py")):
         text = script.read_text(encoding="utf-8")
         named |= set(re.findall(r'^[A-Z_]*SCHEMA = "(irr\.[a-z0-9-]+/[0-9]+)"', text, re.M))
-    assert {"irr.intake/1", "irr.fetch/1", "irr.match/1"} <= named  # the scan still reads scripts
+        for node in ast.walk(ast.parse(text)):
+            if not isinstance(node, ast.ImportFrom) or not (node.module or "").startswith(
+                "irr_common"
+            ):
+                continue
+            module = importlib.import_module(node.module or "")
+            for alias in node.names:
+                if SCHEMA_NAME_RE.fullmatch(alias.name):
+                    named.add(getattr(module, alias.name))
+    return named
+
+
+def schemas_without_origin(scripts: Path = SCRIPTS_DIR) -> list[str]:
+    """The repository rule (ADR-0021 section 1): production schemas, registered or named by a
+    script (`script_schemas`), that declare neither an origin nor a resolver.
+
+    Excluded: `irr.test/*`; the board's own schemas (never evidence); `irr.doctor/1`, whose
+    envelope is printed, never written into a run (`run_id` null), so it can never be cited;
+    the records of `WITHOUT_ORIGIN`, each with its reason."""
+    named = script_schemas(scripts)
+    if scripts == SCRIPTS_DIR:  # the scan still reads scripts, and what they import
+        assert {"irr.intake/1", "irr.fetch/1", "irr.match/1", "irr.textmatch/1"} <= named
     return sorted(
         schema
         for schema in named | set(all_registered_schemas())
         if not schema.startswith(board_gates.TEST_SCHEMA_PREFIX)
         and not schema.startswith(BOARD_SCHEMA_PREFIXES)
         and schema != "irr.doctor/1"
+        and schema not in WITHOUT_ORIGIN
         and declared_origin(schema) is None
         and not has_origin_resolver(schema)
     )
@@ -274,6 +310,42 @@ def test_every_production_schema_declares_an_origin_or_a_resolver(
 ) -> None:
     production(registry)
     assert schemas_without_origin() == []
+
+
+def test_a_schema_that_is_only_imported_is_found(
+    registry: dict[str, list[Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-378: a stub script that names its schema only by an import, as `textmatch.py` does."""
+    production(registry)
+    stub = types.ModuleType("irr_common.stub_model")
+    stub.SCHEMA = "irr.fixture/3"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "irr_common.stub_model", stub)
+    script = tmp_path / "stub.py"
+    for line in ("import SCHEMA", "import SCHEMA as STUB", "import (\n    SCHEMA,\n)"):
+        script.write_text(f"from irr_common.stub_model {line}\n", encoding="utf-8")
+        assert schemas_without_origin(tmp_path) == ["irr.fixture/3"], line
+    script.write_text("from irr_common.crop_model import SCHEMA\n", encoding="utf-8")
+    assert schemas_without_origin(tmp_path) == []
+
+
+@pytest.mark.parametrize("schema", sorted(WITHOUT_ORIGIN))
+def test_the_records_without_an_origin_support_nothing(
+    schema: str, run: RunDir, registry: dict[str, list[Any]]
+) -> None:
+    """The reasons of `WITHOUT_ORIGIN`: still used by a script, still undeclared, and refused as
+    evidence of every kind that could satisfy a gate."""
+    production(registry)
+    assert schema in script_schemas(SCRIPTS_DIR)
+    assert declared_origin(schema) is None
+    assert not has_origin_resolver(schema)
+    write_test_output(run, "out/x.json", {"text": "a quoted string here"}, schema=schema)
+    for fields in (
+        {"kind": "computed", "family": "match", "strength": 20.0},
+        {"kind": "read", "quote": "a quoted string here", "origin": "domain:example.org"},
+        {"kind": "observed"},
+        {"kind": "detector", "target": M},
+    ):
+        refused(run, file="out/x.json", **fields)
 
 
 def test_a_read_item_cannot_quote_a_schema_without_origin_or_resolver(

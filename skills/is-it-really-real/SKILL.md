@@ -58,7 +58,7 @@ When the person's question leaves the mode open, take the part the question is a
    (after `GATES_CHANGED`, citing the re-run script's new record); a new run only when a hint says so.
 9. **Only the named tools.** Use the skill's scripts and the browser and web search steps named here;
    in an open run, also your own read-only tools to find leads (`references/open-mode.md`; for a
-   text, `references/claims-method.md`).
+   text, `references/claims-method.md`, "Open mode").
 
 **For a text (claims mode), also:**
 
@@ -362,13 +362,17 @@ the rules' verdict line of `report/answer.md`, the skip notice and the person ru
 For a text the same rules hold, strict or open (`references/claims-method.md`, "Open mode", in place
 of `open-mode.md`). Give each claim's status; when some claims hold and one does not, say which.
 Say how many statements were not checked (not their words when they are about a private person),
-and link the sources. Never judge the text's author or an outlet. After two runs, answer both
-parts in one message.
+and link the sources. In a strict run the only addition to `report/answer.md` is the link of each
+source it cites, from the report: the page of each item listed for a claim (its address is
+`final_url` in the fetch record, `references/claims-method.md`, "Step 6"); no line "Outside this
+check". The limit is eight lines, or two per claim when there are more than four claims. Never judge
+the text's author or an outlet. After two runs, answer both parts in one message.
 
 ## References
 
 - [references/claims-method.md](references/claims-method.md): only for a text (claims mode), before its step 1; every step in full.
-  It covers a text's open mode too: the references below, `open-mode.md` included, are for a media run.
+  It covers a text's open mode too: the references below, `open-mode.md` included, are for a media run,
+  except `evidence-for-agents.md`.
 - [references/media-method.md](references/media-method.md): read before step 1; every step in full, exit codes, splitting
   and re-running `match.py`, writing the report.
 - [references/open-mode.md](references/open-mode.md): read before step 3 in an open run; the frame, steps, own tools, verdict, answer.
@@ -376,7 +380,7 @@ parts in one message.
   stop test, the three answers, run hygiene, the Google check, keys, the agent's own browser,
   saved pages, fact-check search.
 - [references/reading-results.md](references/reading-results.md): read while reading any script's output: what each field means for the next step.
-- [references/evidence-for-agents.md](references/evidence-for-agents.md): read before step 1 (claims) and step 8; kinds, caps,
-  origins, quotes, families, refusals and violations.
+- [references/evidence-for-agents.md](references/evidence-for-agents.md): read before you write claims (step 1 for a
+  picture, step 2 for a text) and before evidence; kinds, caps, origins, quotes, families, refusals and violations.
 - [references/observation-checklist.md](references/observation-checklist.md): read at step 7; what to look at, crops, the sun vocabulary.
 - [references/detector-plugins.md](references/detector-plugins.md): only when the person names a detector plugin manifest they installed (`aigen.py --detector`).

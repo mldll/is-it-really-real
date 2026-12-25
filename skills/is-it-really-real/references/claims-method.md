@@ -1,9 +1,10 @@
 # Claims method
 
 How to check a text (a post, an article, a forwarded message) in a claims run: every step of
-`SKILL.md`, "Procedure for a text", in full. Read it once before step 1. It is the only
-reference a claims run needs: the others, `open-mode.md` included, are for media runs. In a media
-run none of this applies.
+`SKILL.md`, "Procedure for a text", in full. Read it once before step 1. A claims run needs one
+more reference, `evidence-for-agents.md`, before step 2 and before step 6: the caps, the quotes, and
+what a refusal of `board.py` means. Where the two differ, this file holds. The other references,
+`open-mode.md` included, are for media runs. In a media run none of this applies.
 
 The examples check one invented post: "Officials said 1,200 people were evacuated from Riverton
 on 3 May 2026 after the river flooded the old town overnight. The mayor called it "the worst
@@ -161,12 +162,16 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <re
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json --top <n> --page-pictures 0
 ```
 
-`<n>` is the number of addresses the import printed (its `--top`), or of reviews `api` printed: without `--top`, `fetch.py`
-takes only the first 20 and does not say that it left some out. The rest of the next step
-`factcheck.py` prints (`--page-pictures 8`, `match.py`) is for media runs: a claims run takes no
-pictures (`--page-pictures 0`), since a review counts here by its rating. `fetch.py` refuses a
-`links` record: it holds no pages. A review that cannot be fetched counts for nothing: name it in
-the report's limits.
+`<n>` is the number of addresses the import printed, or of reviews `api` printed; `factcheck.py`
+prints this next step with the number in it. Without `--top`, `fetch.py` takes only the first 20
+and warns how many it left out. A claims run takes no pictures (`--page-pictures 0`), since a
+review counts here by its rating. `fetch.py` refuses a `links` record: it holds no pages. A review
+that cannot be fetched counts for nothing: name it in the report's limits.
+
+**No review found:** record nothing on the board. The search record shows it, and the report lists
+it under "Text searches": when your own web search gave no review page, run `import` once with an
+empty results file and the query. It says nothing about the claim: neither that it holds nor that it
+is false. Go on with step 4.
 
 ## Step 4: lateral search
 
@@ -268,8 +273,9 @@ page ask: how does it know?
 ## Step 6: evidence
 
 One item per finding: `read`, for or against one claim, quoting a fetched page. `fetch.py`
-prints only the addresses. Its record (the path it prints last) holds, for each page, the address
-(`/result/items/<i>/final_url`), the text file (`/result/items/<i>/text/path`) and any reviews
+prints for each page its address, its text file (`text pages/<name>.txt`) and the number of its
+reviews, for the first 15 pages. Its record (the path it prints last) holds them for every page: the address
+(`/result/items/<i>/final_url`), the text file (`/result/items/<i>/text/path`) and the reviews
 (`/result/items/<i>/claim_reviews`), in an order of its own, not that of your results file. Read
 the `.txt`, and copy the quote from it.
 
@@ -297,7 +303,12 @@ make them claims of their own.
 - `inferred` (cap 2) holds your reasoning from records. It satisfies no gate and is no source, but
   it does add weight to the score: never add one to reach a verdict. `observed` and `detector` are
   refused: there is no picture.
-- A wrong item: `board.py evidence withdraw`, then add it again.
+- **A wrong item** is withdrawn, then added again as it should be. The reason is `--why` here;
+  `skip add` (step 2) takes `--reason`, one of four words.
+
+```bash
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence withdraw --run <run> --id E<n> --why "<reason>"
+```
 
 **What the board leaves out,** whatever strength you give: pages of a site on an
 influence-network list (no weight, either way); support from the text's own source or a copy of
@@ -368,13 +379,16 @@ The draft is Markdown, at most 8,000 characters, under these headings:
 2. **What the board decided and why**: the verdict, then each claim with the items that decide it
    (`E1`, `E2`) and what each source states.
 3. **What would settle it**: each `missing:` and `open:` note in plain words, and what evidence
-   would decide the claim. The summary of `verdict` cuts long notes: `report/verdict.json` has them
-   whole. (The report has a section "What is missing" of its own, so do not use that heading.)
+   would decide the claim. `verdict` prints these notes whole; when its summary is full, its last
+   line counts the notes left out, and `report/verdict.json` has them all. (The report has a
+   section "What is missing" of its own, so do not use that heading.)
 4. **Limits**: pages that could not be fetched, a claim with one source, a search without a tool,
    the date of the search.
 
 - Quote page text only as `{{quote:E<n>}}`. It becomes the quote in quotation marks with
   "(E<n>, untrusted page text)" after it, so do not add the item's ID again.
+- In an open run name no withdrawn item as `E<n>`, not even to say that it was withdrawn: the draft
+  is refused (exit 2). The report lists withdrawn items itself.
 - Write a claim's status right after its ID ("C1 is SUPPORTED"), and name no status or verdict
   but the board's: a draft that does is refused (exit 2, with the phrase and its line). Everyday
   words for another verdict count too, also negated ("are false", "not false"); "true of all
@@ -391,6 +405,9 @@ The draft is Markdown, at most 8,000 characters, under these headings:
 In an open run (`judgement` `open`) the board's verdict stays as it is, and you give your own
 beside it. Steps 0-2 and 6-8 are fixed. Steps 3-5 are yours to order, repeat or cut short; name
 in "What was checked" what you left out. The board still withholds a status without step 5.
+
+**Your own tools:** here your own read-only tools (your web search, a browser tool as step 3 allows)
+may find leads: a page counts only after `fetch.py` fetched it, and only its fetched text is quoted.
 
 Your verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`, with a confidence and one
 sentence (leave `--confidence` out when the verdict, or the nearest of a label, is `UNVERIFIED`:

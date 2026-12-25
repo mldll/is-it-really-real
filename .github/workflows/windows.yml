@@ -66,7 +66,7 @@ jobs:
           done
       - name: Test (offline)
         # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
-        # `-n auto` runs one pytest-xdist worker per core: the same results as one process (M9-02).
+        # `-n auto` runs one pytest-xdist worker per core (ADR-0037, decision 2).
         env:
           IRR_REQUIRE_TOOLS: "1"
         run: uv run --frozen pytest -q -n auto

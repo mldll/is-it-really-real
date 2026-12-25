@@ -7,6 +7,10 @@
   M9-02 measurement
 - Amends: [ADR-0024](0024-ci-modes-and-local-gate.md) decision 8 (the release checks run Linux and native Windows
   on Python 3.14 alone); [ADR-0006](0006-windows-runtime-support.md) (the Windows suite runs on one version)
+- Note, 2026-12-25 (M10-06, decided by the maintainer on 2026-12-24): the one-process figure below, 3479 s, was
+  measured in the release checks before M9-02 (M8-98), a few commits earlier. The one-process run of M9-02 itself was
+  stopped at 53 %. So "on one commit" and "with the same results" (Context, and the last alternative) are not shown for
+  the whole suite. The decision stands; the text below is as it was accepted.
 
 ## Context
 
