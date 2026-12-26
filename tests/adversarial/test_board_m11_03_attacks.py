@@ -2,7 +2,8 @@
 copies on the UK Government Web Archive, Arquivo.pt's extracted text, Jina Reader and Wikiwix.
 
 A passing test is an attack that held; those before "Attacks that held" succeeded in the audit and
-were fixed. Each docstring names the rule it attacks. Addresses are recorded as `fetch.py` records them (`urlforms.ascii_url`).
+were fixed. Each docstring names the rule it attacks. Addresses are
+recorded as `fetch.py` records them (`urlforms.ascii_url`).
 """
 
 from pathlib import Path
