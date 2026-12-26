@@ -447,6 +447,19 @@ def test_the_report_says_that_one_office_stands_alone(tmp_path: Path, capsys: Ca
     assert "at least two independent origins, with" not in markdown
 
 
+@pytest.mark.parametrize(("strength", "alone"), [(1.0, True), (1.4, False)])
+def test_a_page_without_weight_confirms_nothing(
+    tmp_path: Path, capsys: Capsys, strength: float, alone: bool
+) -> None:
+    """The method gives a page that only passes the record on strength 1."""
+    run = Run(tmp_path, capsys)
+    run.quote()
+    second(run, strength)
+    run.verdict()
+    out = ok(["verdict", "--run", str(run.run.path)], capsys)
+    assert ("nobody else confirmed" in out) is alone
+
+
 def second_source(run: Run) -> None:
     second(run)
 

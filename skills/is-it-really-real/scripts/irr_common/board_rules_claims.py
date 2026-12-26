@@ -1079,6 +1079,7 @@ def _alone(view: _View, path: _OfficePath, claim: str, weightless: Collection[st
         and e.direction == "supports"
         and e.id not in records
         and e.id not in weightless
+        and e.strength > 1  # 1 is no weight: a page that only passes the record on
         and e.origin != path.items[0].origin
         for e in view.evidence
     )

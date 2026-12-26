@@ -248,6 +248,13 @@ def test_a_span_that_cuts_a_number_has_no_record() -> None:
     assert holds_figures(page, "200 persons", twice, "200 people left", [])
 
 
+@pytest.mark.parametrize("gap", ["", " ", "\u00a0", "\u2009"])
+def test_a_fraction_beside_a_number_makes_it_another(gap: str) -> None:
+    said = "The rate was 3 per cent"
+    quote = f"The rate was 3{gap}\u00bd per cent"
+    assert not holds_figures(f"{quote} of all.", quote, said, said, [])
+
+
 @pytest.mark.parametrize("gap", ["\n", "\r\n", "\t", "  ", " \n ", "\u2028", "\u00a0\u00a0"])
 def test_a_wider_gap_joins_no_digits(gap: str) -> None:
     page = f"Region 1{gap}200 persons"

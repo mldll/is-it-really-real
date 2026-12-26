@@ -773,6 +773,7 @@ def test_every_note_has_one_hint_and_every_line_is_true(seed: int) -> None:
             counted = {
                 e.origin for e in board.evidence
                 if e.target == cid and e.direction == "supports" and e.id not in counts.weightless
+                and e.strength > 1
             }  # fmt: skip
             lines[alone.sole] += 1
             assert alone.sole == (len(counted) == 1), (cid, counted, alone)

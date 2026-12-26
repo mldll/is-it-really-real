@@ -199,14 +199,16 @@ def _figure_places(text: str) -> list[tuple[int, int, str]]:
 
 
 def _marked(text: str, place: tuple[int, int, str]) -> bool:
-    beside = text[max(place[0] - 1, 0) : place[0]] + text[place[1] : place[1] + 1]
+    after = text[place[1] : place[1] + 2]
+    beside = text[max(place[0] - 1, 0) : place[0]] + after.removeprefix(" ")[:1]
     return any(unicodedata.category(char) == "No" for char in beside)
 
 
 def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
     text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
-    or a raised digit at its edge (`3\u00bd`) is another number, so its digits count as cut."""
+    or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, so its digits count as
+    cut."""
     marked, places = quote_places(text, words)
     if not places:
         return []
