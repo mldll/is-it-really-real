@@ -69,3 +69,4 @@ Each with the reason it was not chosen.
 | [0036](0036-claims-mode.md) | Claims mode: text claims of a post or article, claims tied to their words, influence-network and copied-text origins, claims-mode gates and verdicts | accepted |
 | [0037](0037-one-python-version.md) | One Python version, 3.14, for running and testing: `requires-python = "==3.14.*"`, Linux and Windows tested on 3.14 alone, Windows with `pytest -n auto` | accepted |
 | [0038](0038-rule-decisions-after-claims-mode.md) | Rule decisions after claims mode: one fact-checker entry is one origin, a "false" rating of a fakery claim gives no tag, names with `ß`, translated copies that hide the site, new labels | accepted |
+| [0039](0039-claims-mode-extended.md) | Claims mode, extended: a listed statistics office supports its own figure alone, the text of a PDF, more archive and proxy forms, no comparison of short texts, a statement about a private person is never a claim | accepted |
