@@ -634,5 +634,5 @@ in `open-b`, a claim of bench-dev-0019 rests on two sites of the United Nations,
 service.
 
 **Pages that could not be read.** Of 338 fetches in the 30 runs (215 different addresses), 36 were refused (403) and 7
-met a PDF file (3 files), which the skill does not read. One of these files kept a figure of bench-dev-0010 undecided in
+met a PDF file (3 files), which the skill did not read then. One of these files kept a figure of bench-dev-0010 undecided in
 every run.

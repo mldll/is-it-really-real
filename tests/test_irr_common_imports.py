@@ -15,7 +15,8 @@ models `irr_common.context_model` (M5-01, M5-02) import pydantic only and `irr_c
 (M5-02) the standard library only; `irr_common.openmeteo` imports the
 HTTP client and is loaded by `context.py` only, never by the board. The crop model
 `irr_common.crop_model` (M6-07) and the text comparison model `irr_common.textmatch_model`
-(M9-06) import pydantic only.
+(M9-06) import pydantic only. pypdfium2 added by M11-02, in `irr_common.pdf_text` only, whose
+child process alone loads it.
 """
 
 import ast
@@ -38,6 +39,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "forensics.py": {"cv2", "numpy", "PIL"},  # forensics.py only; board.py never loads it
     "watermark.py": {"cv2", "numpy"},  # aigen.py only; board.py never loads it
     "browser.py": {"playwright"},  # browsersearch.py only, imported inside launch (M3-15)
+    "pdf_text.py": {"pypdfium2"},  # fetch.py only, imported in its child process (M11-02)
     "evidence_draw.py": {"PIL"},  # evidence.py only; board.py never loads it (M6-03)
 }
 PYDANTIC_ONLY = (

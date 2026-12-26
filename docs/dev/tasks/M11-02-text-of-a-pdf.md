@@ -1,6 +1,6 @@
 # M11-02: The text of a PDF
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 2, `docs/SCRIPT-CONTRACT.md`, `scripts/fetch.py` (`Fetcher.fetch`,
@@ -58,6 +58,42 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 
 ## Decisions
 
+- **Version 5.16.1**, not 5.16.0: it was out on 2026-12-26 and every test passes with it (`pyproject.toml`,
+  `docs/DATA-SOURCES.md`).
+- **Transparent groups.** Text in a form XObject that is drawn fully transparent counts as transparent, although PDFium
+  reports the text itself as opaque (`irr_common/pdf_text.py`, `_unpainted`).
+- **Hidden text objects are switched off before PDFium reads the text** (review): dropping their characters afterwards glued
+  the visible ones around them ("12", hidden, "000" read "12000") and lost a visible line drawn over an identical hidden one.
+- **Type 3 fonts** are measured by the font's largest glyph on the page (half a point at least), since their font size says nothing about their
+  size on the page (review).
+- **2 GiB of memory** for the child on Linux (review: 600 KB unpacked to 4 GB); macOS may refuse the limit, Windows has only
+  the time limit.
+- **"Outside the crop box"** means that the centre of the character's box is outside, so a line of which only a sliver
+  reaches the page is dropped. The crop box is the one the page inherits, cut to the media box.
+- **"Size on the page"** is the smaller of the glyph's two scales, so text squeezed flat is dropped too.
+- **`text` is null** for `pdf_no_visible_text` and `pdf_unreadable`: no `.txt` is written, so there is nothing to quote. The text
+  limit reuses the note of web pages, "visible text cut at 1,000,000 characters".
+- **A web page that names `%PDF-`** in its first 1024 bytes stays a web page: HTML markup before the marker decides
+  (`fetch.py`, `is_pdf`; review: any markup, not a list of tags).
+- **Dates:** the server's `Last-Modified` is kept, as for pages; the PDF's own dates are not read.
+- `is_claims_run` moved from `factcheck.py` to `irr_common/board_store.py`, since `fetch.py` asks the same.
+
 ## Outcome
 
+- In a claims run `fetch.py` stores a PDF's visible text beside the file; it can be quoted, compared and set as the input like
+  the text of a web page. Media runs and runs without a board refuse PDFs as before.
+- The work and its caller are in `irr_common/pdf_text.py`: PDFium in a child process, with the spec's limits and one on memory.
+- Fixtures are written at test time by `tests/fixtures/pdf_fixtures.py`; no binary is committed.
+- Deviations: version 5.16.1, and hidden text is switched off before the page is read instead of dropped afterwards (Decisions).
+- Not run: the `windows` workflow (criterion 7), which runs with the release checks (M11-90).
+
 ## Follow-ups
+
+- Windows: the test of a hanging child does not check there that no process is left (criterion 4 is checked on Linux);
+  look once on Windows with the release checks - by: M11-90
+- A look at real PDFs from statistics offices and at older TeX files (Type 3 fonts), with the pilot - by: M11-90
+- Text cut away by a clipping path or a mask, and text on a hidden layer, is kept (stated limits); drop it if the pilot meets
+  such a file - by: M11-99
+- Type 3 fonts, rare or crafted (review): a decimal point under about 4.7 pt that is the only glyph of its font on the page is
+  lost ("3.5" reads "3 5"); one large glyph lets tiny text of the same font through; a font whose own matrix is uneven is
+  misjudged; text of about 0.7-1 pt is kept. Look for them in the older TeX files and tighten if met - by: M11-90

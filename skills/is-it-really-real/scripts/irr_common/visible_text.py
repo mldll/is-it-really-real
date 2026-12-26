@@ -428,14 +428,15 @@ class _Parser(HTMLParser):
         super().close()
         if self._title is not None and self.facts.title is None:
             self.facts.title = "".join(self._title)
-        self.facts.text = _lines(self._parts)
-        self.facts.content_text = _lines(self._content)
+        self.facts.text = clean_lines("".join(self._parts))
+        self.facts.content_text = clean_lines("".join(self._content))
 
 
-def _lines(parts: list[str]) -> str:
-    """The parts as lines: invisible characters removed, whitespace collapsed, no empty line."""
+def clean_lines(text: str) -> str:
+    """`text` as every page text is stored: invisible characters removed, the whitespace of each
+    line collapsed, no empty line."""
     lines = []
-    for line in strip_invisible("".join(parts), multiline=True).split("\n"):
+    for line in strip_invisible(text, multiline=True).split("\n"):
         collapsed = " ".join(line.split())
         if collapsed:
             lines.append(collapsed)
