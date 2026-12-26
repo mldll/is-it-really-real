@@ -90,8 +90,8 @@ the real-data validation, and links the document that states it. A limitation us
   counts as supported when a quoted page of a listed office shows every figure of the claim's words
   and no cited source contradicts it. An office can be wrong or under pressure. The rules compare
   the digits, not the period, the unit, the place or the definition: that reading is the agent's.
-  Two numbers that a page sets side by side in one line can be read as one, since the stored text
-  keeps only line breaks. The report says when a claim rests on one office
+  Two numbers that a page sets side by side in one line, or a number and its raised note mark, can
+  be read as one, since the stored text keeps only line breaks. The report says when a claim rests on one office
   ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
 - **The list of statistics offices is short and dated.** It holds the addresses of the offices of
   a fixed membership on the day they were read. A page on another address of an office, a figure

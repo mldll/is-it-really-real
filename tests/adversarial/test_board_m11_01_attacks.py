@@ -626,6 +626,7 @@ def test_a_requested_figure_in_another_spelling_is_the_requesters(
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="stated limit (11.5 and LIMITATIONS, decided by the maintainer on 2026-12-26): fetch.py "
     "stores every gap inside a line as one space and a raised mark as a digit, so only a line "
     "break of a fetched page keeps two numbers apart",
@@ -750,8 +751,8 @@ def test_a_changed_input_text_gives_no_record(change: str, tmp_path: Path, capsy
 
 @pytest.mark.parametrize("seed", range(3))
 def test_every_note_has_one_hint_and_every_line_is_true(seed: int) -> None:
-    """The hint table's own rule (one row per form of note), and 11.6 ("as its one source when
-    nothing else counted supports it, else that the other evidence is not enough without it"), on
+    """The hint table's own rule (one row per form of note), and 11.6 ("as its one source when no
+    other item with weight supports it, else that the evidence is not enough without it"), on
     random boards, some with an uncompared page."""
     rng = random.Random(seed)
     lines = {True: 0, False: 0}

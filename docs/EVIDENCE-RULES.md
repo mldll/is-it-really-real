@@ -1481,25 +1481,26 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     holds one at least that is no year: with "1,200 people on 3 May" a quote of the date alone
     gives no tag. (2) Figures are read where the words stand, the quote's in the page's text and
     the span's in the checked text, and only **whole** ones count: `1,200` cut out of `1,200,000`
-    is no figure of the page, `3` of `3½` or `3 ½` is none either, and a span that cuts a number has no
-    record. A line break, a tab or a wider gap than one space joins no digits, though a quote reads
-    over it. (3) A figure that the page's addresses (requested, redirected, final) hold in a part
-    the echo rule reads (section 4: the query, the fragment, `;` parameters, the path after a
-    search route) is the requester's and does not count, however it is spelled there (`1,200.00`,
-    `0001200`, over two query parameters); nor does any figure when such a part holds a value recorded as
-    `REDACTED`. A year in an address picks the period and takes nothing away. Another path segment
-    is not read, the stated gap of the echo rule, and a number that the page prints in another form
-    than the address (`1200` as "1,200.00" or "1.2 thousand") is not recognised.
+    is no figure of the page, `3` of `3½` or `3 ½` is none either, and a span that cuts a number
+    has no record. A line break, a tab or a wider gap than one space joins no digits, though a
+    quote reads over it. (3) A figure that the page's addresses (requested, redirected, final)
+    hold in a part the echo rule reads (section 4: the query, the fragment, `;` parameters, the
+    path after a search route) is the requester's and does not count, however it is spelled there
+    (`1,200.00`, `0001200`, over two query parameters); nor does any figure when such a part holds
+    a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and takes
+    nothing away; a span's `1,950` is a number there, its `1950` a year (a stated gap). Another
+    path segment is not read, the stated gap of the echo rule, and a number that the page prints
+    in another form than the address (`1200` as "1,200.00" or "1.2 thousand") is not recognised.
   - *Its limits.* The comparison can only withhold the tag: equal digits are not equal numbers
     (`1,234` and `12,34`), and a quote with the right digits for another period, unit, place or
     definition passes the board, so the agent must see it. The span decides which figures are
     compared: over words without the claim's number it compares what they hold, and the report
     prints the span beside the claim. `fetch.py` stores every gap inside a line as one space and a
-    raised mark as a digit, so on a fetched page only a line break keeps two numbers apart: "Week 1"
-    and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note mark 1 as `1201`
-    (the cells of an ordinary table are lines of their own). A tab of the checked text is stored as
-    a space too. For the same reason the tag is withheld
-    where a year and a number stand one space apart ("2026 389,200" is read as one figure).
+    raised mark as a digit, so on a fetched page only a line break keeps two numbers apart: "Week
+    1" and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note mark 1 as
+    `1201` (the cells of an ordinary table are lines of their own). A tab of the checked text is
+    stored as a space too. For the same reason the tag is withheld where a year and a number stand
+    one space apart ("2026 389,200" is read as one figure).
   - *Its place.* The tag counts in one place only, the second way to `SUPPORTED` of 11.6. On a
     contradicting item the item counts by its `SOURCE_QUOTED`, as any page's. The tag gets no
     `not counted:` note of its own, since the note on `SOURCE_QUOTED` covers the item.

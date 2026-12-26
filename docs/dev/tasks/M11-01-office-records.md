@@ -46,7 +46,7 @@ without `www.`. With a `path`, the URL's path must be that path or go on after i
 
 *Figures* are the runs of digits of a text, in any script's decimal digits, with single separators between digits removed (`.`,
 `,`, `'`, `’`, space, no-break and thin space): `3.7` and `3,7` are both `37`; `389,200` and `389 200` are both `389200`. A run of
-exactly four digits from 1900 to 2099 is a year and does not count. A span with no figure left ("two million") gives no tag. The
+exactly four digits from 1900 to 2099 is a year and never enough alone (see "Decisions"). A span with no figure left ("two million") gives no tag. The
 comparison can only withhold the tag; that two figures are equal does not say that they mean the same.
 
 **The rule (11.6).** `SUPPORTED` also holds for a claim `C` of kind `number` when `score(C) >= T`, a supporting gate item for `C`
@@ -105,10 +105,11 @@ data files.
 - **A narrow no-break space** (U+202F) separates digits like the thin space: several offices write it.
 - **The year test runs after the separators are removed**, as the spec defines a run, so `2,026` is read as a year too.
 - **What a figure of the quote is** (decided by the maintainer on 2026-12-26, after the audit; ADR-0039 section 1 and
-  EVIDENCE-RULES 11.5): the quote holds every figure of the span, years too, and one that is no year; only whole figures count, read where the words stand
-  in the page and in the checked text; a figure in the search words or parameters of the page's addresses does not count.
-- **Gaps inside a line are a stated limit** (decided by the maintainer on 2026-12-26): `fetch.py` stores each as one space, so
-  "Week 1" and "200" in one line of a `<pre>` table read as 1200; four strict xfails hold the cases.
+  EVIDENCE-RULES 11.5): the quote holds every figure of the span, years too, and one that is no year; only whole figures
+  count, read where the words stand in the page and in the checked text; a figure in the search words or parameters of the
+  page's addresses does not count, except a plain year (`2026`; a span's `1,950` is a number).
+- **Gaps inside a line are a stated limit** (decided by the maintainer on 2026-12-26): `fetch.py` stores each as one space,
+  so "Week 1" and "200" in one line of a `<pre>` table read as 1200; four strict xfails hold the cases.
 - **A line for a claim with other support:** "nobody else confirmed it" stands only where no other item with weight supports
   the claim. Else the line says that the evidence is not enough without the office's record, and names every such record.
 - **An open office path needs no second origin**, so `ONE_OFFICE_LINE` and the hint for two sources stay away from it; its

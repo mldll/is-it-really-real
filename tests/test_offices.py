@@ -286,6 +286,23 @@ def test_a_figure_of_the_request_does_not_count(url: str, held: bool) -> None:
     assert holds_figures(PAGE, "1,200 persons", text, text, ["https://ssb.no/", url]) is held
 
 
+@pytest.mark.parametrize(
+    ("number", "url", "held"),
+    [
+        ("2026", "https://www.ssb.no/en/x?year=2026", True),  # it picks the period
+        ("1950", "https://www.ssb.no/en/x?q=1950", True),  # the stated gap
+        ("1,950", "https://www.ssb.no/en/x?q=1950", False),
+        ("1 950", "https://www.ssb.no/en/x?q=1,950", False),
+        ("1,950", "https://www.ssb.no/en/x?q=1951", True),
+    ],
+)
+def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held: bool) -> None:
+    """Decided by the maintainer on 2026-12-26 (EVIDENCE-RULES 11.5)."""
+    said = f"85 homes and {number} people"
+    page = f"In all {said} were hit."
+    assert holds_figures(page, said, said, said, [url]) is held
+
+
 def test_ac6_the_same_digits_are_the_same_figure_by_design() -> None:
     assert figures("1,234") == figures("12,34") == {"1234"}
     assert "by design" in " ".join((figures.__doc__ or "").split())

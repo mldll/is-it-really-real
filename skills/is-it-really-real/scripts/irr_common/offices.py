@@ -184,8 +184,8 @@ def figures(text: str) -> frozenset[str]:
     Two texts with a common figure hold the same digits, not the same number: `1,234` and `12,34`
     are equal here, by design, as are a value and its negative, or 3 % and "3 regions". Two numbers
     with one separator between them ("in 2026 389,200 people") read as one. A number in words
-    ("two million") is no figure. The comparison is for withholding a tag, never for giving
-    weight.
+    ("two million") is no figure. The board does not call this: `holds_figures` reads figures the
+    same way, but where they stand in a longer text.
     """
     return frozenset(run for _, _, run in _figure_places(text) if not _YEAR_RE.fullmatch(run))
 
@@ -204,7 +204,7 @@ def _marked(text: str, place: tuple[int, int, str]) -> bool:
     return any(unicodedata.category(char) == "No" for char in beside)
 
 
-def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
+def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str]], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
     text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
     or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, so its digits count as
@@ -218,8 +218,7 @@ def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
         first = bisect_right(numbers, start, key=itemgetter(1))
         touched = numbers[first : bisect_left(numbers, end, key=itemgetter(0))]
         inside = [n for n in touched if n[0] >= start and n[1] <= end and not _marked(marked, n)]
-        whole = frozenset(run for _, _, run in inside)
-        found.append((whole, len(inside) < len(touched)))
+        found.append((inside, len(inside) < len(touched)))
     return found
 
 
@@ -256,15 +255,19 @@ def holds_figures(
       digits never join them;
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
       search words or parameters is the requester's, and does not count, however it is spelled
-      there (a year in an address is no such figure: it picks the period); with a value that was
+      there; a plain year in an address (`2026`, not `1,950`) picks the period and does not count
+      as one; with a value that was
       left out of the record as a secret nobody can tell, so none does.
 
     False for a span without a figure but years. True says that the page shows the same digits,
     not that they mean the same (`figures`)."""
     needed = [
-        (whole, numbers)
+        (
+            {run for _, _, run in whole},
+            {run for start, end, run in whole if end - start != 4 or not _YEAR_RE.fullmatch(run)},
+        )
         for whole, cut in _whole_figures(checked, span)
-        if not cut and (numbers := [n for n in whole if not _YEAR_RE.fullmatch(n)])
+        if not cut and any(not _YEAR_RE.fullmatch(run) for _, _, run in whole)
     ]
     if not needed:
         return False
@@ -272,7 +275,7 @@ def holds_figures(
     if any(REDACTED_VALUE in part for part in parts):
         return False
     digits = [re.findall("[0-9]+", "".join(map(_ascii_digit, part))) for part in parts]
-    held = [whole for whole, _ in _whole_figures(page, quote)]
+    held = [{run for _, _, run in whole} for whole, _ in _whole_figures(page, quote)]
     return any(
         want <= have and not any(_requested(figure, digits) for figure in numbers)
         for want, numbers in needed

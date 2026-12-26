@@ -123,8 +123,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the new
 - **`quote`** names who said what: the claim is that they said it, not that it is right. When
   the text also relies on what was said, that is a claim of its own.
 - **`number`** names the figure, what it counts and its period or date. Let its `--span` hold the
-  one figure, without a day, a year or a second figure: a statistics office's page counts alone only when
-  the quote holds every figure of the span (step 6).
+  one figure, without a day, a year or a second figure: a statistics office's page counts alone
+  only when the quote holds every figure of the span (step 6).
 - **`event`**, **`time`** (`--start`, `--end`), **`place`** (`--name`, or `--lat --lon
   --radius-m`), and `other` for the rest.
 - **Implied claims count:** cite the sentence that implies it. A reason is a claim of its own when
@@ -318,7 +318,8 @@ search word, a parameter) does not count: open a page of the office that states 
 - the **place** (the country, the euro area or the EU, the region);
 - the **definition** (what is counted: the unemployed by which measure, deaths of what);
 - the **number itself**: in a table row a label and its value ("Week 1" and "200") can stand one
-  space apart in the stored text, and the board then reads 1200.
+  space apart in the stored text, and the board then reads 1200; a raised note mark becomes a
+  digit of its number (`120` with note 1 is stored as 1201).
 
 When one of them differs, or the page does not say, the page does not support the claim: leave it
 out, or cite it against the claim if it denies it.
