@@ -6,6 +6,8 @@ Pages are fetched by `fetch.py` from a scripted site (no network); every text on
 """
 
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,9 @@ from irr_common.board_store import load_board
 from irr_common.envelope import Envelope
 from irr_common.report_claims_model import ClaimsReportResult
 from irr_common.report_text import (
+    CLAIMS_MISSING_HINTS,
     CLAIMS_OFFICE_SENTENCE,
+    OFFICE_NEEDED_LINE,
     OFFICE_RECORD_LINE,
     ONE_OFFICE_LINE,
 )
@@ -60,6 +64,7 @@ DENIAL = (
     "we asked where the larger number in the posts had come from, and removed its own notice "
     "from the website later that evening without giving a reason."
 )
+STRICT = ("--judgement", "strict", "--report", "strict")
 DENIED = "The shelter lists show 85 households in all"
 
 
@@ -160,12 +165,12 @@ def test_ac1_one_office_supports_its_own_figure(
 
 
 def test_ac1_a_heavy_record_stays_medium(tmp_path: Path, capsys: Capsys) -> None:
-    run = Run(tmp_path, capsys)
-    run.quote(strength=10)
-    # Weight of another kind lifts the ratio to 100 or more, not the confidence.
-    _, text = fetch_url(run.run, tmp_path, OFFICE, page(body=RECORD))
-    ok(read_argv(run.run, text, QUOTE, kind="inferred", strength=2), capsys)
+    """A likelihood ratio of 100, where two origins would give `high`."""
+    run = Run(tmp_path, capsys, "--url", "https://www.ssb.no/en/news/post")
+    run.quote()
+    second(run)
     found = run.verdict()
+    assert found.scores["C1"] >= 4.6  # ln 100
     assert outcome(found) == ("SUPPORTED", "medium")
 
 
@@ -220,7 +225,7 @@ def test_ac2_a_year_is_no_common_figure(tmp_path: Path, capsys: Capsys) -> None:
 
 
 def test_ac2_a_score_below_the_threshold(tmp_path: Path, capsys: Capsys) -> None:
-    run = Run(tmp_path, capsys)
+    run = Run(tmp_path, capsys, *STRICT)
     run.quote(strength=9)
     assert run.tags() == [BOTH]
     found = run.verdict()
@@ -228,6 +233,19 @@ def test_ac2_a_score_below_the_threshold(tmp_path: Path, capsys: Capsys) -> None
     [missing] = [n for n in found.notes if n.startswith("missing: SUPPORTED")]
     assert "likelihood ratio >= 10" in missing
     assert "two distinct canonical origins" not in missing  # a second one is not needed
+    assert "for a statistics office's own record (E1)" in missing
+    assert_no_second_source_is_asked_for(run, capsys)
+
+
+def assert_no_second_source_is_asked_for(run: Run, capsys: Capsys) -> None:
+    """Neither `verdict` nor the report says that this claim lacks a second origin: it does not."""
+    assert ONE_OFFICE_LINE not in ok(["verdict", "--run", str(run.run.path)], capsys)
+    result, markdown, _ = write_report(run.run, capsys)
+    assert ONE_OFFICE_LINE not in markdown
+    assert result.missing
+    assert not [m for m in result.missing if "wo independent sources that state" in m.hint]
+    for row in result.missing:
+        assert len([p for p, _ in CLAIMS_MISSING_HINTS if re.search(p, row.note)]) == 1, row.note
 
 
 def test_ac2_a_strength_below_the_gate_floor(tmp_path: Path, capsys: Capsys) -> None:
@@ -248,16 +266,17 @@ def test_ac2_a_contradicting_gate_item_closes_the_path(
     run.deny(strength=1.5)
     found = run.verdict()
     assert outcome(found) == ("UNVERIFIED", "none")
-    assert [n for n in found.notes if "E1, is not enough alone while E2 contradicts" in n] or extra
+    assert [n for n in found.notes if "E1, is not enough alone while E2 contradicts" in n]
 
 
 def test_ac2_an_uncompared_page_withholds_the_status(tmp_path: Path, capsys: Capsys) -> None:
-    run = Run(tmp_path, capsys)
+    run = Run(tmp_path, capsys, *STRICT)
     run.quote()
     found = verdict(run.run, capsys)
     assert outcome(found) == ("UNVERIFIED", "none")
     [missing] = [n for n in found.notes if n.startswith("missing: SUPPORTED")]
     assert missing.endswith("run textmatch.py")
+    assert_no_second_source_is_asked_for(run, capsys)
     assert outcome(run.verdict()) == ("SUPPORTED", "medium")
 
 
@@ -348,13 +367,13 @@ def test_ac4_two_offices_are_two_origins(tmp_path: Path, capsys: Capsys) -> None
 
 
 def test_ac4_another_office_confirms_the_texts_own(tmp_path: Path, capsys: Capsys) -> None:
-    """The line names the other office's item: the text's own office confirms nothing."""
+    """Both records open the path, and the gate names both: the weight can be either's."""
     run = Run(tmp_path, capsys, "--url", "https://www.ssb.no/en/news/post")
     run.quote()
     run.quote(OFFICE_2, OTHER)
     found = run.verdict()
     assert outcome(found) == ("SUPPORTED", "medium")
-    assert [u.evidence_ids for u in found.deciding_gates] == [["E2"]]
+    assert [u.evidence_ids for u in found.deciding_gates] == [["E1", "E2"]]
 
 
 def test_ac4_one_office_makes_the_whole_verdict_medium(tmp_path: Path, capsys: Capsys) -> None:
@@ -394,7 +413,7 @@ def test_a_typed_tag_is_a_violation(tmp_path: Path, capsys: Capsys) -> None:
 
 
 def test_the_report_says_that_one_office_stands_alone(tmp_path: Path, capsys: Capsys) -> None:
-    run = Run(tmp_path, capsys, "--judgement", "strict", "--report", "strict")
+    run = Run(tmp_path, capsys, *STRICT)
     run.quote()
     run.verdict()
     line = OFFICE_RECORD_LINE.format(claim="C1", items="E1")
@@ -408,8 +427,41 @@ def test_the_report_says_that_one_office_stands_alone(tmp_path: Path, capsys: Ca
     assert "at least two independent origins, with" not in markdown
 
 
+def second_source(run: Run) -> None:
+    second(run)
+
+
+def weak_source(run: Run) -> None:
+    second(run, 2)
+
+
+def second_office(run: Run) -> None:
+    run.quote(OFFICE_2, OTHER, strength=2)
+
+
+@pytest.mark.parametrize(
+    ("add", "items"), [(second_source, "E1"), (weak_source, "E1"), (second_office, "E1, E2")]
+)
+def test_the_report_does_not_hide_other_support(
+    tmp_path: Path, capsys: Capsys, add: Callable[[Run], None], items: str
+) -> None:
+    """The text is the office's own, so its record is no second origin beside the other page. Yet
+    "nobody else confirmed it" would be wrong."""
+    extra = ("--url", "https://www.ssb.no/en/news/post")
+    run = Run(tmp_path, capsys, *extra, *STRICT)
+    run.quote()
+    add(run)
+    assert outcome(run.verdict()) == ("SUPPORTED", "medium")
+    line = OFFICE_NEEDED_LINE.format(claim="C1", items=items)
+    out = ok(["verdict", "--run", str(run.run.path)], capsys)
+    _, markdown, answer = write_report(run.run, capsys)
+    for text in (out, markdown, answer):
+        assert text.count(line) == 1
+        assert "nobody else" not in text
+
+
 def test_the_report_has_no_such_line_with_two_origins(tmp_path: Path, capsys: Capsys) -> None:
-    run = Run(tmp_path, capsys, "--judgement", "strict", "--report", "strict")
+    run = Run(tmp_path, capsys, *STRICT)
     run.quote()
     second(run)
     run.verdict()
@@ -417,7 +469,7 @@ def test_the_report_has_no_such_line_with_two_origins(tmp_path: Path, capsys: Ca
     assert result.claims[0].office_alone == []
     assert "rests on one source" not in markdown
     raw = json.loads((run.run.path / "report" / "report.json").read_text(encoding="utf-8"))
-    assert "office_alone" not in raw["result"]["claims"][0]
+    assert not {"office_alone", "office_sole"} & set(raw["result"]["claims"][0])
 
 
 def test_an_undecided_office_claim_keeps_the_line_of_one_office(

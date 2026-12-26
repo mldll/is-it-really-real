@@ -110,6 +110,7 @@ from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
 __all__ = [
     "ClaimsCounts",
+    "OfficeAlone",
     "Uncounted",
     "claims_counts",
     "derive_claims_verdict",
@@ -487,10 +488,6 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
     )
     for eid in own_office:
         del own_input[eid]
-    # Beside another office's record the text's own office is no source of its own to name.
-    for cid, path in offices.items():
-        if others := tuple(e for e in path.items if e.id not in own_office):
-            offices[cid] = replace(path, items=others)
     sites = _input_sites(board)
     shared: dict[str, frozenset[str]] = {}
     for item in view.evidence:
@@ -692,7 +689,10 @@ def _office_alone(view: _View, path: _OfficePath, claim: Claim, gap: str | None)
     """11.6's open path for one statistics office's record (ADR-0039 section 1, M11-01): score(C)
     >= T and no missing text comparison. It says that the office publishes the figure, not that
     anybody else confirmed it."""
-    missing = _score_missing(view, claim)
+    records = ", ".join(e.id for e in path.items)
+    missing = [
+        f"{m} for a statistics office's own record ({records})" for m in _score_missing(view, claim)
+    ]
     if gap is not None:
         missing.append(gap)
     uses = () if missing else (view.use(claim.id, GateTag.OFFICE_RECORD, path.items),)
@@ -1063,6 +1063,29 @@ def _open_notes(
 
 
 @dataclass(frozen=True)
+class OfficeAlone:
+    """A claim that only the office path of 11.6 supports (M11-01): `items`, the records that open
+    it; `sole`, whether they are the only counted evidence for the claim and come from one office's
+    site. Without `sole`, others support it too, but not enough without the records."""
+
+    items: tuple[str, ...]
+    sole: bool
+
+
+def _alone(view: _View, path: _OfficePath, claim: str, weightless: Collection[str]) -> OfficeAlone:
+    records = tuple(e.id for e in path.items)
+    others = any(
+        e.target == claim
+        and e.direction == "supports"
+        and e.id not in records
+        and e.id not in weightless
+        and e.origin != path.items[0].origin
+        for e in view.evidence
+    )
+    return OfficeAlone(records, sole=not others and len({e.origin for e in path.items}) == 1)
+
+
+@dataclass(frozen=True)
 class ClaimsCounts:
     """How the verdict counts a claims-mode board (`claims_counts`), for `board.py rank` and
     `show` and the report: `scores` per target with their groups, equal to the verdict's;
@@ -1071,9 +1094,9 @@ class ClaimsCounts:
     and `CONTRADICTED` need two of); `groups`, for each item of a listed network, the origins merged
     with its counted one; `rated`, the claims a counted `FACTCHECK_RATED` item contradicts, which
     needs no second origin (11.6); `uncounted`, every item the `not counted:` notes name, in
-    their order; `office_alone`, the claims that one statistics office's record alone supports
-    (11.6, M11-01), with the items that do: a text's own office is no origin in `origins`. No
-    count is a status or a verdict."""
+    their order; `office_open`, the claims whose office path is open (11.6, M11-01), which need no
+    second origin; `office_alone`, those of them that only this path supports. A text's own office
+    is no origin in `origins`. No count is a status or a verdict."""
 
     scores: dict[str, TargetScore]
     weightless: frozenset[str]
@@ -1081,15 +1104,17 @@ class ClaimsCounts:
     uncounted: tuple[Uncounted, ...]
     groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
     rated: frozenset[str] = frozenset()
-    office_alone: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    office_open: frozenset[str] = frozenset()
+    office_alone: dict[str, OfficeAlone] = field(default_factory=dict)
 
     def one_origin(self, claim: str) -> bool:
         """Whether `claim` has one counted origin, for and against it together, where a second is
         needed: for a claim left `UNVERIFIED`, the case where a second source may not exist
-        (M10-05). A claim that only a rating contradicts lacks weight, not an origin. It says how
-        many origins count, not whether another one can be found."""
+        (M10-05). A claim that only a rating contradicts lacks weight, not an origin, and so does
+        one that a statistics office's own record may support alone (M11-01). It says how many
+        origins count, not whether another one can be found."""
         supporting = self.origins[(claim, "supports")]
-        if claim in self.rated and not supporting:
+        if claim in self.office_open or (claim in self.rated and not supporting):
             return False
         return len({*supporting, *self.origins[(claim, "contradicts")]}) == 1
 
@@ -1140,8 +1165,9 @@ def claims_counts(
                 GateTag.FACTCHECK_RATED,
             )
         ),
+        office_open=frozenset(cid for cid in rules.offices if rules.office_open(cid)),
         office_alone={
-            cid: tuple(e.id for e in rules.offices[cid].items)
+            cid: _alone(view, rules.offices[cid], cid, weightless)
             for cid, found in supported.items()
             if found.alone
         },

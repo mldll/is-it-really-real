@@ -314,10 +314,14 @@ Bureau of Economic Analysis) and the quote holds a figure of the claim's span, y
 - the **definition** (what is counted: the unemployed by which measure, deaths of what).
 
 When one of them differs, or the page does not say, the page does not support the claim: leave it
-out, or cite it against the claim if it denies it. The status then rests on one source, so say in
-your draft that nobody else confirmed the figure; `report.py` adds a line of its own. A page that
-contradicts the claim, cited at 1.5 or more, closes this way: two independent origins are needed
-again. So search for the other side as for every claim.
+out, or cite it against the claim if it denies it. A date, a section number or a page that only
+repeats your search words is no record of the figure: quote the sentence or table row that states
+it.
+
+The status then rests on the office, so say so in your draft, and when nothing else confirmed the
+figure, say that too; `report.py` adds a line of its own. A page that contradicts the claim, cited
+at 1.5 or more, closes this way: two independent origins are needed again. So search for the other
+side as for every claim.
 
 No ministry, central bank, health agency or court is on the list, nor an archived or translated
 copy of an office's page: such a record is cited as before, and needs a second source.

@@ -1669,10 +1669,10 @@ if any has it): `high` when its gate items come from at least two distinct canon
 and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFIED`. A claim
 supported by the office path alone has `medium`, whatever its score, and so has a `SUPPORTED`
 verdict with such a claim. Its deciding gate names `OFFICE_RECORD` and the item, and the verdict,
-`report.md` and `answer.md` say that the claim rests on one source, the office that publishes the
-figure. Where the ordinary conditions hold too, they give the gate and the confidence. Open notes
-(8.3, ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis
-notes.
+`report.md` and `answer.md` say that the claim rests on the office's own record: as its one source
+when nothing else counted supports it, else that the other evidence is not enough without it.
+Where the ordinary conditions hold too, they give the gate and the confidence. Open notes (8.3,
+ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis notes.
 
 `irr.verdict/1` carries `mode`; in claims mode its verdict is `SUPPORTED`, `CONTRADICTED` or
 `UNVERIFIED` and `integrity` is null. Its `network_sources` list the items of a listed network

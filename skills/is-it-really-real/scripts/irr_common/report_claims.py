@@ -90,7 +90,6 @@ from irr_common.report_text import (
     NO_TEXT_SEARCH,
     NOT_CHECKED_REASONS,
     NOTE_HEADING,
-    OFFICE_RECORD_LINE,
     ONE_OFFICE_LINE,
     OPEN_AGENT_LINE,
     PRIVATE_QUERY,
@@ -108,6 +107,7 @@ from irr_common.report_text import (
     mode_line,
     network_lines,
     network_origin_line,
+    office_record_line,
     uncounted_origin_line,
     uncounted_tag_line,
 )
@@ -182,9 +182,11 @@ def _claims(current: CurrentVerdict, counts: ClaimsCounts) -> list[ClaimsClaimRo
                 for e in evidence
                 if e.target == claim.id
             ],
-            office_alone=list(counts.office_alone.get(claim.id, ())),
+            office_alone=list(alone.items) if alone is not None else [],
+            office_sole=alone is not None and alone.sole,
         )
         for claim in sorted(board.claims, key=lambda c: _number(c.id))
+        for alone in (counts.office_alone.get(claim.id),)
     ]
 
 
@@ -649,9 +651,9 @@ def _items(row: ClaimsClaimRow) -> str:
 
 
 def _office_lines(r: ClaimsReportResult) -> list[str]:
-    """One line per claim that one statistics office's record supports alone (M11-01)."""
+    """One line per claim that only a statistics office's own record supports (M11-01)."""
     return [
-        OFFICE_RECORD_LINE.format(claim=c.id, items=", ".join(c.office_alone))
+        office_record_line(c.id, c.office_alone, sole=c.office_sole)
         for c in r.claims
         if c.office_alone
     ]
@@ -781,7 +783,7 @@ def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None)
 
 def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str) -> str:
     """`answer.md` of a claims-mode run: the verdict line(s), one line per claim with its status,
-    which claims rest on one statistics office alone, how many statements were not checked, who
+    which claims rest on a statistics office's own record, how many statements were not checked, who
     lists a cited site when any, and the files. The words left unchecked are not repeated: they
     may be about a private person (SKILL.md, "Answer"). Board facts only; the agent relays them in
     the person's language."""

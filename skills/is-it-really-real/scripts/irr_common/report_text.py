@@ -78,6 +78,7 @@ __all__ = [
     "NOT_MEANING",
     "NO_NOTE",
     "NO_TEXT_SEARCH",
+    "OFFICE_NEEDED_LINE",
     "OFFICE_RECORD_LINE",
     "ONE_OFFICE_LINE",
     "OPEN_AGENT_LINE",
@@ -121,6 +122,7 @@ __all__ = [
     "missing_hint",
     "mode_line",
     "network_lines",
+    "office_record_line",
     "open_hint",
     "phrase_spans",
     "rules_line_violations",
@@ -1408,7 +1410,7 @@ CLAIMS_VERDICT_SENTENCES: dict[tuple[ClaimsVerdict, Confidence], str] = {
 CLAIMS_OFFICE_SENTENCE = (
     "Every claim is supported by the rules, with a likelihood ratio of at least 10 for the weakest "
     "claim (medium confidence): by evidence from at least two independent origins or, where the "
-    "list of claims says so, by the record of the one statistics office that publishes the figure."
+    "list of claims says so, by the record of a statistics office that publishes the figure."
 )
 CLAIMS_NOT_MEANING = (
     "The verdict is about the claims listed below, by the evidence cited for them. It is no "
@@ -1452,11 +1454,23 @@ ONE_OFFICE_LINE = (
     "right status under the rules."
 )
 
-# For a claim that one statistics office's record supports alone (11.6, M11-01).
+# For a claim that only a statistics office's own record supports by the rules (11.6, M11-01): the
+# first where nothing else counted supports it, the second where other evidence does, too little.
 OFFICE_RECORD_LINE = (
     "{claim} rests on one source, the statistics office that publishes the figure ({items}): "
     "nobody else confirmed it in this run."
 )
+OFFICE_NEEDED_LINE = (
+    "{claim} rests on a statistics office's own record of the figure ({items}): the other evidence "
+    "of this run for it is not enough without that record."
+)
+
+
+def office_record_line(claim: str, items: Sequence[str], *, sole: bool) -> str:
+    """The line of a claim that only the office path supports (`ClaimsCounts.office_alone`)."""
+    line = OFFICE_RECORD_LINE if sole else OFFICE_NEEDED_LINE
+    return line.format(claim=claim, items=", ".join(items))
+
 
 # --- the text searches of the run (M10-05) ---
 PRIVATE_QUERY = "withheld: it holds words of a statement about a private person"
@@ -1474,6 +1488,7 @@ TEXT_SEARCHES_UNSEEN = "Searches outside the scripts are not seen here."
 _COMPARISON = "(?:a text comparison|text comparisons) "
 _COMPARE_FOR = f"SUPPORTED needs {_COMPARISON}"
 _COMPARE_AGAINST = f"SUPPORTED needs .*; CONTRADICTED needs {_COMPARISON}"
+_OFFICE_SCORE = "SUPPORTED(?: needs|:) .* for a statistics office's own record "
 _COMPARE_HINT = (
     "Run textmatch.py with every fetch output of the run, then board.py verdict again (the note "
     "says when a page must be fetched again first): copies of one text count as one source."
@@ -1506,7 +1521,7 @@ CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
     ),
     (
         r"^missing: SUPPORTED needs claim C[1-9][0-9]* \([a-z]+\) SUPPORTED: "
-        rf"(?!{_COMPARISON})",
+        rf"(?!{_COMPARISON}|.* for a statistics office's own record )",
         "Quote pages of two independent sources that state the claim (fetch.py, then textmatch.py "
         "over every fetch output); copies of one report, the text's own source and sites on a "
         "network list do not count.",
@@ -1516,12 +1531,18 @@ CLAIMS_MISSING_HINTS: tuple[tuple[str, str], ...] = (
         "No verdict's conditions are met by the cited evidence.",
     ),
     (
+        rf"^(?:missing|open): .*{_OFFICE_SCORE}",
+        "If the office's page gives the claim's figure for the same period, unit, place and "
+        "definition, cite it at the strength of a record (10); otherwise a second independent "
+        "source is needed.",
+    ),
+    (
         rf"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: (?:{_COMPARE_FOR}|{_COMPARE_AGAINST})",
         _COMPARE_HINT,
     ),
     (
         r"^open: C[1-9][0-9]* \([a-z]+\) is UNVERIFIED: "
-        rf"(?!{_COMPARE_FOR}|{_COMPARE_AGAINST})",
+        rf"(?!{_COMPARE_FOR}|{_COMPARE_AGAINST}|{_OFFICE_SCORE})",
         "Two independent sources that state the claim, or that deny it, or a listed "
         "fact-checker's review of it would settle it.",
     ),
