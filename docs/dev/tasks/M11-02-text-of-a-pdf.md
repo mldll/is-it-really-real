@@ -94,5 +94,6 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 - A look at real PDFs from statistics offices and at older TeX files (Type 3 fonts), with the pilot - by: M11-90
 - Text cut away by a clipping path or a mask, and text on a hidden layer, is kept (stated limits); drop it if the pilot meets
   such a file - by: M11-99
-- In one Type 3 font, tiny glyphs are kept when the font also has a large one on the page, and text of about 0.7-1 pt is kept;
-  tighten it if the pilot meets such a file - by: M11-99
+- Type 3 fonts, rare or crafted (review): a decimal point under about 4.7 pt that is the only glyph of its font on the page is
+  lost ("3.5" reads "3 5"); one large glyph lets tiny text of the same font through; a font whose own matrix is uneven is
+  misjudged; text of about 0.7-1 pt is kept. Look for them in the older TeX files and tighten if met - by: M11-90
