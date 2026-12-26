@@ -47,6 +47,7 @@ __all__ = [
     "OutputRecord",
     "append_record",
     "fetched_file",
+    "input_text",
     "latest_records",
     "ledger_file",
     "read_ledger",
@@ -239,6 +240,18 @@ def recorded_bytes(run: RunDir, record: OutputRecord) -> bytes | None:
     if data is None or sha256_bytes(data) != record.sha256:
         return None
     return data
+
+
+def input_text(run: RunDir, ref: InputRef) -> str | None:
+    """The checked text of a claims run (`board.input.text`), read as a recorded output is, or
+    None when the file is missing, linked, changed or not UTF-8 (`check` reports it)."""
+    data = _read_envelope_bytes(run, ref.path)
+    if data is None or sha256_bytes(data) != ref.sha256:
+        return None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
 
 
 def traces_to_subject(

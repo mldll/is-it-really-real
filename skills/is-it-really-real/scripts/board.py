@@ -162,7 +162,7 @@ from irr_common.envelope import (
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.jsonio import canonical_dumps
 from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, issue_text, verdict_inputs
-from irr_common.report_text import ONE_OFFICE_LINE
+from irr_common.report_text import ONE_OFFICE_LINE, office_record_line
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
@@ -1365,7 +1365,8 @@ def verdict_lines(
     """The entries of the `verdict` summary. An entry holds several lines only for a claims
     run's `missing:` and `open:` notes (`whole_note`); every other text is cut at 400
     characters (`report/verdict.json` has it whole). `counts` (a claims run) adds one line before
-    the notes for the undecided claims with one counted origin and no second (M10-05)."""
+    the notes for the undecided claims with one counted origin and no second (M10-05), and one for
+    each claim that only a statistics office's own record supports (M11-01)."""
     kinds = {c.id: c.kind for c in board.claims}
     lines = [
         f"verdict: {report.verdict}" + (" (claims mode)" if report.mode == "claims" else ""),
@@ -1387,6 +1388,10 @@ def verdict_lines(
     ]
     if single:
         lines.append(f"{', '.join(single)}: {ONE_OFFICE_LINE}")
+    lines += [
+        office_record_line(cid, alone.items, sole=alone.sole)
+        for cid, alone in ({} if counts is None else counts.office_alone).items()
+    ]
     whole = WHOLE_NOTES if report.mode == "claims" else ()
     lines += [
         whole_note(n) if n.startswith(whole) else f"note: {one_line(n, 400)}" for n in report.notes

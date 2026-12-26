@@ -81,9 +81,22 @@ the real-data validation, and links the document that states it. A limitation us
   itself: it records the pages the agent's search found, or search links for a person to open.
   Without either, a claims run finds little and most claims stay unverified, and two agents with
   different tools can find different pages ([`ADR-0036`](decisions/0036-claims-mode.md)).
-- **One primary source is not enough.** A true claim whose only source is its primary source (a
-  court ruling, a statistics office's table) stays unverified by the rules, which ask for two
-  independent sources; in the open mode the agent can say so and give its own verdict beside
-  theirs ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#116-statuses-verdict-and-confidence)).
+- **One primary source is not enough, except a listed statistics office for its own figure.** A
+  true claim whose only source is its primary source (a court ruling, a ministry's notice) stays
+  unverified by the rules, which ask for two independent sources; in the open mode the agent can
+  say so and give its own verdict beside theirs
+  ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#116-statuses-verdict-and-confidence)).
+- **A statistics office's own figure can rest on that office alone.** In claims mode a figure
+  counts as supported when a quoted page of a listed office shows every figure of the claim's words
+  and no cited source contradicts it. An office can be wrong or under pressure. The rules compare
+  the digits, not the period, the unit, the place or the definition: that reading is the agent's.
+  Two numbers that a page sets side by side in one line, or a number and its raised note mark, can
+  be read as one, since the stored text keeps only line breaks. The report says when a claim rests on one office
+  ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
+- **The list of statistics offices is short and dated.** It holds the addresses of the offices of
+  a fixed membership on the day they were read. A page on another address of an office, a figure
+  from 1900 to 2099 on its own (read as a year), a number written in words and a figure that the page's
+  address already holds as a search word or parameter get no such support
+  ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

@@ -141,10 +141,15 @@ class GateTag(StrEnum):
     SOURCE_QUOTED = "SOURCE_QUOTED"
     # A listed fact-checker's ClaimReview whose rating classes as false or true.
     FACTCHECK_RATED = "FACTCHECK_RATED"
+    # A `read` item for a `number` claim that quotes a figure of the claim from a listed
+    # statistics office's own page (ADR-0039 section 1, M11-01); always beside SOURCE_QUOTED.
+    OFFICE_RECORD = "OFFICE_RECORD"
 
 
 # The gate tags of claims mode; every other tag is a media-mode tag (EVIDENCE-RULES 11.5).
-CLAIMS_GATE_TAGS: frozenset[GateTag] = frozenset({GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED})
+CLAIMS_GATE_TAGS: frozenset[GateTag] = frozenset(
+    {GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED, GateTag.OFFICE_RECORD}
+)
 
 
 ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]

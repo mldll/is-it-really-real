@@ -107,6 +107,7 @@ from irr_common.report_text import (
     mode_line,
     network_lines,
     network_origin_line,
+    office_record_line,
     uncounted_origin_line,
     uncounted_tag_line,
 )
@@ -181,8 +182,11 @@ def _claims(current: CurrentVerdict, counts: ClaimsCounts) -> list[ClaimsClaimRo
                 for e in evidence
                 if e.target == claim.id
             ],
+            office_alone=list(alone.items) if alone is not None else [],
+            office_sole=alone is not None and alone.sole,
         )
         for claim in sorted(board.claims, key=lambda c: _number(c.id))
+        for alone in (counts.office_alone.get(claim.id),)
     ]
 
 
@@ -553,7 +557,9 @@ def build_claims_report(
         verdict=ClaimsVerdictSection(
             verdict=verdict,
             confidence=report.confidence,
-            sentence=claims_verdict_sentence(verdict, report.confidence),
+            sentence=claims_verdict_sentence(
+                verdict, report.confidence, office_alone=bool(counts.office_alone)
+            ),
             not_meaning=CLAIMS_NOT_MEANING,
         ),
         agent_verdict=agent_verdict,
@@ -644,6 +650,15 @@ def _items(row: ClaimsClaimRow) -> str:
     return ", ".join(shown) or "none"
 
 
+def _office_lines(r: ClaimsReportResult) -> list[str]:
+    """One line per claim that only a statistics office's own record supports (M11-01)."""
+    return [
+        office_record_line(c.id, c.office_alone, sole=c.office_sole)
+        for c in r.claims
+        if c.office_alone
+    ]
+
+
 def _claims_lines(r: ClaimsReportResult) -> list[str]:
     lines = [f"## {_CLAIMS}", ""]
     if not r.claims:
@@ -658,6 +673,7 @@ def _claims_lines(r: ClaimsReportResult) -> list[str]:
             f"{c.status} | {escape(_origins(c))} | {_items(c)} |"
             for c in r.claims
         ),
+        *(part for line in _office_lines(r) for part in ("", line)),
     ]
 
 
@@ -767,9 +783,10 @@ def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None)
 
 def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str) -> str:
     """`answer.md` of a claims-mode run: the verdict line(s), one line per claim with its status,
-    how many statements were not checked, who lists a cited site when any, and the files. The
-    words left unchecked are not repeated: they may be about a private person (SKILL.md,
-    "Answer"). Board facts only; the agent relays them in the person's language."""
+    which claims rest on a statistics office's own record, how many statements were not checked, who
+    lists a cited site when any, and the files. The words left unchecked are not repeated: they
+    may be about a private person (SKILL.md, "Answer"). Board facts only; the agent relays them in
+    the person's language."""
     v, av = r.verdict, r.agent_verdict
     lines: list[str] = []
     if av is not None:
@@ -784,6 +801,7 @@ def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str)
         "Claims (in the agent's words, each with its status by the rules):",
         *([f"- {c.id} ({c.kind}) {c.status}: {escape(c.text.text)}" for c in r.claims]
           or ["- none"]),
+        *(part for line in _office_lines(r) for part in ("", line)),
         "",
         f"Not checked: {len(r.not_checked)} statement(s) of the text",
     ]  # fmt: skip

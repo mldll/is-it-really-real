@@ -10,6 +10,9 @@ gates differ (ADR-0036 section 5):
   canonical origins;
 - `SUPPORTED`: score >= T and supporting gate items carrying `SOURCE_QUOTED` or
   `FACTCHECK_RATED` from at least two canonical origins;
+- or, for a `number` claim (ADR-0039 section 1, M11-01), score >= T and a supporting gate item
+  carrying `OFFICE_RECORD`, a listed statistics office's own record of the figure, while no gate
+  item contradicts the claim (`_Origins.offices`): one source, so `medium` at most;
 - otherwise `UNVERIFIED`.
 
 Origins count as in section 5 (`board_rules.counted_origin`), except that in claims mode merges
@@ -25,7 +28,9 @@ narrow the gate items:
   gate item and adds no weight to any score;
 - a supporting item whose counted origin is the input's own (the domains of the input's URL
   and of the page its text came from, their canonical origins, their network) is not a gate
-  item and adds no weight; a contradicting one still counts against a claim.
+  item and adds no weight; a contradicting one still counts against a claim. An office's record
+  that opens the path above keeps its weight and opens it, and is still no origin of the
+  other path.
 
 Both weight rules were decided by the maintainer on 2026-12-19 (M9-05). Rule 3 (M9-06):
 near-identical page text is one origin. The clusters of every latest `irr.textmatch/1` output of
@@ -105,13 +110,15 @@ from irr_common.textmatch_model import PageRef, TextCluster, TextFacts
 
 __all__ = [
     "ClaimsCounts",
+    "OfficeAlone",
     "Uncounted",
     "claims_counts",
     "derive_claims_verdict",
     "with_all_publishers",
 ]
 
-# The claims-mode gate tags in the order notes name them.
+# The claims-mode gate tags that count origins, in the order notes name them. `OFFICE_RECORD` is
+# always beside `SOURCE_QUOTED` and has a path of its own (`_Origins.offices`).
 _GATE_TAGS: tuple[GateTag, ...] = (GateTag.SOURCE_QUOTED, GateTag.FACTCHECK_RATED)
 _GATE_ITEM = "gate item (computed or read, strength at least 1.5)"
 _TEXT_MERGE_WHY = (
@@ -298,6 +305,18 @@ class PublisherReason:
 
 
 @dataclass(frozen=True)
+class _OfficePath:
+    """The way one statistics office's record supports a `number` claim alone (11.6, ADR-0039
+    section 1, M11-01): `items`, the supporting gate items with `OFFICE_RECORD`; `against`, the
+    gate items that contradict the claim, whatever they carry. One of them closes the path: the
+    office's page is then an ordinary source, or the text's own when the text comes from it. A
+    listed network's item is in neither, since it counts for nothing."""
+
+    items: tuple[Evidence, ...]
+    against: tuple[Evidence, ...]
+
+
+@dataclass(frozen=True)
 class _Origins:
     """The claims-mode origin rules of ADR-0036 section 4 over a board (11.5).
 
@@ -311,7 +330,10 @@ class _Origins:
     say of such a site that it is listed (M9-08). `publishers`: the listed fact-checkers whose
     domains the board joined (M10-01). `publisher_reasons`: for an item of `networks` or
     `own_input` that would not be one without them, those that join it to the listed site or the
-    input."""
+    input. `offices`: per claim, the statistics offices' records that support it (`_OfficePath`,
+    M11-01). `own_office`: the items with `OFFICE_RECORD` on a claim whose office path is open that
+    would be of `own_input` otherwise. They keep their weight, and are no gate item of the ordinary
+    path."""
 
     networks: Mapping[str, NetworkSource | str]
     own_input: Mapping[str, str]
@@ -320,9 +342,15 @@ class _Origins:
     ratings: Mapping[str, str] = field(default_factory=dict)
     publishers: tuple[_Publisher, ...] = ()
     publisher_reasons: Mapping[str, PublisherReason] = field(default_factory=dict)
+    offices: Mapping[str, _OfficePath] = field(default_factory=dict)
+    own_office: frozenset[str] = frozenset()
+
+    def office_open(self, claim: str) -> bool:
+        path = self.offices.get(claim)
+        return path is not None and not path.against
 
     def excluded(self, item: Evidence) -> bool:
-        return item.id in self.networks or item.id in self.own_input
+        return item.id in self.networks or item.id in self.own_input or item.id in self.own_office
 
     def rating_counts(self, item: Evidence) -> bool:
         """Whether `item`'s `FACTCHECK_RATED` counts in the item's direction: a false rating
@@ -448,6 +476,18 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
         hit = next((c for c in candidates if c in keys), None)
         if hit is not None:
             own_input[item.id] = counted if counted in keys else hit
+    offices = _offices(board, view, networks)
+    own_office = frozenset(
+        e.id
+        for e in view.evidence
+        if e.id in own_input
+        and e.id not in networks
+        and e.target in offices
+        and not offices[e.target].against
+        and GateTag.OFFICE_RECORD in view.tags_of(e)
+    )
+    for eid in own_office:
+        del own_input[eid]
     sites = _input_sites(board)
     shared: dict[str, frozenset[str]] = {}
     for item in view.evidence:
@@ -465,7 +505,25 @@ def _origin_rules(board: Board, view: _View, facts: RunFacts) -> _Origins:
         own_input=own_input,
         shared=shared,
         ratings=dict(facts.rating_classes),
+        offices=offices,
+        own_office=own_office,
     )
+
+
+def _offices(board: Board, view: _View, networks: Collection[str]) -> dict[str, _OfficePath]:
+    """`_Origins.offices`: the `number` claims that a statistics office's record supports."""
+    offices: dict[str, _OfficePath] = {}
+    for claim in board.claims:
+        if claim.kind != "number":
+            continue
+        records = view.carrying(view.gate_items(claim.id, "supports"), GateTag.OFFICE_RECORD)
+        items = tuple(e for e in records if e.id not in networks)
+        against = view.gate_items(claim.id, "contradicts")
+        if items:
+            offices[claim.id] = _OfficePath(
+                items, tuple(e for e in against if e.id not in networks)
+            )
+    return offices
 
 
 def _weightless(view: _View, rules: _Origins) -> frozenset[str]:
@@ -488,7 +546,11 @@ def _weighed(board: Board, view: _View, rules: _Origins) -> _View:
     """`view` with the scores and ratios of the items 11.5 leaves weight to: a `_weightless` item
     adds nothing to any score, as a withdrawn item adds nothing. Everything else of the view is
     unchanged."""
-    weightless = _weightless(view, rules)
+    return _without(board, view, _weightless(view, rules))
+
+
+def _without(board: Board, view: _View, weightless: Collection[str]) -> _View:
+    """`view` with the scores and ratios of `board` without the `weightless` items."""
     if not weightless:
         return view
     scored = _scored(board, weightless)
@@ -617,6 +679,40 @@ def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = 
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
+def _score_missing(view: _View, claim: Claim) -> list[str]:
+    if view.ratio(claim.id) >= _TEN:
+        return []
+    return [f"score({claim.id}) >= {_T_TEXT}, likelihood ratio >= 10 ({_is_text(view, claim.id)})"]
+
+
+def _office_alone(view: _View, path: _OfficePath, claim: Claim, gap: str | None) -> _Check:
+    """11.6's open path for one statistics office's record (ADR-0039 section 1, M11-01): score(C)
+    >= T and no missing text comparison. It says that the office publishes the figure, not that
+    anybody else confirmed it."""
+    records = ", ".join(e.id for e in path.items)
+    missing = [
+        f"{m} for a statistics office's own record ({records})" for m in _score_missing(view, claim)
+    ]
+    if gap is not None:
+        missing.append(gap)
+    uses = () if missing else (view.use(claim.id, GateTag.OFFICE_RECORD, path.items),)
+    return _Check(holds=not missing, uses=uses, missing=tuple(missing))
+
+
+def _closed_text(path: _OfficePath | None) -> str:
+    """What the count of origins adds for a claim whose office path a gate item closes."""
+    if path is None or not path.against:
+        return ""
+    records, against = (
+        ", ".join(sorted((e.id for e in items), key=_id_number))
+        for items in (path.items, path.against)
+    )
+    return (
+        f"; a statistics office's own record, {records}, is not enough alone while {against} "
+        f"{'contradicts' if len(path.against) == 1 else 'contradict'} the claim"
+    )
+
+
 def _supported(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
     """11.6: score(C) >= T and supporting gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED`
     from two canonical origins (11.5: no item of a listed network or of the input's own
@@ -624,21 +720,51 @@ def _supported(view: _View, rules: _Origins, claim: Claim, gap: str | None = Non
     fragments, as in media mode."""
     items = _gate_items(view, rules, claim.id, "supports")
     origins = _gate_origins(view, _carrying_any(view, rules, items))
-    missing: list[str] = []
-    if view.ratio(claim.id) < _TEN:
-        missing.append(
-            f"score({claim.id}) >= {_T_TEXT}, likelihood ratio >= 10 ({_is_text(view, claim.id)})"
-        )
+    missing = _score_missing(view, claim)
     if len(origins) < 2:
         missing.append(
             f"supporting gate items (computed or read, strength at least 1.5) carrying "
             f"SOURCE_QUOTED or FACTCHECK_RATED from two distinct canonical origins (it has "
-            f"{len(origins)})"
+            f"{len(origins)}{_closed_text(rules.offices.get(claim.id))})"
         )
     if gap is not None:
         missing.append(gap)
     uses = _tag_uses(view, rules, claim.id, "supports") if not missing else []
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
+
+
+@dataclass(frozen=True)
+class _Support:
+    """What supports a claim (11.6): `check` with what the notes say of it, `ratio` the likelihood
+    ratio its confidence is read from (the ordinary path's, without `_Origins.own_office`) and
+    `alone`, whether it rests on one statistics office's record alone (M11-01)."""
+
+    check: _Check
+    ratio: Fraction
+    alone: bool = False
+
+
+def _support(board: Board, view: _View, rules: _Origins, claim: Claim, gap: str | None) -> _Support:
+    """Both paths of `SUPPORTED` for `claim`, over the weighed `view`. The ordinary one is that of
+    a board where the text's own office has no exception; it decides the confidence when it holds.
+    On an open office path what is missing is what that path misses: the ordinary one needs the
+    same and a second origin."""
+    strict = view
+    if rules.own_office:
+        strict = _without(board, view, _weightless(view, rules) | rules.own_office)
+    ordinary = _supported(strict, rules, claim, gap)
+    if ordinary.holds or not rules.office_open(claim.id):
+        return _Support(ordinary, strict.ratio(claim.id))
+    office = _office_alone(view, rules.offices[claim.id], claim, gap)
+    return _Support(office, view.ratio(claim.id), alone=office.holds)
+
+
+def _supports(board: Board, view: _View, rules: _Origins, facts: RunFacts) -> dict[str, _Support]:
+    """`_support` of every claim."""
+    return {
+        c.id: _support(board, view, rules, c, comparison_gap(view, facts.texts, c.id))
+        for c in board.claims
+    }
 
 
 def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confidence:
@@ -691,6 +817,8 @@ def _uncounted_tags(view: _View, rules: _Origins) -> Iterator[tuple[Uncounted, s
     M9-07)."""
     for item in view.evidence:
         for tag in sorted(view.shown_tags_of(item)):
+            if tag == GateTag.OFFICE_RECORD:
+                continue  # beside SOURCE_QUOTED, whose note says why the item does not count
             where = f"{tag} for {item.target} ({item.direction})"
             reason: UncountedReason
             if tag not in CLAIMS_GATE_TAGS:
@@ -935,6 +1063,30 @@ def _open_notes(
 
 
 @dataclass(frozen=True)
+class OfficeAlone:
+    """A claim that only the office path of 11.6 supports (M11-01): `items`, the records that open
+    it; `sole`, whether they are the only evidence with weight for the claim, from one office's
+    site. Without `sole`, others support it too, but not enough without the records."""
+
+    items: tuple[str, ...]
+    sole: bool
+
+
+def _alone(view: _View, path: _OfficePath, claim: str, weightless: Collection[str]) -> OfficeAlone:
+    records = tuple(e.id for e in path.items)
+    others = any(
+        e.target == claim
+        and e.direction == "supports"
+        and e.id not in records
+        and e.id not in weightless
+        and e.strength > 1  # 1 is no weight: a page that only passes the record on
+        and e.origin != path.items[0].origin
+        for e in view.evidence
+    )
+    return OfficeAlone(records, sole=not others and len({e.origin for e in path.items}) == 1)
+
+
+@dataclass(frozen=True)
 class ClaimsCounts:
     """How the verdict counts a claims-mode board (`claims_counts`), for `board.py rank` and
     `show` and the report: `scores` per target with their groups, equal to the verdict's;
@@ -943,7 +1095,9 @@ class ClaimsCounts:
     and `CONTRADICTED` need two of); `groups`, for each item of a listed network, the origins merged
     with its counted one; `rated`, the claims a counted `FACTCHECK_RATED` item contradicts, which
     needs no second origin (11.6); `uncounted`, every item the `not counted:` notes name, in
-    their order. No count is a status or a verdict."""
+    their order; `office_open`, the claims whose office path is open (11.6, M11-01), which need no
+    second origin; `office_alone`, those of them that only this path supports. A text's own office
+    is no origin in `origins`. No count is a status or a verdict."""
 
     scores: dict[str, TargetScore]
     weightless: frozenset[str]
@@ -951,14 +1105,17 @@ class ClaimsCounts:
     uncounted: tuple[Uncounted, ...]
     groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
     rated: frozenset[str] = frozenset()
+    office_open: frozenset[str] = frozenset()
+    office_alone: dict[str, OfficeAlone] = field(default_factory=dict)
 
     def one_origin(self, claim: str) -> bool:
         """Whether `claim` has one counted origin, for and against it together, where a second is
         needed: for a claim left `UNVERIFIED`, the case where a second source may not exist
-        (M10-05). A claim that only a rating contradicts lacks weight, not an origin. It says how
-        many origins count, not whether another one can be found."""
+        (M10-05). A claim that only a rating contradicts lacks weight, not an origin, and so does
+        one that a statistics office's own record may support alone (M11-01). It says how many
+        origins count, not whether another one can be found."""
         supporting = self.origins[(claim, "supports")]
-        if claim in self.rated and not supporting:
+        if claim in self.office_open or (claim in self.rated and not supporting):
             return False
         return len({*supporting, *self.origins[(claim, "contradicts")]}) == 1
 
@@ -977,6 +1134,7 @@ def claims_counts(
     rating), so the counts then say only what the unchanged files give."""
     merged, view, rules = _read_board(board, tags, facts)
     weightless = _weightless(view, rules)
+    supported = _supports(merged, _weighed(merged, view, rules), rules, facts)
     directions: tuple[Direction, ...] = ("supports", "contradicts")
     return ClaimsCounts(
         scores=score_targets(_scored(merged, weightless), view.contra_canon),
@@ -1008,6 +1166,12 @@ def claims_counts(
                 GateTag.FACTCHECK_RATED,
             )
         ),
+        office_open=frozenset(cid for cid in rules.offices if rules.office_open(cid)),
+        office_alone={
+            cid: _alone(view, rules.offices[cid], cid, weightless)
+            for cid, found in supported.items()
+            if found.alone
+        },
     )
 
 
@@ -1041,9 +1205,8 @@ def derive_claims_verdict(
         )
         for c in claims
     }
-    supported = {
-        c.id: _supported(view, rules, c, comparison_gap(view, facts.texts, c.id)) for c in claims
-    }
+    support = _supports(board, view, rules, facts)
+    supported = {cid: found.check for cid, found in support.items()}
     statuses: dict[str, ClaimStatus] = {}
     for claim in claims:
         if contradicted[claim.id].holds:
@@ -1072,13 +1235,15 @@ def derive_claims_verdict(
         verdict = "SUPPORTED"
         for claim in claims:
             deciding.extend(supported[claim.id].uses)
-        weakest = min(view.ratio(c.id) for c in claims)
+        weakest = min(support[c.id].ratio for c in claims)
         levels = [
             _confidence(view, supported[c.id].uses, weakest)
             for c in claims
-            if view.ratio(c.id) == weakest
+            if support[c.id].ratio == weakest
         ]
-        confidence = "medium" if "medium" in levels else "high"
+        # One office's record alone is `medium` whatever its weight, and so is the verdict (11.6).
+        alone = any(found.alone for found in support.values())
+        confidence = "medium" if alone or "medium" in levels else "high"
 
     errors = sorted(predicate_errors & {e.id for e in board.evidence}, key=_id_number)
     run_errors = sorted(set(facts.timeline_errors), key=lambda t: (t.file, t.reason))

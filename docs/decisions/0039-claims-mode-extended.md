@@ -21,14 +21,19 @@ pages that repost a text under 40 words.
 
 `data/statistics-offices.json` lists statistics offices with their web addresses. In claims mode a `read` item that quotes a
 fetched page of a listed office carries `OFFICE_RECORD`, beside `SOURCE_QUOTED`, when its claim is a `number` claim and the quote
-holds a figure of the claim's words. One supporting gate item with that tag is enough for `SUPPORTED`, where every other claim
-needs two canonical origins.
+holds every figure of the claim's words (first "a figure"; see below). One supporting gate item with that tag is enough for
+`SUPPORTED`, where every other claim needs two canonical origins.
 
 - It supports only: `CONTRADICTED` keeps its conditions.
 - The path is closed while a gate item contradicts the claim, and its confidence is at most `medium`.
 - It holds when the office's site is the text's own site. The verdict then says that the office publishes the figure, not that
   somebody else confirmed it, and the report says so.
 - An archived or proxied copy of an office's page does not carry the tag.
+- The figures are compared strictly (decided by the maintainer on 2026-12-26, after the audits of M11-01): the quote holds
+  every figure of the claim's words, years too, and a year alone is not enough; each is a whole number where it stands in the
+  page and in the checked text; and a figure that the page's address already holds as a search word or parameter does not
+  count, a plain year in it (`2026`, not `1,950`) excepted. Without this a date shared with the claim, a number cut short, or a search page repeating the request passed as the
+  office's record. On a fetched page only a line break keeps two numbers apart, a stated limit.
 - The list is the offices of a fixed membership (Eurostat; the national statistical offices of EU, EFTA and other OECD states; for
   the United States also the Bureau of Labor Statistics and the Bureau of Economic Analysis). Nobody grades single offices.
 

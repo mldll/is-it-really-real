@@ -590,9 +590,11 @@ yields none (an untraced envelope of a schema with predicates gets the warning
 `UNTRACED_ENVELOPE`, section 9), and unknown schemas produce none. The predicates still run on an
 untraced envelope of a schema with predicates, only to detect a failure: a failure there is a
 predicate error (8.3 step 0) and the tags stay empty, so re-running an upstream script cannot
-turn unknown tags into none (ADR-0023, B-093). The agent cannot set tags. The two claims-mode
-tags `SOURCE_QUOTED` and `FACTCHECK_RATED` have a tracing rule of their own (11.5); the first is
-derived by the board, without a predicate, from the item's kind and the cited page text.
+turn unknown tags into none (ADR-0023, B-093). The agent cannot set tags. The three
+claims-mode tags `SOURCE_QUOTED`, `FACTCHECK_RATED` and `OFFICE_RECORD` have a tracing rule of their
+own (11.5); the first and the last are derived by the board, without a predicate, from the item's
+kind and the cited page text, the last also from the item's quote and the target claim's kind and
+span.
 
 Only the envelope's result is a measurement: a pointer that is not absent, `/result` or under
 `/result/` (for example `""`, the whole envelope, `/params` or `/inputs/0`) yields no tags and no
@@ -637,6 +639,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only; a rating that would be `altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the edit; ADR-0030 section 11) | M6 |
 | `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it, no predicate does (ADR-0036 section 5; tracing in 11.5). It says that the page holds the words, not that they are true or that they bear on the claim | M9-07 |
 | `FACTCHECK_RATED` | `irr.fetch/1` (pointer `/result/items/<i>/claim_reviews/<j>`) | claims mode only (section 11): the item is a page whose final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`: registrable domain, or exact host on a shared host), not an archived or proxied copy; the review states what it reviewed (`claimReviewed`); and its rating (`alternateName`, else `name`), not cut at 300 characters (an excluding word could be lost), classes in `data/factcheck-ratings.json` as `false_context`, `altered` or `ai_generated` (read as **false** for a text claim) and holds no word of the table's `denials` ("Claims that this is false are baseless" gives none), or is as a whole one of the closed list of true ratings (`factcheck_rules.TRUE_RATINGS`: "true", "mostly true", "correct", ...), since the words of the table's `true` class also occur in "Not true" and "The correct figure is 85". Any other rating gives none, nor does a review whose `alternateName` and `name` do not agree, nor any review of a page with a rating `fetch.py` could not read. Stated limit: a sentence that denies a false rating without a word of `denials` ("Nothing false here") still reads as false (decided by the maintainer on 2026-12-21). The tag's note names the publisher, the claim reviewed, the rating, its class and the page. It counts against a claim for a false class and for it for `true` (11.5; ADR-0036 section 5) | M9-07 |
+| `OFFICE_RECORD` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a `read` item that carries `SOURCE_QUOTED`, whose page (the fetch item's recorded final URL) is a listed statistics office's own (`data/statistics-offices.json`, `offices.office_for`) and no archived or proxied copy, whose target is a `number` claim, and whose quote holds every figure of the claim's span (`offices.holds_figures`; the comparison in 11.5); the board derives it, no predicate does (ADR-0039 section 1). It says that the office's page shows these digits, not that they are right, nor that they mean what the claim means | M11-01 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -1195,9 +1198,10 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
 - **I9** Gate tags depend only on the cited file content, the pointer, and the target and its
   value (`CONTEXT_CONTRA` depends on which of the record's claims the target is), and, for the
   intake tags, on the board's subject files, fixed at `init` (ADR-0030 section 14.1), never on
-  `why`, `family`, `origin`, `strength`, `direction` or `kind` (one exception: `SOURCE_QUOTED` is
-  given to `read` items of a claims-mode board only, 11.5). Whether a tag counts for a
-  status is decided by section 8.
+  `why`, `family`, `origin`, `strength`, `direction` or `kind` (two exceptions: `SOURCE_QUOTED` is
+  given to `read` items of a claims-mode board only, and `OFFICE_RECORD` to such items by the
+  item's quote, the target claim's kind and span, the checked text and the addresses of the page's
+  fetch too, 11.5). Whether a tag counts for a status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength below 1.5 (ADR-0030 section 7), or
@@ -1331,8 +1335,9 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   and an item of a listed network is never a gate item and adds no weight, whatever its
   strength, tags, typed origin or merges: listed sites never give, lift or lower `SUPPORTED` or
   `CONTRADICTED`. A supporting item of the input's own origin (its final URL's domain or its
-  URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight; a
-  contradicting one still counts. Media mode derives no `network:` origin.
+  URL's domain as given, after merges; the whole network when the input's site is listed) is never a gate item for `SUPPORTED` and adds no weight (one
+  exception: a statistics office's record on an open office path, I33); a contradicting one still
+  counts. Media mode derives no `network:` origin.
 - **I29** (M9-06, ADR-0036 section 4 rule 3) In claims mode, two pages that one latest
   `irr.textmatch/1` output of the run clusters never count as two origins for `SUPPORTED`, and
   two pages that one of its contradicting parts joins (11.5) never count as two origins for
@@ -1360,6 +1365,12 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   Without the tag, clamp (1) of section 3 applies to an item against a time claim (stated cost,
   accepted by the maintainer on 2026-12-24: the claim can then be `SUPPORTED`, and `AUTHENTIC` be
   reached, where the tag withheld both).
+- **I33** (M11-01, ADR-0039 section 1) `OFFICE_RECORD` is given on a claims-mode board only, only
+  from an `irr.fetch/1` output that this run recorded, only for a page of
+  `data/statistics-offices.json` and only for a `number` claim. It never counts for `CONTRADICTED`,
+  never raises the number of origins of a claim, and never gives `high`. While a counted gate item
+  contradicts the claim, the claim's score, status and confidence are those of a board without the
+  tag. An item of a listed network has no weight whatever it carries.
 
 ## 11. Claims mode
 
@@ -1431,12 +1442,13 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
 
 ### 11.5 Gate tags
 
-`SOURCE_QUOTED` and `FACTCHECK_RATED` (section 7) are the claims-mode gate tags.
+`SOURCE_QUOTED`, `FACTCHECK_RATED` and `OFFICE_RECORD` (section 7) are the claims-mode gate tags.
+`OFFICE_RECORD` always stands beside `SOURCE_QUOTED` on the same item.
 
 - **Tracing.** An `irr.fetch/1` record lists no inputs, so it never reaches the input text. For
-  these two tags it is enough that the record is an output of this run with the ledger's bytes
+  these tags it is enough that the record is an output of this run with the ledger's bytes
   and this run's ID, the condition a `read` item quoting a fetched `.txt` already meets (section
-  4); a record that is not in the ledger, was changed, or belongs to another run gives neither.
+  4); a record that is not in the ledger, was changed, or belongs to another run gives none.
   It gives no other tag, and a `computed` item citing `irr.fetch/1` stays refused.
 - **Direction of a rating.** `FACTCHECK_RATED` counts for `CONTRADICTED` only on a contradicting
   item whose rating is of a false class (`false_context`, `altered`, `ai_generated`), and for
@@ -1451,6 +1463,47 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
   the review page's own text: the board cannot tell what a quoted sentence means (stated limit; decided by the maintainer on 2026-12-21). The false classes hold
   ratings such as "missing context", and "mostly true" is a true rating: the verdict shows the
   note with the rating as the page states it.
+- **A statistics office's own record** (`OFFICE_RECORD`, ADR-0039 section 1, M11-01).
+  - *The page.* `data/statistics-offices.json` lists Eurostat, the national statistical offices of
+    the EU, EFTA and other OECD member states, and for the United States the Census Bureau, the Bureau
+    of Labor Statistics and the Bureau of Economic Analysis (`data/README.md` names its source). An
+    entry whose host is a registrable domain lists every host under it; any other entry lists that
+    host alone, with or without `www.`; with a `path`, the URL's path must be that path or go on
+    after it with `/`. The host is read as the origin reads it. A URL with a backslash, and a path
+    with a `.` or `..` segment or a percent-encoded `/`, `\` or `.`, is on no office's site.
+  - *The figure.* The figures of a text are its runs of digits, in any script's decimal digits, with
+    single separators between digits removed (`.`, `,`, `'`, `’`, a space, a no-break space, a thin
+    space, a narrow no-break space): `3.7` and `3,7` are both `37`. A figure of exactly four digits
+    from 1900 to 2099 is read as a year, also when it is written `2,026`: it is never enough on its
+    own.
+  - *The comparison* (its conditions decided by the maintainer on 2026-12-26, after the audits of
+    M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span
+    holds one at least that is no year: with "1,200 people on 3 May" a quote of the date alone
+    gives no tag. (2) Figures are read where the words stand, the quote's in the page's text and
+    the span's in the checked text, and only **whole** ones count: `1,200` cut out of `1,200,000`
+    is no figure of the page, `3` of `3½` or `3 ½` is none either, and a span that cuts a number
+    has no record. A line break, a tab or a wider gap than one space joins no digits, though a
+    quote reads over it. (3) A figure that the page's addresses (requested, redirected, final)
+    hold in a part the echo rule reads (section 4: the query, the fragment, `;` parameters, the
+    path after a search route) is the requester's and does not count, however it is spelled there
+    (`1,200.00`, `0001200`, over two query parameters); nor does any figure when such a part holds
+    a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and takes
+    nothing away; a span's `1,950` is a number there, its `1950` a year (a stated gap). Another
+    path segment is not read, the stated gap of the echo rule, and a number that the page prints
+    in another form than the address (`1200` as "1,200.00" or "1.2 thousand") is not recognised.
+  - *Its limits.* The comparison can only withhold the tag: equal digits are not equal numbers
+    (`1,234` and `12,34`), and a quote with the right digits for another period, unit, place or
+    definition passes the board, so the agent must see it. The span decides which figures are
+    compared: over words without the claim's number it compares what they hold, and the report
+    prints the span beside the claim. `fetch.py` stores every gap inside a line as one space and a
+    raised mark as a digit, so on a fetched page only a line break keeps two numbers apart: "Week
+    1" and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note mark 1 as
+    `1201` (the cells of an ordinary table are lines of their own). A tab of the checked text is
+    stored as a space too. For the same reason the tag is withheld where a year and a number stand
+    one space apart ("2026 389,200" is read as one figure).
+  - *Its place.* The tag counts in one place only, the second way to `SUPPORTED` of 11.6. On a
+    contradicting item the item counts by its `SOURCE_QUOTED`, as any page's. The tag gets no
+    `not counted:` note of its own, since the note on `SOURCE_QUOTED` covers the item.
 
 Every other tag decides nothing in claims mode: on any item it is listed as `not counted:
 media-mode tag: E<n> carries <TAG> for C<n> (<direction>), which decides nothing in claims mode`
@@ -1504,7 +1557,11 @@ fact-checker; the board applies them, the agent cannot change them.
   origin). The verdict lists such items as `not counted: E<n> comes from the input's own origin
   <origin>, which does not support its own claims: it adds no weight and counts for no gate (an
   item of it that contradicts a claim still counts)`. A contradicting item of the input's
-  origin still counts, in the score and for `CONTRADICTED`. A pasted text without a URL has no
+  origin still counts, in the score and for `CONTRADICTED`. One exception (ADR-0039 section 1,
+  M11-01): an item with `OFFICE_RECORD` on a claim whose office path is open (11.6) keeps its weight
+  and is a gate item of that path. It is not one of the two origins of the ordinary path, whose
+  score leaves its weight out. While a gate item contradicts the claim the exception does not
+  hold, so no condition of `CONTRADICTED` changes. A pasted text without a URL has no
   origin of its own. An item that is both of a listed network and of the input's own origin gets
   one `not counted:` note, the network's (M10-01).
 
@@ -1613,7 +1670,10 @@ For each claim, after kind caps and grouping (sections 4-6):
   `FACTCHECK_RATED` from at least two distinct canonical origins.
 - **`SUPPORTED`:** `score(C) >= T` and supporting gate items for `C` carrying `SOURCE_QUOTED` or
   `FACTCHECK_RATED` from at least two distinct canonical origins (one supporting
-  `FACTCHECK_RATED` item is not enough).
+  `FACTCHECK_RATED` item is not enough); **or**, for a claim of kind `number` (the *office path*,
+  ADR-0039 section 1, M11-01), `score(C) >= T`, a supporting gate item for `C` carries
+  `OFFICE_RECORD`, and no gate item contradicts `C`, whatever that item carries. Both ways wait for
+  the text comparison of 11.5, and neither counts an item of a listed network, for or against.
 - Otherwise **`UNVERIFIED`**.
 
 The verdict, in precedence order:
@@ -1629,9 +1689,13 @@ Confidence follows 8.4. The verdict's gate is, for `CONTRADICTED`, that of the c
 claim with the largest magnitude (the smallest likelihood ratio; on a tie `high` if any of the
 tied claims has it), and for `SUPPORTED`, that of the weakest supported claim (on a tie `medium`
 if any has it): `high` when its gate items come from at least two distinct canonical origins
-and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFIED`. Open notes
-(8.3, ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis
-notes.
+and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFIED`. A claim
+supported by the office path alone has `medium`, whatever its score, and so has a `SUPPORTED`
+verdict with such a claim. Its deciding gate names `OFFICE_RECORD` and the item, and the verdict,
+`report.md` and `answer.md` say that the claim rests on the office's own record: as its one source
+when no other item with weight supports it, else that the evidence is not enough without it.
+Where the ordinary conditions hold too, they give the gate and the confidence. Open notes (8.3,
+ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis notes.
 
 `irr.verdict/1` carries `mode`; in claims mode its verdict is `SUPPORTED`, `CONTRADICTED` or
 `UNVERIFIED` and `integrity` is null. Its `network_sources` list the items of a listed network

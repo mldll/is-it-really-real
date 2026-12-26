@@ -308,7 +308,7 @@ claims run uploads nothing, so ask only question (0), when `doctor.py` shows
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --mode claims --run irr-runs --text <text.txt> --url <url>
-uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton on 3 May 2026"
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the news is not telling you the whole story" --reason opinion
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <results.txt> --query "<query>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json --top <n> --page-pictures 0
@@ -322,8 +322,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
 ```
 
 The verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`. A claim is `SUPPORTED` only by quotes
-from two independent sources; copies of one story, the text's own site and sites on a network
-list do not count. Pages that pass on one record are one source with it, however each is worded:
+from two independent sources (a figure of a listed statistics office by that office's page alone:
+`references/claims-method.md`, step 6); copies of one story, the text's own site and sites on a
+network list do not count. Pages that pass on one record are one source with it, however each is worded:
 cite the record, and give those pages strength 1. `<n>` is the number of addresses the import
 printed (`fetch.py` alone takes 20). In a strict run `report.py` takes no `--verdict`.
 
