@@ -25,7 +25,10 @@
   `straße.de` whose address also names `strasse.de` in its path or query is refused as an open redirect);
   in amendment A7, a copy on the Google Translate proxy that hides the site gives no origin, and the prefix
   `1-` is read as documented. Google's AMP viewer (A7) is read in any letter case (decided by the maintainer
-  the same day, M10-03)
+  the same day, M10-03).
+  [ADR-0039](0039-claims-mode-extended.md) section 3, 2026-12-26 (implemented in M11-03): the closed list of section 4
+  and amendment A7 gains the UK Government Web Archive, Jina Reader and Arquivo.pt's extracted text; a Wikiwix cache
+  page gives no origin
 
 ## Context
 

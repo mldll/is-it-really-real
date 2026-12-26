@@ -976,20 +976,12 @@ def test_media_mode_never_reads_the_network_table(
     assert verdict_code(run, capsys) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated gap, backlog B-385: section 5 step 3 (M9-05) reads Arquivo.pt's /wayback/ and "
-    "/noFrame/replay/ forms only and keeps its other pages `domain:arquivo.pt`; its "
-    "text-extraction endpoint "
-    "(`/textextracted?m=<URL>/<timestamp>`, the TextSearch API's linkToExtractedText) serves "
-    "the archived page's text under arquivo.pt",
-)
-def test_the_inputs_site_through_arquivos_extracted_text_supports_it(
+def test_the_inputs_site_through_arquivos_extracted_text_does_not_support_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """11.5 rule 2 and I28 ("any copy on a listed archive"): the input site's own page, read
-    as Arquivo.pt's extracted text, counts as `domain:arquivo.pt` and supports the input's
-    claim with one independent site."""
+    as Arquivo.pt's extracted text, counted as `domain:arquivo.pt` and supported the input's
+    claim with one independent site. Read as the site's since M11-03 (ADR-0039 section 3)."""
     run = claims_run_with_claim(tmp_path, capsys, "--url", RIVERTON)
     sourced_item(run, capsys,
                  "https://arquivo.pt/textextracted?m=https%3A%2F%2Fwww.riverton-news.org%2Fflood"

@@ -420,17 +420,22 @@ value.
      and `/o/<id>/<URL>`); Archive-It
      (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`, or `/org-<number>/` in place of
      the collection; ADR-0025 amendment A6, M5-08); Arquivo.pt
-     (`arquivo.pt/wayback/<timestamp>[suffix]/<URL>`, `/noFrame/replay/<timestamp>[suffix]/<URL>`)
-     and the Library of Congress web archive
-     (`webarchive.loc.gov/<collection>/<timestamp>[suffix]/<URL>`).
-     Three proxies that serve a site's page under their own host read the same way: the AMP
+     (`arquivo.pt/wayback/<timestamp>[suffix]/<URL>`, `/noFrame/replay/<timestamp>[suffix]/<URL>`,
+     and the text it extracted, `/textextracted?m=<URL>/<14 digits>`, plain or percent-encoded;
+     ADR-0039 section 3, M11-03);
+     the Library of Congress web archive
+     (`webarchive.loc.gov/<collection>/<timestamp>[suffix]/<URL>`); and the UK Government Web
+     Archive (`webarchive.nationalarchives.gov.uk/ukgwa/<14 digits>[suffix]/<URL>`; ADR-0039
+     section 3, M11-03).
+     Four proxies that serve a site's page under their own host read the same way: the AMP
      cache (`<encoded host>.cdn.ampproject.org/c/[s/]<host>/<path>`, also `/v/`, `/i/`, `/r/`),
      Google's AMP viewer (`google.com/amp/[s/]<host>/<path>`, `/amp/` and `/s/` in any letter
-     case) and the Google Translate proxy
+     case), Jina Reader (`r.jina.ai/<URL>`, with or without the scheme of `<URL>`; ADR-0039
+     section 3, M11-03) and the Google Translate proxy
      (`<encoded host>.translate.goog/<path>`, its one label decoded, `-` to `.` and `--` to `-`,
      after a prefix `1-` is removed when the parameter `_x_tr_enc` holds the flag `1`,
-     read as `https://<host>/<path>`) (the two archives and three proxies decided by the
-     maintainer on 2026-12-19, M9-05). Any user info, port or trailing dot on the archive's
+     read as `https://<host>/<path>`) (Arquivo.pt's captures, the Library of Congress, the AMP
+     cache and Google's two proxies decided by the maintainer on 2026-12-19, M9-05). Any user info, port or trailing dot on the archive's
      host, and a capture of a capture on the same or another listed archive or proxy, read the
      same; a `\` in the archived URL reads as `/`, as in a browser (`https://a.com\@b.org/x` is
      a.com's page; M9-05). A URL of a listed archive that hides the original URL, or matches none of its forms,
@@ -439,11 +444,17 @@ value.
      archive.today path, any other Archive-It capture path, any other AMP cache path, a
      translate.goog host that decodes to no site, and a translate.goog copy whose host is not the
      whole name (ADR-0038 section 5: the parameter `_x_tr_hp` is present; or the name is an
-     internationalised one, by the flag `0` in `_x_tr_enc` or the host prefix `0-` or `1-0-`); and
+     internationalised one, by the flag `0` in `_x_tr_enc` or the host prefix `0-` or `1-0-`);
+     every Wikiwix cache page (`archive.wikiwix.com/cache/`, whose address form is not
+     documented; ADR-0039 section 3, M11-03); an address of the UK Government Web Archive's
+     captures, of Arquivo.pt's extracted text or of Jina Reader whose inner address cannot be
+     read or that names two (`m=` repeated) (M11-03); and
      a capture nested more than 8 levels deep, whose archived site is not reached. The agent cites
      the long form or a Wayback capture
      instead. The Wayback Machine's own pages stay `domain:archive.org`, those of Arquivo.pt and
-     the Library of Congress `domain:arquivo.pt` and `domain:loc.gov`, and Google's other pages
+     the Library of Congress `domain:arquivo.pt` and `domain:loc.gov`, those of the UK Government
+     Web Archive (`/ukgwa/timeline/<URL>` among them) and Wikiwix
+     `domain:nationalarchives.gov.uk` and `domain:wikiwix.com`, and Google's other pages
      `domain:google.com`. Other archives and proxies are not listed: a copy there is that
      site's own origin.
      Copies on
@@ -494,7 +505,8 @@ value.
   that writes the site into its host names in no other way
   (`a-org.translate.goog/out?url=https://b-org.translate.goog/story`; M9-05). A translate.goog
   copy that gives no origin because its host is not the whole name (step 3) is read here, and by
-  the hub rule above, as the site its host spells: for these two checks only. Hops
+  the hub rule above, as the site its host spells, and a copy without an origin on a service
+  that M11-03 added as that service's own site: for these two checks only. Hops
   already on the site stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
   site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated

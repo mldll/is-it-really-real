@@ -62,6 +62,18 @@ fetching through any of these services.
 
 ## Decisions
 
+- **The forms are found on the decoded path** (`origin.py`, `_archive_host`), with repeated slashes too, so an address of
+  one that cannot be read gives no origin and never the service's own. Only plain addresses are read as the site.
+- **Jina Reader has no pages of its own:** any path of `r.jina.ai` that is no address gives no origin (`/`, `/docs`, a
+  percent-encoded address). `archive.wikiwix.com/cache` without the slash is a cache page too.
+- **Arquivo.pt's parameter `m`** is decoded once; `M` beside it counts as a repetition; a space in the path (`+`) hides no site.
+- **A copy that lost its origin still counts as a site in the redirect-hub check** (`named_site`): as the service's own, which
+  is what these addresses were before. Without this the task would have weakened ADR-0023 section 1.7.
+- **Documentation:** the README of Jina Reader was opened; the pages of the UK archive and Arquivo.pt were read as search
+  excerpts (not reachable from the cloud session).
+- **Criterion 5:** besides the corpus test, every address in the repository's files (3,210) was compared with the release
+  before: only addresses of the four forms changed.
+
 ## Outcome
 
 ## Follow-ups
