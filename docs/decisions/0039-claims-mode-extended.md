@@ -1,0 +1,72 @@
+# 0039. Claims mode, extended
+
+- Status: accepted
+- Date: 2026-12-26
+- Task: M11-00; implemented by M11-01 (section 1), M11-02 (section 2), M11-03 (section 3), M11-05 (section 5), M11-06
+  (section 4)
+- Decided by the maintainer on 2026-12-26: every section below
+- Amends: ADR-0036 sections 2, 4 and 5 (not-checked entries, origins, gates), ADR-0025 section 4 (the closed list of archives
+  and proxies)
+
+## Context
+
+The first claims-mode pilot gave no wrong verdict. Seven of the rules' eight misses were one case: a figure that one
+statistics office produces, checked in that office's own release, where no second source can exist. Seven fetches met a PDF,
+which the skill could not read. The adversarial tests held known gaps: copies on archives and proxies outside the closed list, and
+pages that repost a text under 40 words.
+
+## Decision
+
+### 1. A listed statistics office supports its own figure alone
+
+`data/statistics-offices.json` lists statistics offices with their web addresses. In claims mode a `read` item that quotes a
+fetched page of a listed office carries `OFFICE_RECORD`, beside `SOURCE_QUOTED`, when its claim is a `number` claim and the quote
+holds a figure of the claim's words. One supporting gate item with that tag is enough for `SUPPORTED`, where every other claim
+needs two canonical origins.
+
+- It supports only: `CONTRADICTED` keeps its conditions.
+- The path is closed while a gate item contradicts the claim, and its confidence is at most `medium`.
+- It holds when the office's site is the text's own site. The verdict then says that the office publishes the figure, not that
+  somebody else confirmed it, and the report says so.
+- An archived or proxied copy of an office's page does not carry the tag.
+- The list is the offices of a fixed membership (Eurostat; the national statistical offices of EU, EFTA and other OECD states; for
+  the United States also the Bureau of Labor Statistics and the Bureau of Economic Analysis). Nobody grades single offices.
+
+The costs: this is the only verdict that can rest on one source. An office can be wrong or under pressure. The board compares
+digits, not meaning, so a quote with the right digits for another period passes the board, and the agent must see it.
+
+### 2. The text of a PDF, in claims mode
+
+`fetch.py` reads a PDF's text with `pypdfium2`, pinned to one version, in a child process with a time limit. Text that a reader
+cannot see (invisible or transparent, tiny, outside the page) is dropped, as on web pages (rule 6). Scans whose recognised text is
+stored as invisible text therefore give none. Media runs keep refusing PDFs.
+
+### 3. More copies are credited to their site
+
+The closed list of archives and proxies gains the UK Government Web Archive, Jina Reader and Arquivo.pt's extracted text. A cache
+page of Wikiwix, whose address form is not documented, gives no origin.
+
+### 4. A page that reposts a short text is a stated limit
+
+A text under 40 words is not compared with the fetched pages. A rule that gives a page holding such a text the text's own
+origin would take the support of fact-checks that quote a short post. The method tells the agent not to cite reposts.
+
+### 5. A statement about a private person is never a claim
+
+The board refuses a claim whose words overlap a not-checked entry with the reason `private`, and such an entry over the words of
+an existing claim. Once a claim stands, a new run is needed.
+
+## Consequences
+
+- Strict mode can answer "is this official figure right?".
+- The list of offices, the pinned PDF library and the address forms need a look at each release.
+- A short text's repost can count as a source when the agent cites it against the method.
+
+## Alternatives considered
+
+- **The agent names the body a figure belongs to:** the exception would rest on the agent's word.
+- **A note instead of a verdict for a single office:** changes nothing for the reader of a strict answer.
+- **An office's page may contradict alone:** periods, definitions and units differ too easily.
+- **`pypdf`, or the system's `pdftotext`:** the first needs code of our own to tell invisible text, the second is missing on most
+  machines.
+- **No origin for any address that holds another address:** ordinary pages would lose theirs.
