@@ -171,6 +171,18 @@ def test_a_type_3_font_is_measured_by_its_glyphs(scale: float, size: float, expe
     assert words(pdf([Page([line("ABBA", size=size)])], type3=scale)) == expected
 
 
+def test_a_small_decimal_point_drawn_alone_in_a_type_3_font_is_read() -> None:
+    """Judged by its own box (0.48 pt) it would go, and 3.5 would read as two numbers."""
+    parts = [Text("3", "BT /F1 4.5 Tf 72 600 Td {} Tj"), Text(".", "{} Tj"), Text("5", "{} Tj ET")]
+    assert words(pdf([Page(parts)], type3=0.001)) == "3.5"
+
+
+def test_flat_text_in_a_type_3_font_is_dropped() -> None:
+    flat = line("SECRET", x=0, y=0, before="1 0 0 0.001 72 600 cm")
+    assert words(pdf([Page([flat])], type3=0.001)) == ""
+    assert words(pdf([Page([flat, line(VISIBLE)])], type3=0.001)) == VISIBLE
+
+
 # Limits
 
 

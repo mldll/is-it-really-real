@@ -64,9 +64,10 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
   reports the text itself as opaque (`irr_common/pdf_text.py`, `_unpainted`).
 - **Hidden text objects are switched off before PDFium reads the text** (review): dropping their characters afterwards glued
   the visible ones around them ("12", hidden, "000" read "12000") and lost a visible line drawn over an identical hidden one.
-- **Type 3 fonts** are measured by their largest glyph (half a point at least), since their font size says nothing about their
+- **Type 3 fonts** are measured by the font's largest glyph on the page (half a point at least), since their font size says nothing about their
   size on the page (review).
-- **2 GiB of memory** for the child on Linux and macOS (review: 600 KB unpacked to 4 GB); Windows has only the time limit.
+- **2 GiB of memory** for the child on Linux (review: 600 KB unpacked to 4 GB); macOS may refuse the limit, Windows has only
+  the time limit.
 - **"Outside the crop box"** means that the centre of the character's box is outside, so a line of which only a sliver
   reaches the page is dropped. The crop box is the one the page inherits, cut to the media box.
 - **"Size on the page"** is the smaller of the glyph's two scales, so text squeezed flat is dropped too.

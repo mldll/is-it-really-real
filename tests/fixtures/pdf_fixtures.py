@@ -101,11 +101,12 @@ def _stream(data: bytes, entries: str = "") -> bytes:
 
 
 def _type3(font: _Font, scale: float, glyph: int) -> bytes:
-    """The Type 3 font of the codes `font` gave out, each drawn by the object `glyph`. It names a
+    """The Type 3 font of the codes `font` gave out, each drawn by the object `glyph` (a full stop
+    by the one after it). It names a
     `/BaseFont`, which such a font has no use for, so nothing can tell it by a missing name."""
     codes = sorted(font.codes.values())
     names = " ".join(f"/g{code}" for code in codes)
-    procs = " ".join(f"/g{code} {glyph} 0 R" for code in codes)
+    procs = " ".join(f"/g{code} {glyph + (code == font.codes.get('.'))} 0 R" for code in codes)
     return (
         "<< /Type /Font /Subtype /Type3 /BaseFont /Helvetica /FontBBox [0 0 1000 1000] "
         f"/FontMatrix [{scale:.6f} 0 0 {scale:.6f} 0 0] /FirstChar 33 /LastChar {codes[-1]} "
@@ -128,7 +129,7 @@ def pdf(
     (40-bit RC4). `states` are entries of the pages' `/ExtGState` (`/T0 << /ca 0 >>`), `forms`
     the form XObjects `/X0`, `/X1`, ... (a text and further dictionary entries), `root` further
     entries of the document's catalog. With `type3` the font is a Type 3 one: every glyph is a
-    square of 700 units, scaled by that factor in the font's own matrix."""
+    square of 700 units (a full stop one of 106), scaled by that factor in the font's own matrix."""
     font = _Font()
     first_page = 6 + len(forms)
     kids = " ".join(f"{first_page + 2 * i} 0 R" for i in range(len(pages)))
@@ -171,6 +172,7 @@ def pdf(
         objects.append(_stream(contents[i]))
     if type3 is not None:
         objects.append(_stream(b"1000 0 0 0 700 700 d1 0 0 700 700 re f"))
+        objects.append(_stream(b"1000 0 0 0 106 106 d1 0 0 106 106 re f"))
     trailer = f"/Size {len(objects) + 1} /Root 1 0 R /Info 5 0 R"
     if password is not None:
         objects, trailer = _encrypted(objects, trailer, password)

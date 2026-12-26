@@ -107,7 +107,7 @@ def child_main(argv: list[str]) -> None:
 
 def _limit_memory() -> None:
     """Stop the child at MAX_MEMORY, so that a small file that unpacks to gigabytes fails alone.
-    Windows has no such call, and a system that refuses the limit goes without it."""
+    Windows has no such call, and a system that refuses the limit (macOS may) goes without it."""
     if sys.platform != "win32":
         import resource
 
@@ -254,42 +254,50 @@ def _alpha(read: Callable[..., int], handle: Any) -> int:
 
 
 def _small(raw: Any, textpage: Any) -> list[Any]:
-    """The text objects smaller than MIN_SIZE_PT on the page. The size is the font size through
-    the matrices of the text and its forms. A font that holds no font file (Type 3: its glyphs are
-    drawings in a scale of its own) is measured by its largest glyph, MIN_GLYPH_PT at least."""
-    handles: dict[int, Any] = {}
-    drawn: dict[int, float] = {}  # the largest glyph side of each object of such a font
-    small: list[Any] = []
+    """The text objects smaller than MIN_SIZE_PT on the page: the font size through the matrices of
+    the text and its forms, by the smaller of the glyph's two scales, so that text squeezed flat in
+    one direction is small. A page's `UserUnit` is not read.
+
+    The glyphs of a font that holds no font file (Type 3) are drawings in a scale of its own. Its
+    size is that of its largest glyph on this page, at MIN_GLYPH_PT: measured by font and not by
+    text object, so that a decimal point drawn alone is judged with the digits around it."""
+    sizes: dict[int, tuple[Any, float, int | None]] = {}  # object: its size, its font if Type 3
+    largest: dict[int, float] = {}  # of each such font, the largest glyph side per point of size
+    longer: dict[int, float] = {}  # and of each object the size by the longer scale
     for index in range(raw.FPDFText_CountChars(textpage)):
         handle = raw.FPDFText_GetTextObject(textpage, index)
         if not handle:
             continue
         address = ctypes.addressof(handle.contents)
-        if address not in handles:
-            handles[address] = handle
-            size = ctypes.c_size_t(0)
+        if address not in sizes:
             font = raw.FPDFTextObj_GetFont(handle)
-            if not raw.FPDFFont_GetFontData(font, None, 0, size) or size.value == 0:
-                drawn[address] = 0.0
-            elif _size(raw, textpage, index) < MIN_SIZE_PT:
-                small.append(handle)
-        if address in drawn and (box := _box(raw, textpage, index)) is not None:
-            left, right, bottom, top = box
-            drawn[address] = max(drawn[address], right - left, top - bottom)
-    return small + [handles[a] for a, side in drawn.items() if side < MIN_GLYPH_PT]
+            length = ctypes.c_size_t(0)
+            drawn = not raw.FPDFFont_GetFontData(font, None, 0, length) or length.value == 0
+            shorter, longer[address] = _size(raw, textpage, index)
+            key = ctypes.addressof(font.contents) if drawn and font else None
+            sizes[address] = (handle, shorter, key)
+        key = sizes[address][2]
+        if key is not None and longer[address] > 0:
+            box = _box(raw, textpage, index)
+            side = 0.0 if box is None else max(box[1] - box[0], box[3] - box[2])
+            largest[key] = max(largest.get(key, 0.0), side / longer[address])
+    return [
+        handle
+        for handle, size, key in sizes.values()
+        if (size < MIN_SIZE_PT if key is None else size * largest.get(key, 0.0) < MIN_GLYPH_PT)
+    ]
 
 
-def _size(raw: Any, textpage: Any, index: int) -> float:
-    """The font size on the page by the smaller of the glyph's two scales, so that text squeezed
-    flat in one direction is small. A page's `UserUnit` is not read."""
+def _size(raw: Any, textpage: Any, index: int) -> tuple[float, float]:
+    """The font size on the page by the glyph's shorter and by its longer scale."""
     matrix = raw.FS_MATRIX()
     if not raw.FPDFText_GetMatrix(textpage, index, matrix):
-        return 0.0
+        return 0.0, 0.0
     longest = max(math.hypot(matrix.a, matrix.b), math.hypot(matrix.c, matrix.d))
     if longest == 0:
-        return 0.0
-    scale = abs(matrix.a * matrix.d - matrix.b * matrix.c) / longest
-    return float(abs(raw.FPDFText_GetFontSize(textpage, index)) * scale)
+        return 0.0, 0.0
+    size = abs(raw.FPDFText_GetFontSize(textpage, index))
+    return size * abs(matrix.a * matrix.d - matrix.b * matrix.c) / longest, size * longest
 
 
 def _box(raw: Any, textpage: Any, index: int) -> tuple[float, float, float, float] | None:
