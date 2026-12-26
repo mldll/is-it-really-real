@@ -35,7 +35,7 @@ from irr_common.board_model import (
     next_id,
     withdraw_evidence,
 )
-from irr_common.cli import BadInputError, RefusedError
+from irr_common.cli import BadInputError, IrrError, RefusedError
 from irr_common.envelope import (
     Envelope,
     InputRef,
@@ -65,6 +65,7 @@ __all__ = [
     "InitRecord",
     "WithdrawRecord",
     "board_path",
+    "is_claims_run",
     "load_board",
     "load_board_envelope",
     "load_board_snapshot",
@@ -127,6 +128,15 @@ def _before_cited_schema(err: ValidationError) -> bool:
     """Whether a board failed validation because evidence items lack `cited_schema` (ADR-0011):
     it was written by an earlier skill version."""
     return any(e["type"] == "missing" and e["loc"][-1:] == ("cited_schema",) for e in err.errors())
+
+
+def is_claims_run(run: RunDir) -> bool:
+    """Whether the run checks a text (its board's mode is `claims`). False also when there is no
+    board or it cannot be read, so a script then does what it does in a media run."""
+    try:
+        return load_board(run).mode == "claims"
+    except IrrError:
+        return False
 
 
 def load_board_envelope(run: RunDir) -> Envelope[Board]:

@@ -1,0 +1,268 @@
+"""Tests for `irr_common.pdf_text`: what of a PDF counts as visible text, its limits, and the child
+process (task M11-02, ADR-0039 section 2). The files come from `tests/fixtures/pdf_fixtures.py`.
+
+`extract` is what the child runs; most tests call it here, in the test's own process, because each
+file is well-formed. `read_pdf` (the child) is tested on the damaged ones.
+"""
+
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from irr_common import pdf_text
+from irr_common.pdf_text import extract, read_pdf
+from irr_common.visible_text import clean_lines
+
+from tests.fixtures.pdf_fixtures import LETTER, Page, Text, line, pdf
+
+VISIBLE = "The bridge is open."
+STATES = "/T0 << /ca 0 >> /T1 << /CA 0 >> /T2 << /ca 0 /CA 0 >>"
+
+
+def words(data: bytes, pages: int = 300, chars: int = 1_000_000) -> str:
+    """The text of `data` as `read_pdf` cleans it, without starting the child."""
+    return clean_lines(extract(data, pages, chars).text)
+
+
+def written(tmp_path: Path, data: bytes) -> Path:
+    path = tmp_path / "file.pdf"
+    path.write_bytes(data)
+    return path
+
+
+# What is read
+
+
+def test_the_words_of_every_page_come_in_order_with_line_breaks() -> None:
+    data = pdf(
+        [
+            Page([line("Flood in the old town.", y=700), line("Größe: 1,200 Häuser.", y=680)]),
+            Page([line("Повінь у старому місті.")]),  # noqa: RUF001
+        ]
+    )
+    expected = "Flood in the old town.\nGröße: 1,200 Häuser.\nПовінь у старому місті."  # noqa: RUF001
+    assert words(data) == expected
+
+
+def test_a_hyphen_at_a_line_end_joins_the_word() -> None:
+    data = pdf([Page([line("This is an exam-", y=700), line("ple of a report.", y=686)])])
+    assert words(data) == "This is an example of a report."
+
+
+def test_a_character_past_the_basic_plane_is_one_character() -> None:
+    assert words(pdf([Page([line("Rain 😀 today")])])) == "Rain 😀 today"
+
+
+@pytest.mark.parametrize("render", [0, 1, 2, 4, 5, 6])
+def test_every_painting_render_mode_is_read(render: int) -> None:
+    assert words(pdf([Page([line(VISIBLE, render=render)])])) == VISIBLE
+
+
+def test_white_text_is_kept_a_stated_limit() -> None:
+    """The background is not known, so the colour alone does not hide text."""
+    assert words(pdf([Page([line(VISIBLE, before="1 1 1 rg")])])) == VISIBLE
+
+
+def test_rotated_pages_and_offset_boxes_keep_their_text() -> None:
+    offset = Page([line(VISIBLE, x=1100, y=1500)], media_box=(1000, 1000, 1612, 1792))
+    turned = Page([line(VISIBLE, x=560, y=700)], extra="/Rotate 90")
+    assert words(pdf([offset])) == VISIBLE
+    assert words(pdf([turned])).startswith("The brid")  # the rest runs past the page's edge
+
+
+# AC2: what a reader cannot see is dropped
+
+
+HIDDEN = {
+    "render mode 3": line("SECRET", y=600, render=3),
+    "render mode 7": line("SECRET", y=600, render=7),
+    "transparent fill": line("SECRET", y=600, before="/T0 gs"),
+    "transparent stroke": line("SECRET", y=600, before="/T1 gs", render=1),
+    "transparent fill and stroke": line("SECRET", y=600, before="/T2 gs", render=2),
+    "half a point": line("SECRET", y=600, size=0.5),
+    "scaled to nothing": line("SECRET", x=0, y=0, before="0.01 0 0 0.01 100 600 cm"),
+    "squeezed flat": line("SECRET", x=0, y=0, before="1 0 0 0.01 100 600 cm"),
+    "below the page": line("SECRET", y=-30),
+    "beside the page": line("SECRET", x=700),
+    "mostly past the edge": line("SECRET", y=-8),
+    "transparent group": Text("", "q /T0 gs /X0 Do Q"),
+    "nested transparent group": Text("", "q /T0 gs /X1 Do Q"),
+    "scaled by its form": Text("", "/X2 Do"),
+}
+FORMS = [
+    (line("SECRET", y=300), "/Group << /S /Transparency >>"),
+    (Text("", "/X0 Do"), "/Group << /S /Transparency >>"),
+    (line("SECRET", x=0, y=0), "/Matrix [0.01 0 0 0.01 100 300]"),
+]
+
+
+@pytest.mark.parametrize("hidden", HIDDEN.values(), ids=HIDDEN.keys())
+def test_hidden_text_is_dropped(hidden: Text) -> None:
+    data = pdf([Page([line(VISIBLE), hidden])], states=STATES, forms=FORMS)
+    assert words(data) == VISIBLE
+    alone = pdf([Page([hidden])], states=STATES, forms=FORMS)
+    assert words(alone) == ""
+
+
+@pytest.mark.parametrize("form", ["/X0 Do", "/X1 Do"])
+def test_the_same_text_in_opaque_groups_is_read(form: str) -> None:
+    data = pdf([Page([Text("", form)])], states=STATES, forms=FORMS)
+    assert words(data) == "SECRET"
+
+
+def test_stroke_or_fill_alone_shows_filled_and_stroked_text() -> None:
+    both = [
+        line("Fill hidden.", y=700, before="/T0 gs", render=2),
+        line("Stroke hidden.", y=600, before="/T1 gs", render=2),
+    ]
+    assert words(pdf([Page(both)], states=STATES)) == "Fill hidden.\nStroke hidden."
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+def test_text_outside_the_crop_box_is_dropped(inherited: bool) -> None:
+    texts = [line("Inside.", x=250, y=300), line("Outside.", x=20, y=20)]
+    crop = "/CropBox [200 200 400 400]"
+    data = pdf([Page(texts, extra="" if inherited else crop, media_box=None)])
+    if inherited:  # the page tree's own box; the offsets of the cross-reference table move
+        assert words(data) == "Inside.\nOutside."
+        data = data.replace(b"/MediaBox [0 0 612 792]", crop.encode() + b"/MediaBox [0 0 612 792]")
+    assert words(data) == "Inside."
+
+
+def test_hidden_words_never_glue_or_split_the_visible_ones() -> None:
+    shown = "BT /F1 12 Tf 72 700 Td {} Tj"
+    texts = [Text("Not ", shown), Text("really ", "3 Tr {} Tj"), Text("true", "0 Tr {} Tj ET")]
+    assert words(pdf([Page(texts)])) == "Not true"
+
+
+# Limits
+
+
+def test_only_the_first_pages_are_read() -> None:
+    data = pdf([Page([line(f"Page {n}.")]) for n in range(1, 6)])
+    read = extract(data, 3, 1000)
+    assert read.pages == 5
+    assert clean_lines(read.text) == "Page 1.\nPage 2.\nPage 3."
+    assert not read.cut
+
+
+@pytest.mark.parametrize(("limit", "text", "cut"), [(9, "Page 1.\nP", True), (15, None, False)])
+def test_the_text_stops_at_the_character_limit(limit: int, text: str | None, cut: bool) -> None:
+    whole = "Page 1.\nPage 2."
+    read = extract(pdf([Page([line("Page 1.")]), Page([line("Page 2.")])]), 300, limit)
+    assert (clean_lines(read.text), read.cut) == (text or whole, cut)
+
+
+# The child process (AC4, AC6)
+
+
+def test_read_pdf_gives_the_cleaned_text_and_title_the_same_each_time(tmp_path: Path) -> None:
+    path = written(tmp_path, pdf([Page([line("Two  words\u200b here.")])], title="Größe 😀 Повінь"))
+    first = read_pdf(path, max_chars=1000)
+    assert first is not None
+    assert (first.text, first.title) == ("Two words here.", "Größe 😀 Повінь")
+    assert (first.pages, first.cut) == (1, False)
+    assert read_pdf(path, max_chars=1000) == first
+
+
+def test_a_page_past_the_limit_is_counted_by_the_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pdf_text, "MAX_PAGES", 1)
+    read = read_pdf(written(tmp_path, pdf([Page([line("One.")])] * 2)), max_chars=1000)
+    assert read is not None
+    assert (read.text, read.pages) == ("One.", 2)
+
+
+GOOD = pdf([Page([line(VISIBLE)])] * 3)
+UNREADABLE = {
+    "truncated": GOOD[: len(GOOD) // 2],
+    "random bytes": b"%PDF-" + bytes((i * 73 + 41) % 256 for i in range(4000)),
+    "marker only": b"%PDF-1.7\n",
+    "password": pdf([Page([line(VISIBLE)])], password="secret"),  # noqa: S106 - a test file's own
+}
+
+
+@pytest.mark.parametrize("data", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_a_file_the_child_cannot_read_gives_none(tmp_path: Path, data: bytes) -> None:
+    assert read_pdf(written(tmp_path, data), max_chars=1000) is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import os; os.abort()",
+        "print('not json')",
+        """print('{"text": 5, "title": null, "pages": 1, "cut": false}')""",
+        "import sys; sys.stdout.write('x' * 100_000)",
+    ],
+    ids=["crash", "malformed", "wrong type", "too much output"],
+)
+def test_a_child_that_misbehaves_gives_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    monkeypatch.setattr(pdf_text, "_CHILD", code)
+    assert read_pdf(written(tmp_path, GOOD), max_chars=1000) is None
+
+
+def stand_in(pid_file: Path) -> str:
+    """The code of a child that writes its process ID and then hangs."""
+    return (
+        f"import os, pathlib, time; pathlib.Path({str(pid_file)!r}).write_text("
+        "str(os.getpid()), encoding='ascii'); time.sleep(120)"
+    )
+
+
+def gone(pid: int) -> bool:
+    """Whether no process `pid` runs any more (checked for up to 5 s)."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_child_that_hangs_is_stopped_and_leaves_no_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid_file = tmp_path / "pid"
+    monkeypatch.setattr(pdf_text, "_CHILD", stand_in(pid_file))
+    monkeypatch.setattr(pdf_text, "TIMEOUT_S", 3.0)
+    start = time.monotonic()
+    assert read_pdf(written(tmp_path, GOOD), max_chars=1000) is None
+    assert time.monotonic() - start < 30
+    if sys.platform != "win32":  # os.kill(pid, 0) would end the process there, not ask for it
+        assert gone(int(pid_file.read_text(encoding="ascii")))
+
+
+def test_the_parser_is_loaded_in_the_child_only() -> None:
+    """PDFium is native code: `fetch.py`'s own process never imports it."""
+    import subprocess
+
+    scripts = Path(pdf_text.__file__).resolve().parent.parent
+    code = "import sys, fetch; print('pypdfium2' in sys.modules, 'pypdfium2_raw' in sys.modules)"
+    done = subprocess.run(  # noqa: S603 - fixed argument list
+        [sys.executable, "-c", code], cwd=scripts, capture_output=True, text=True, check=True
+    )
+    assert done.stdout.split() == ["False", "False"]
+
+
+def test_the_fixtures_give_the_same_bytes() -> None:
+    page = Page([line(VISIBLE)], media_box=LETTER)
+    assert pdf([page], title="A") == pdf([page], title="A")
+
+
+def test_the_library_is_pinned_to_the_version_these_tests_ran_with() -> None:
+    """One exact version in `pyproject.toml` and in the header of `fetch.py`, and it is installed:
+    the call that reads a render mode is experimental in PDFium, so a new one needs these tests."""
+    from importlib.metadata import version
+
+    pin = f'"pypdfium2=={version("pypdfium2")}"'
+    root = Path(__file__).resolve().parent.parent
+    script = root / "skills/is-it-really-real/scripts/fetch.py"
+    assert pin in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert pin in script.read_text(encoding="utf-8").split("# ///", 2)[1]

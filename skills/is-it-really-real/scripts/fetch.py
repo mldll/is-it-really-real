@@ -6,6 +6,7 @@
 #     "numpy>=1.26",
 #     "pillow>=10.3",
 #     "pydantic>=2.7",
+#     "pypdfium2==5.16.1",
 #     "tldextract==5.4.0",
 # ]
 # ///
@@ -26,6 +27,9 @@ second per host), and records the outcome in one `irr.fetch/1` envelope:
   loads), the ClaimReview objects of its JSON-LD (`claim_reviews`: the review's address, date,
   the claim reviewed, the rating, the author and the pictures the review names) and its lead
   pictures (`lead_image_urls`: `og:image`, then `twitter:image`), M5-03;
+- a PDF, in a claims run only (M11-02): the file (`pages/<sha256>-<url8>.pdf`), its visible text
+  (`.txt`; `irr_common.pdf_text` says what is dropped) and its metadata title, and nothing else
+  of what it states; in a media run, or without a board, a PDF is an `unsupported_type`;
 - an image (`pages/images/<sha256>-<url8>.<ext>`): its SHA-1 in the Wayback CDX digest form,
   and the creator, credit and AI declarations of its own metadata.
 
@@ -71,6 +75,7 @@ from urllib.parse import urljoin, urlsplit
 
 import irr_common
 from irr_common import envelope, metadata
+from irr_common.board_store import is_claims_run
 from irr_common.cli import (
     BadInputError,
     ExitCode,
@@ -125,6 +130,7 @@ from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import MAX_IMAGE_PIXELS, sniff_media_type
 from irr_common.origin import domain_origin
 from irr_common.outputs import FETCH_SCHEMA, UNRECORDED_URL, latest_records, recorded_output
+from irr_common.pdf_text import MARKER_WINDOW, MAX_PAGES, PDF_MARKER, read_pdf
 from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
@@ -176,6 +182,11 @@ IMAGE_EXTENSIONS = {
     "image/heic": "heic",
 }
 HTML_TYPES = ("text/html", "application/xhtml+xml")
+TEXT_CUT_NOTE: FetchNote = "visible text cut at 1,000,000 characters"
+# Markup that says the bytes are a web page: before a `%PDF-`, the page only mentions the marker.
+_HTML_TAG = re.compile(
+    rb"<(?:!--|(?:!doctype\s+html|html|head|title|meta|body|script|div|p)\b)", re.I
+)
 # Metadata fields read as credits of a fetched image (exiftool group names, Pillow alike).
 CREDIT_FIELDS = (
     "XMP-dc:Creator",
@@ -604,6 +615,14 @@ def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
         return body.decode("utf-8", "replace"), True
 
 
+def is_pdf(content: bytes) -> bool:
+    """Whether the bytes are a PDF, whatever the server calls them: `%PDF-` within the first 1024
+    bytes, with no HTML tag or comment before it. It says how the file starts, not that it can be
+    read."""
+    before, marker, _ = content[:MARKER_WINDOW].partition(PDF_MARKER)
+    return bool(marker) and _HTML_TAG.search(before) is None
+
+
 # --- Fetching --------------------------------------------------------------------------------
 
 
@@ -633,6 +652,7 @@ class Fetcher:
     ai_rules: list[TextRule]
     credit_rules: list[TextRule]
     exiftool: str | None
+    pdfs: bool = False  # whether PDFs are read: in a claims run (ADR-0039 section 2)
 
     def __post_init__(self) -> None:
         self.robots = RobotsChecker(self.client)
@@ -707,6 +727,10 @@ class Fetcher:
             if size is not None:
                 self.sizes[url] = size
             return "fetched", common | fields
+        if is_pdf(response.content):
+            if not self.pdfs:
+                return "unsupported_type", common
+            return "fetched", common | self._pdf(response)
         content_type = (common["content_type"] or "").split(";", 1)[0].strip().lower()
         head = response.content[:512].lstrip().lower()
         if content_type in HTML_TYPES or head.startswith((b"<!doctype html", b"<html")):
@@ -720,6 +744,13 @@ class Fetcher:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(path, data)
         return FetchedFile(path=self.run.relative(path), sha256=sha256_bytes(data), bytes=len(data))
+
+    def _store_text(self, rel: str, text: str) -> FetchedFile:
+        path = self.run.output_path(rel)
+        atomic_write_text(path, text + "\n" if text else "")
+        return FetchedFile(
+            path=self.run.relative(path), sha256=sha256_file(path), bytes=path.stat().st_size
+        )
 
     def _names(self, response: HttpResponse) -> tuple[str, str]:
         return response.sha256, hashlib.sha256(response.url.encode("utf-8")).hexdigest()[:8]
@@ -735,15 +766,9 @@ class Fetcher:
         truncated = len(text) > MAX_TEXT_CHARS
         if truncated:
             text = text[:MAX_TEXT_CHARS]
-            notes.append("visible text cut at 1,000,000 characters")
+            notes.append(TEXT_CUT_NOTE)
         body = self._store(f"pages/{sha}-{url8}.html", response.content)
-        text_path = self.run.output_path(f"pages/{sha}-{url8}.txt")
-        atomic_write_text(text_path, text + "\n" if text else "")
-        text_file = FetchedFile(
-            path=self.run.relative(text_path),
-            sha256=sha256_file(text_path),
-            bytes=text_path.stat().st_size,
-        )
+        text_file = self._store_text(f"pages/{sha}-{url8}.txt", text)
         images, more = page_image_urls(facts, response.url)
         if more:
             notes.append("more image URLs on the page than are listed")
@@ -773,6 +798,35 @@ class Fetcher:
             "image_urls": images,
             "claim_reviews": claim_reviews,
             "lead_image_urls": page_lead_image_urls(facts, response.url),
+            "notes": notes,
+        }
+
+    def _pdf(self, response: HttpResponse) -> dict[str, Any]:
+        """The item fields of a PDF: its visible text and metadata title. No statement, credit,
+        picture or review is read from it, and the only date is the server's `Last-Modified`."""
+        sha, url8 = self._names(response)
+        body = self._store(f"pages/{sha}-{url8}.pdf", response.content)
+        fields: dict[str, Any] = {
+            "kind": "page",
+            "body": body,
+            "sha1_base32": _sha1_base32(response.content),
+            "dates": page_dates(PageFacts(), response.headers),
+        }
+        read = read_pdf(self.run.resolve_inside(body.path), max_chars=MAX_TEXT_CHARS)
+        if read is None:
+            return fields | {"notes": ["pdf_unreadable"]}
+        notes: list[FetchNote] = []
+        if read.pages > MAX_PAGES:
+            notes.append("pdf_page_limit")
+        if read.cut:
+            notes.append(TEXT_CUT_NOTE)
+        if not read.text:
+            notes.append("pdf_no_visible_text")
+        title = " ".join(strip_invisible(read.title or "", multiline=True).split())
+        return fields | {
+            "text": self._store_text(f"pages/{sha}-{url8}.txt", read.text) if read.text else None,
+            "text_truncated": read.cut or read.pages > MAX_PAGES,
+            "title": bounded_text(title, TITLE_CHARS).text if title else None,
             "notes": notes,
         }
 
@@ -1297,6 +1351,7 @@ def run_fetch(
         ai_rules=ai_rules,
         credit_rules=credit_rules,
         exiftool=shutil.which("exiftool"),
+        pdfs=is_claims_run(run),
     )
     shared: Shared = {}
     items = fetch_all(fetcher, requests, shared)
@@ -1330,13 +1385,22 @@ def run_fetch(
 # --- CLI -------------------------------------------------------------------------------------
 
 
+PDF_TOLD: dict[FetchNote, str] = {
+    "pdf_page_limit": f"first {MAX_PAGES} pages only",
+    "pdf_no_visible_text": "no visible text (a scan?)",
+    "pdf_unreadable": "PDF not readable",
+}
+
+
 def page_gave(item: FetchItem) -> str:
     """What a fetched page's summary line adds: the path of its visible text, as `board.py
-    evidence add --file` takes it, and its number of ClaimReviews; empty for any other item and
-    for a page without visible text (a page of pictures, or one a script would fill)."""
+    evidence add --file` takes it, its number of ClaimReviews, and why a PDF gave no text or not
+    all of it; empty for any other item and for a web page without visible text (a page of
+    pictures, or one a script would fill)."""
     if item.outcome != "fetched" or item.kind != "page":
         return ""
     gave = [f"text {item.text.path}"] if item.text is not None and item.text.bytes else []
+    gave += [told for note, told in PDF_TOLD.items() if note in item.notes]
     if count := len(item.claim_reviews):
         gave.append(f"{count} review{'s' if count > 1 else ''}")
     return f" {', '.join(gave)}" if gave else ""
@@ -1386,7 +1450,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Fetch web pages and images into the run (robots.txt obeyed, one request per second "
             "per host, private addresses refused, size limits) and record what each states: "
             "for a page its visible text (.txt, the file read evidence quotes), dates, credits "
-            "and AI statements, and the ClaimReview markup and lead pictures it states; for an "
+            "and AI statements, and the ClaimReview markup and lead pictures it states; for a PDF, "
+            "in a claims run only, its visible text and title; for an "
             "image its SHA-1 and the credits and AI declarations of "
             "its metadata. Pass URLs with --url or the top candidates of a revsearch output."
         ),
@@ -1398,7 +1463,8 @@ def build_parser() -> argparse.ArgumentParser:
             "names; it says this page carries the file, not that it is the picture the engine "
             "matched. A picture named only by a page's ClaimReview markup (named_by "
             "claim_review) is one the page may not show: the markup names the file, which says "
-            "nothing about whether the review is about the subject. Exit codes: 2 bad "
+            "nothing about whether the review is about the subject. A PDF without visible "
+            "text is often a scan, whose words are not read. Exit codes: 2 bad "
             "arguments, --page-pictures outside 0-8, or a "
             "candidates file that is not a recorded irr.revsearch/1, irr.factcheck/1 or "
             "irr.search/1 output, or is a search record of links only; 3 "

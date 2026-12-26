@@ -58,6 +58,20 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 
 ## Decisions
 
+- **Version 5.16.1**, not 5.16.0: it was out on 2026-12-26 and every test passes with it (`pyproject.toml`,
+  `docs/DATA-SOURCES.md`).
+- **Transparent groups.** Text in a form XObject that is drawn fully transparent counts as transparent, although PDFium
+  reports the text itself as opaque (`irr_common/pdf_text.py`, `_in_transparent_forms`).
+- **"Outside the crop box"** means that the centre of the character's box is outside, so a line of which only a sliver
+  reaches the page is dropped. The crop box is the one the page inherits, cut to the media box.
+- **"Size on the page"** is the smaller of the glyph's two scales, so text squeezed flat is dropped too.
+- **`text` is null** for `pdf_no_visible_text` and `pdf_unreadable`: no `.txt` is written, so there is nothing to quote. The text
+  limit reuses the note of web pages, "visible text cut at 1,000,000 characters".
+- **A web page that names `%PDF-`** in its first 1024 bytes stays a web page: HTML markup before the marker decides
+  (`fetch.py`, `is_pdf`).
+- **Dates:** the server's `Last-Modified` is kept, as for pages; the PDF's own dates are not read.
+- `is_claims_run` moved from `factcheck.py` to `irr_common/board_store.py`, since `fetch.py` asks the same.
+
 ## Outcome
 
 ## Follow-ups

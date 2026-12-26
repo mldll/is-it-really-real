@@ -59,7 +59,7 @@ from urllib.parse import quote
 import irr_common
 from irr_common import envelope
 from irr_common.board_model import BOARD_FILE, media_subject
-from irr_common.board_store import load_board
+from irr_common.board_store import is_claims_run, load_board
 from irr_common.cli import (
     BadInputError,
     ExitCode,
@@ -571,15 +571,6 @@ def _write(
 
 
 # --- CLI -------------------------------------------------------------------------------------
-
-
-def is_claims_run(run: RunDir) -> bool:
-    """Whether the run checks a text. False also when the board cannot be read: the record is
-    written by then, and its next step is printed as in a media run."""
-    try:
-        return load_board(run).mode == "claims"
-    except IrrError:
-        return False
 
 
 def claims_next_step(count: int, record: str | None) -> list[str]:

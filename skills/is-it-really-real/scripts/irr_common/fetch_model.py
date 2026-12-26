@@ -82,6 +82,10 @@ FetchNote = Literal[
     "ClaimReview rating not read: not a single object of text",
     "JSON-LD read in part: too many or too deeply nested objects",
     "page pictures skipped: analytics beacons are not requested",  # M5-08 (N-5)
+    # M11-02, a PDF's text in a claims run (`irr_common.pdf_text`):
+    "pdf_no_visible_text",  # a scan, an empty file, or hidden text only
+    "pdf_page_limit",  # only the first 300 pages were read
+    "pdf_unreadable",  # damaged, protected by a password, or over the reader's limits
 ]
 # M5-04: notes that say the page holds reviews its item does not list, so a rule that reads
 # every review of the page (FACTCHECK_MATCH's excluding classes) cannot hold.
@@ -244,6 +248,10 @@ class FetchItem(BaseModel):
     not list among its `image_urls` (a review page that does not show the reviewed picture,
     B-198): fetched after the page's own pictures, within the same budget, with basis `listed`.
     It says the review's markup names this file, not that the review is about the subject.
+
+    A PDF of a claims run (M11-02, ADR-0039 section 2) is a `page` whose `body` ends in `.pdf`,
+    with its visible text and metadata title and nothing else read from it. `text` is null when it
+    could not be read or shows no text (`notes` says which), so there is nothing to quote.
 
     `redirects` (M5-06, ADR-0025 section 3) are the URLs the request was redirected to, in
     order, secrets redacted as in `final_url`: the last is the final URL; empty when the server

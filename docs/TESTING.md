@@ -72,6 +72,11 @@ synthetic pages and images from a `MockTransport`, and record them with `record_
 temporary fixture directory that the CLI then replays offline; a body meant to be read raw (a
 compressed one) is sent as a stream, since httpx decodes a response given as `content=`.
 
+The PDFs (`tests/fixtures/pdf_fixtures.py`, M11-02) are written byte by byte at test time with the
+standard library, from made-up sentences and without a font file: hidden text of every kind,
+several scripts, a password. A new version of `pypdfium2` is taken only when
+`tests/test_irr_common_pdf_text.py` passes with it.
+
 The influence-network fixture (`tests/fixtures/networks/`, its `README.md`; M9-05) is a synthetic
 annex text with made-up registrable names, read by `tests/test_networks.py` to test
 `scripts/dev/refresh_networks.py` offline; tests that need another network table write one to a
