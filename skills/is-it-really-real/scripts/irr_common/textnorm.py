@@ -34,7 +34,9 @@ __all__ = [
     "quote_in_bytes",
     "quote_in_file",
     "quote_letters",
+    "quote_places",
     "text_words",
+    "url_words",
 ]
 
 # Retrieved pages and outputs are far smaller; a larger file is refused (exit 4), not scanned.
@@ -52,6 +54,10 @@ _MARKUP_SUFFIXES = {
 # Whitespace runs as Unicode defines them (White_Space). `str.split()` also splits at the
 # ASCII separators U+001C-U+001F, which are not whitespace, so a regex is used instead.
 _WHITESPACE_RE = re.compile(r"[^\S\x1c-\x1f]+")
+# The runs of it that a reader sees as a gap wider than one space: a line break, a tab, two spaces.
+_BREAK_RE = re.compile(
+    r"[^\S\x1c-\x1f]*(?:[\t\n\v\f\r\x85\u2028\u2029]|[^\S\x1c-\x1f]{2})[^\S\x1c-\x1f]*"
+)
 
 # Applied after NFKC and casefolding. Single and double quote marks stay distinct.
 _PUNCTUATION = str.maketrans(
@@ -113,8 +119,9 @@ def _word_char(ch: str) -> bool:
     return ch.isalnum() or unicodedata.category(ch)[0] == "M" or unicodedata.category(ch) == "Cf"
 
 
-def _contains_words(haystack: str, needle: str) -> bool:
-    """True if `needle` occurs in `haystack` without starting or ending inside a word.
+def _word_places(haystack: str, needle: str) -> Iterator[tuple[int, int]]:
+    """Where `needle` occurs in `haystack` without starting or ending inside a word, as (start,
+    end) in order.
 
     Both are normalised. A boundary is required where the needle starts or ends with a word
     character (`_word_char`, which includes invisible joiners, so a quote cannot bring its own
@@ -123,7 +130,7 @@ def _contains_words(haystack: str, needle: str) -> bool:
     next to a zero-width space is refused; cite text without it.
     """
     if not needle:
-        return False
+        return
     start = haystack.find(needle)
     while start != -1:
         end = start + len(needle)
@@ -132,9 +139,25 @@ def _contains_words(haystack: str, needle: str) -> bool:
             not _word_char(needle[-1]) or end == len(haystack) or not _word_char(haystack[end])
         )
         if before_ok and after_ok:
-            return True
+            yield start, end
         start = haystack.find(needle, start + 1)
-    return False
+
+
+def _contains_words(haystack: str, needle: str) -> bool:
+    """True if `needle` occurs in `haystack` without starting or ending inside a word
+    (`_word_places`)."""
+    return next(_word_places(haystack, needle), None) is not None
+
+
+def quote_places(text: str, quote: str) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """`text` normalised as for a quote (`normalize_text`), but with a line feed where it breaks a
+    line, has a tab or more than one space, and the (start, end) of each place where `quote`
+    occurs in it (the rule of `quote_in_bytes`). It shows what stands around the quoted words, and
+    which of their gaps the text itself has: a quote reads two table cells as one line (M11-01).
+    No place when the quote does not occur."""
+    pieces = (normalize_text(piece) for piece in _BREAK_RE.sub("\n", text).split("\n"))
+    marked = "\n".join(piece for piece in pieces if piece)
+    return marked, tuple(_word_places(marked.replace("\n", " "), normalize_text(quote)))
 
 
 # ADR-0025 section 3: route segments after which a path carries the requester's search words
@@ -240,6 +263,14 @@ def _url_parts(url: str) -> tuple[list[str], list[str], list[str]]:
     if rest is not None:
         values.append(clean(rest, plus=False))
     return [w for w in whole if w], [v for v in values if v], [n for n in names if n]
+
+
+def url_words(url: str) -> tuple[str, ...]:
+    """Every part of `url` that can carry the requester's own words, as `quote_echoes_url` reads
+    them: the query, its values and parameter names, the fragment, `;` path parameters and the
+    path after a search-like route segment. Other path segments are left out (its stated gap)."""
+    whole, values, names = _url_parts(url)
+    return (*whole, *values, *names)
 
 
 def _word_runs(words: tuple[str, ...], length: int) -> set[tuple[str, ...]]:

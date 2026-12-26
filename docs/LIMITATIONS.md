@@ -87,13 +87,15 @@ the real-data validation, and links the document that states it. A limitation us
   say so and give its own verdict beside theirs
   ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#116-statuses-verdict-and-confidence)).
 - **A statistics office's own figure can rest on that office alone.** In claims mode a figure
-  counts as supported when a page of a listed office holds it and no cited source contradicts it.
+  counts as supported when a quoted page of a listed office shows every figure of the claim's words
+  and no cited source contradicts it.
   An office can be wrong or under pressure. The rules compare the digits, not the period, the
   unit, the place or the definition: that reading is the agent's. The report says when a claim
   rests on one office ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
 - **The list of statistics offices is short and dated.** It holds the addresses of the offices of
   a fixed membership on the day they were read. A page on another address of an office, a figure
-  from 1900 to 2099 (read as a year) and a number written in words get no such support
+  from 1900 to 2099 (read as a year), a number written in words and a figure that the page's
+  address already holds as a search word or parameter get no such support
   ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#115-gate-tags)).
 - **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
   intervals ([`BENCHMARK.md`](BENCHMARK.md)).

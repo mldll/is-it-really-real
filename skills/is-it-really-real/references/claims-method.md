@@ -304,7 +304,11 @@ quote of that office's page, at its strength (10), is enough for the board, also
 the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The board gives it when the
 page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
 other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
-Bureau of Economic Analysis) and the quote holds a figure of the claim's span, years aside.
+Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years aside,
+each as a whole number of the page. So mark the claim's words with the figure you check and without
+a day or a second figure the office's sentence does not give, and quote the sentence that holds it.
+A figure that is already in the page's address (a search word, a parameter) does not count: open a
+page of the office that states it.
 
 **It compares digits, not meaning.** Before you cite the page, check that it means the same:
 
@@ -314,9 +318,7 @@ Bureau of Economic Analysis) and the quote holds a figure of the claim's span, y
 - the **definition** (what is counted: the unemployed by which measure, deaths of what).
 
 When one of them differs, or the page does not say, the page does not support the claim: leave it
-out, or cite it against the claim if it denies it. A date, a section number or a page that only
-repeats your search words is no record of the figure: quote the sentence or table row that states
-it.
+out, or cite it against the claim if it denies it.
 
 The status then rests on the office, so say so in your draft, and when nothing else confirmed the
 figure, say that too; `report.py` adds a line of its own. A page that contradicts the claim, cited

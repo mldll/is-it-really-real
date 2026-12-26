@@ -100,12 +100,11 @@ def cite(run: Run, url: str, text: str = RECORD, quote: str = QUOTE, **kw: Any) 
 def test_a_figure_the_page_does_not_hold_gives_no_record(
     span: str, held: str, quote: str, tmp_path: Path, capsys: Capsys
 ) -> None:
-    """Section 7 (`OFFICE_RECORD` "says that the office publishes these digits") and 11.5 ("the
-    comparison can only withhold the tag"). HOLE: the figures are read from the quote as the agent
-    typed it, never from the page. A quote matches at any separator, so it can stop inside a
-    number (1,200 of 1,200,000), and any white space of the page matches a space, so two cells
-    read as one number. The office's page then supports a figure it does not publish, alone. The
-    limit "equal digits of another meaning" is not this: the digits are not equal on the page."""
+    """Section 7 (`OFFICE_RECORD` "says that the office publishes these digits") and 11.5
+    (whole figures). A quote matches at any separator, so it can stop inside a number (1,200 of
+    1,200,000), and any white space of the page matches a space, so two cells read as one number.
+    The audit found that figures read from the quote as typed let the office's page support a
+    figure it does not publish. They are now read where the quote stands in the page."""
     run = Run(tmp_path, capsys, span=span)
     cite(run, OFFICE, f"Statistics on evacuations. {held} in the municipality. Next: June.", quote)
     assert run.tags() == [ONE]
@@ -126,10 +125,10 @@ def test_the_requesters_own_figure_is_no_record(
     asked: str, final: str | None, tmp_path: Path, capsys: Capsys
 ) -> None:
     """I14a and I33: a figure the request put on the office's page is the requester's, not the
-    office's record. HOLE: a search page (or an inflation calculator) repeats the figure it was
-    asked for, and the echo rule reads a part inside a quote only from 8 letters or digits, so
-    "Your search for 1200 gave 0 hits" on an office's site supports any figure under 8 digits
-    alone. Before the office path such a page needed a second origin."""
+    office's record. A search page (or an inflation calculator) repeats the figure it was asked for,
+    and the echo rule reads a part inside a quote only from 8 letters or digits, so "Your search
+    for 1200 gave 0 hits" passes it. The audit found that this supported a figure alone; a figure
+    the page's addresses hold now does not count (11.5)."""
     run = Run(tmp_path, capsys)
     text = "Search statistics. Your search for 1200 gave 0 hits. Check the spelling or browse."
     page, record = record_fetch(run.run, final or asked, text, requested_url=asked)

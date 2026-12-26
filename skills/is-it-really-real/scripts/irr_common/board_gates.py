@@ -55,8 +55,8 @@ is enough that it is a recorded output of this run with these bytes and this run
 (`_recorded_here`). `SOURCE_QUOTED` has no predicate: the board derives it for a `read` item
 quoting a fetched page's `.txt` (`_quotes_a_page`), because quoting is what it states; and so for
 `OFFICE_RECORD`, on such an item only (`_office_record`), which also reads the target claim's kind
-and span and the item's quote, since it states whose figure is quoted. No other tag depends on
-them.
+and span, the item's quote and the checked text, since it states whose figure is quoted. No other
+tag depends on them.
 
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
@@ -88,7 +88,7 @@ from irr_common.board_model import (
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import SCHEMA_RE, parse_any_envelope
 from irr_common.jsonpointer import PointerError, resolve_pointer
-from irr_common.offices import figures, office_for
+from irr_common.offices import holds_figures, office_for
 from irr_common.origin import archived_url, check_origin, hides_archived_url, normalize_origin
 from irr_common.rundir import RunDir
 
@@ -1040,18 +1040,32 @@ def _quotes_a_page(evidence: Evidence, board: Board) -> bool:
     )
 
 
-def _office_record(final_url: str, evidence: Evidence, board: Board) -> bool:
-    """Whether an item that quotes the page fetched from `final_url` is a statistics office's own
-    record of a figure of its claim (`OFFICE_RECORD`, ADR-0039 section 1): the page is a listed
-    office's own and no archived or proxied copy, the claim is a `number` claim, and the quote
-    holds a figure of the claim's words. Equal digits do not say that the figures mean the same
-    (another period, unit, place or definition): the comparison can only withhold the tag."""
+def _office_record(
+    data: bytes, fetched: outputs.FetchedFileRef, evidence: Evidence, board: Board, run: RunDir
+) -> bool:
+    """Whether an item that quotes `data`, the text of the page `fetched`, is a statistics
+    office's own record of the figures of its claim (`OFFICE_RECORD`, ADR-0039 section 1): the page
+    is a listed office's own and no archived or proxied copy, the claim is a `number` claim, and
+    the quote holds every figure of the claim's words (`offices.holds_figures`). Equal digits do
+    not say that the figures mean the same (another period, unit, place or definition): the
+    comparison can only withhold the tag."""
     claim = next((c for c in board.claims if c.id == evidence.target), None)
     if claim is None or claim.kind != "number" or claim.span is None or evidence.quote is None:
         return False
+    final_url = fetched.final_url
     if archived_url(final_url) is not None or hides_archived_url(final_url):
         return False
-    return office_for(final_url) is not None and bool(figures(claim.span) & figures(evidence.quote))
+    if office_for(final_url) is None or board.input is None or board.input.text is None:
+        return False
+    checked = outputs.input_text(run, board.input.text)
+    if checked is None:
+        return False
+    try:
+        page = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return False
+    urls = (*fetched.requested_urls, *fetched.redirects, final_url)
+    return holds_figures(page, evidence.quote, checked, claim.span, urls)
 
 
 def _source_quoted(data: bytes, evidence: Evidence, board: Board, run: RunDir) -> GateEvaluation:
@@ -1059,7 +1073,7 @@ def _source_quoted(data: bytes, evidence: Evidence, board: Board, run: RunDir) -
     with these bytes (`outputs.fetched_file`), else no tag. Intake and `check` refuse a `read`
     item whose quote is not in the file or is the requester's own words. The tag says a fetched
     page holds the quoted words, not that they are true or that they support the claim. Beside it
-    `OFFICE_RECORD` for a listed statistics office's record of the claim's figure
+    `OFFICE_RECORD` for a listed statistics office's record of the claim's figures
     (`_office_record`)."""
     try:
         listed = outputs.fetched_file(run, evidence.file, hashlib.sha256(data).hexdigest())
@@ -1068,7 +1082,7 @@ def _source_quoted(data: bytes, evidence: Evidence, board: Board, run: RunDir) -
     if listed is None:
         return _NO_TAGS
     tags = {GateTag.SOURCE_QUOTED}
-    if _office_record(listed.final_url, evidence, board):
+    if _office_record(data, listed, evidence, board, run):
         tags.add(GateTag.OFFICE_RECORD)
     return GateEvaluation(frozenset(tags))
 

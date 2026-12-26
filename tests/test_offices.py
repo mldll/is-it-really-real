@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from irr_common import offices
-from irr_common.offices import OFFICES_PATH, OfficeList, figures, office_for
+from irr_common.offices import OFFICES_PATH, OfficeList, figures, holds_figures, office_for
 from pydantic import ValidationError
 
 EU_OECD_EFTA = {
@@ -213,6 +213,64 @@ def test_ac5_another_page(url: object) -> None:
 )
 def test_ac6_figures(text: str, found: set[str]) -> None:
     assert figures(text) == found
+
+
+PAGE = "Registered: 1,200 persons and 85 homes in 2026.\nRegion 1\n200 persons\nTotal: 7 300 000"
+
+
+@pytest.mark.parametrize(
+    ("quote", "span", "held"),
+    [
+        ("1,200 persons and 85 homes", "1200 people", True),
+        ("1,200 persons and 85 homes", "85 homes and 1.200 people", True),
+        ("1,200 persons and", "1,200 people, 85 homes", False),  # every figure
+        ("85 homes in 2026", "85 homes in 2025", True),  # a year does not count
+        ("homes in 2026.", "homes in 2026", False),  # nor alone
+        ("Region 1 200 persons", "1,200 people", False),  # two lines are two figures
+        ("Region 1 200 persons", "200 people", True),
+        ("300 000", "300,000 people", False),  # cut on the left
+        ("Total: 7 300", "7,300 people", False),  # cut on the right
+        ("Total: 7 300 000", "7.3 million", False),  # other digits
+        ("9,999 persons", "9,999 people", False),  # not on the page
+    ],
+)
+def test_figures_are_read_where_the_quote_stands(quote: str, span: str, held: bool) -> None:
+    """The three conditions decided by the maintainer on 2026-12-26 (EVIDENCE-RULES 11.5)."""
+    assert holds_figures(PAGE, quote, f"They say: {span}.", span, []) is held
+
+
+def test_a_span_that_cuts_a_number_has_no_record() -> None:
+    page, text = "In all 200 persons.", "They say 1,200 people left."
+    assert not holds_figures(page, "200 persons", text, "200 people left", [])
+    twice = f"{text} Later 200 people left."  # the words stand there whole too
+    assert holds_figures(page, "200 persons", twice, "200 people left", [])
+
+
+@pytest.mark.parametrize("gap", ["\n", "\r\n", "\t", "  ", " \n ", "\u2028", "\u00a0\u00a0"])
+def test_a_wider_gap_joins_no_digits(gap: str) -> None:
+    page = f"Region 1{gap}200 persons"
+    assert not holds_figures(page, "Region 1 200 persons", "1,200 people", "1,200 people", [])
+
+
+@pytest.mark.parametrize(
+    ("url", "held"),
+    [
+        ("https://www.ssb.no/en/x", True),
+        ("https://www.ssb.no/en/table/1200", True),  # a path that is no search route: stated gap
+        ("https://www.ssb.no/en/x?year=2026&page=12", True),
+        ("https://www.ssb.no/en/x?q=1200", False),
+        ("https://www.ssb.no/en/x?q=1%2C200+people", False),
+        ("https://www.ssb.no/en/x?amount=1200.00", False),
+        ("https://www.ssb.no/en/x?1200", False),
+        ("https://www.ssb.no/en/x?1200=a", False),
+        ("https://www.ssb.no/en/x#1200", False),
+        ("https://www.ssb.no/en/x;n=1200", False),
+        ("https://www.ssb.no/en/search/1200", False),
+    ],
+)
+def test_a_figure_of_the_request_does_not_count(url: str, held: bool) -> None:
+    text = "1,200 people"
+    assert holds_figures(PAGE, "1,200 persons", text, text, ["https://ssb.no/", url]) is held
 
 
 def test_ac6_the_same_digits_are_the_same_figure_by_design() -> None:

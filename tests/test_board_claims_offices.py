@@ -224,6 +224,26 @@ def test_ac2_a_year_is_no_common_figure(tmp_path: Path, capsys: Capsys) -> None:
     assert outcome(run.verdict()) == ("UNVERIFIED", "none")
 
 
+@pytest.mark.parametrize(
+    ("quote", "tags"),
+    [
+        ("Statistics on evacuations. On 3 May 2026", ONE),  # the day alone
+        (QUOTE, ONE),  # the number alone
+        (f"On 3 May 2026 {QUOTE}", BOTH),
+    ],
+)
+def test_ac2_the_quote_holds_every_figure_of_the_claim(
+    tmp_path: Path, capsys: Capsys, quote: str, tags: set[GateTag]
+) -> None:
+    """Decided by the maintainer on 2026-12-26: a date shared with the claim is no record."""
+    text = tmp_path / "dated.txt"
+    text.write_text("1,200 people were evacuated from Riverton on 3 May 2026.\n", encoding="utf-8")
+    run = Run(tmp_path, capsys, "--text", str(text), span="1,200 people were evacuated from "
+              "Riverton on 3 May 2026")  # fmt: skip
+    run.quote(quote=quote)
+    assert run.tags() == [tags]
+
+
 def test_ac2_a_score_below_the_threshold(tmp_path: Path, capsys: Capsys) -> None:
     run = Run(tmp_path, capsys, *STRICT)
     run.quote(strength=9)

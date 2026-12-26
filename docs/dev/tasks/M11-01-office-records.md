@@ -42,7 +42,7 @@ without `www.`. With a `path`, the URL's path must be that path or go on after i
 
 1. `office_for` finds the recorded `final_url` of the fetched page, and that address is no archived or proxied copy;
 2. the item's target is a claim of kind `number`;
-3. the quote holds a figure of the claim's `span`.
+3. the quote holds every figure of the claim's `span` (first "a figure"; see "Decisions").
 
 *Figures* are the runs of digits of a text, in any script's decimal digits, with single separators between digits removed (`.`,
 `,`, `'`, `’`, space, no-break and thin space): `3.7` and `3,7` are both `37`; `389,200` and `389 200` are both `389200`. A run of
@@ -104,6 +104,13 @@ data files.
   check can only withhold the tag. A backslash anywhere in the URL gives None too (browsers read it as `/`).
 - **A narrow no-break space** (U+202F) separates digits like the thin space: several offices write it.
 - **The year test runs after the separators are removed**, as the spec defines a run, so `2,026` is read as a year too.
+- **What a figure of the quote is** (decided by the maintainer on 2026-12-26, after the audit; ADR-0039 section 1 and
+  EVIDENCE-RULES 11.5): the quote holds every figure of the span, not one; only whole figures count, read where the words stand
+  in the page and in the checked text; a figure in the search words or parameters of the page's addresses does not count.
+- **A line for a claim with other support:** "nobody else confirmed it" stands only where nothing else counted supports the
+  claim. Else the line says that the other evidence is not enough without the office's record, and names every such record.
+- **An open office path needs no second origin**, so `ONE_OFFICE_LINE` and the hint for two sources stay away from it; its
+  `missing:` note names the record.
 - **The exception for the text's own office holds only while the path is open** (no gate item contradicts the claim). The spec
   gives the item its weight "on this claim"; with a contradicting gate item that weight could keep a false rating from
   deciding, against criterion 3 ("no existing condition of `CONTRADICTED` changes"). EVIDENCE-RULES 11.5 and I33 say so.

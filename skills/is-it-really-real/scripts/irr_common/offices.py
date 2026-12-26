@@ -1,7 +1,7 @@
 """The statistics offices of claims mode (`data/statistics-offices.json`,
 `irr.statistics-offices/1`; ADR-0039 section 1, M11-01): which site is a listed office's own, and
-which figures a text holds. The board derives `OFFICE_RECORD` from both
-(`board_gates`, EVIDENCE-RULES 11.5).
+whether a quote of a page holds the figures of a claim's words. The board derives `OFFICE_RECORD`
+from both (`board_gates`, EVIDENCE-RULES 11.5).
 
 Listed means that the source the file names gave this address for the office on the file's date.
 It does not say that a page of the site is right, that it is the office's newest release, or that
@@ -12,6 +12,7 @@ import functools
 import json
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
@@ -20,9 +21,18 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from irr_common.origin import extractor
+from irr_common.textnorm import quote_places, url_words
 from irr_common.urlforms import web_host
 
-__all__ = ["OFFICES_PATH", "Office", "OfficeList", "OfficeSite", "figures", "office_for"]
+__all__ = [
+    "OFFICES_PATH",
+    "Office",
+    "OfficeList",
+    "OfficeSite",
+    "figures",
+    "holds_figures",
+    "office_for",
+]
 
 OFFICES_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "statistics-offices.json"
 _WWW = "www."
@@ -173,6 +183,58 @@ def figures(text: str) -> frozenset[str]:
     ("two million") is no figure. The comparison is for withholding a tag, never for giving
     weight.
     """
+    return frozenset(run for _, _, run in _figure_places(text) if not _YEAR_RE.fullmatch(run))
+
+
+def _figure_places(text: str) -> list[tuple[int, int, str]]:
+    """The (start, end, bare digits) of every figure of `text`, years too."""
     plain = "".join(map(_ascii_digit, text))
-    runs = (re.sub(r"[^0-9]", "", found) for found in _FIGURE_RE.findall(plain))
-    return frozenset(run for run in runs if not _YEAR_RE.fullmatch(run))
+    return [
+        (m.start(), m.end(), re.sub(r"[^0-9]", "", m.group())) for m in _FIGURE_RE.finditer(plain)
+    ]
+
+
+def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
+    """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
+    text that lie wholly inside it, years aside, and whether it cuts one."""
+    marked, places = quote_places(text, words)
+    if not places:
+        return []
+    numbers = _figure_places(marked)
+    found = []
+    for start, end in places:
+        touched = [n for n in numbers if n[0] < end and n[1] > start]
+        inside = [n for n in touched if n[0] >= start and n[1] <= end]
+        whole = frozenset(run for _, _, run in inside if not _YEAR_RE.fullmatch(run))
+        found.append((whole, len(inside) < len(touched)))
+    return found
+
+
+def _requested_figures(urls: Iterable[str]) -> frozenset[str]:
+    """The figures a request put in its addresses (`textnorm.url_words`): as `figures` reads them,
+    and each run of digits by itself (`1200.00` holds `1200`)."""
+    parts = [part for url in urls for part in url_words(url)]
+    runs = (re.findall("[0-9]+", "".join(map(_ascii_digit, part))) for part in parts)
+    return frozenset().union(*map(figures, parts), *runs)
+
+
+def holds_figures(
+    page: str, quote: str, checked: str, span: str, urls: Iterable[str]
+) -> bool:  # fmt: skip
+    """Whether `quote`, words of the text `page`, holds every figure of a claim's `span`, words of
+    the `checked` text, years aside (decided by the maintainer on 2026-12-26):
+
+    - a figure is read where it stands in the page and in the checked text, so words that cut a
+      number (`1,200` of `1,200,000`) do not hold it, and a line break, a tab or two spaces between
+      digits never join them;
+    - a figure that `urls`, the addresses the page was fetched through, already hold in their
+      search words or parameters is the requester's, and does not count.
+
+    False for a span without a figure. True says that the page shows the same digits, not that
+    they mean the same (`figures`)."""
+    needed = [whole for whole, cut in _whole_figures(checked, span) if whole and not cut]
+    if not needed:
+        return False
+    asked = _requested_figures(urls)
+    held = [whole - asked for whole, _ in _whole_figures(page, quote)]
+    return any(want <= have for want in needed for have in held)
