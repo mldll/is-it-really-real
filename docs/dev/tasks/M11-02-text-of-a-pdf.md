@@ -1,6 +1,6 @@
 # M11-02: The text of a PDF
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 2, `docs/SCRIPT-CONTRACT.md`, `scripts/fetch.py` (`Fetcher.fetch`,
@@ -80,6 +80,13 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 
 ## Outcome
 
+- In a claims run `fetch.py` stores a PDF's visible text beside the file; it can be quoted, compared and set as the input like
+  the text of a web page. Media runs and runs without a board refuse PDFs as before.
+- The work and its caller are in `irr_common/pdf_text.py`: PDFium in a child process, with the spec's limits and one on memory.
+- Fixtures are written at test time by `tests/fixtures/pdf_fixtures.py`; no binary is committed.
+- Deviations: version 5.16.1, and hidden text is switched off before the page is read instead of dropped afterwards (Decisions).
+- Not run: the `windows` workflow (criterion 7), which runs with the release checks (M11-90).
+
 ## Follow-ups
 
 - Windows: the test of a hanging child does not check there that no process is left (criterion 4 is checked on Linux);
@@ -87,3 +94,5 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 - A look at real PDFs from statistics offices and at older TeX files (Type 3 fonts), with the pilot - by: M11-90
 - Text cut away by a clipping path or a mask, and text on a hidden layer, is kept (stated limits); drop it if the pilot meets
   such a file - by: M11-99
+- In one Type 3 font, tiny glyphs are kept when the font also has a large one on the page, and text of about 0.7-1 pt is kept;
+  tighten it if the pilot meets such a file - by: M11-99
