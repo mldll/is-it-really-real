@@ -287,7 +287,7 @@ archives, kept as a strict xfail since). The maintainer added them to section 4'
 - any other AMP cache path and a translate.goog host that decodes to no site give no origin.
 
 Other archives and proxies (the UK Government Web Archive, Wikiwix, reader proxies) stay out: a copy there is its
-own origin (the M5-06 attack keeps them as a strict xfail).
+own origin (the M5-06 attack keeps them as a strict xfail). Changed by ADR-0039 section 3 (M11-03): they are listed.
 
 ## Consequences
 

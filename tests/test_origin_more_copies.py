@@ -26,6 +26,7 @@ from tests.conftest import record_fetch
 from tests.test_board_claims import (
     fixed_clock,  # noqa: F401 - an autouse fixture of that module, used here too
     gate_item,
+    refused,
     verdict,
 )
 from tests.test_board_claims_networks import (
@@ -178,8 +179,11 @@ def test_the_services_other_pages_stay_their_own(url: str, origin: str) -> None:
     ],
 )
 def test_an_address_that_cannot_be_read_gets_no_origin(url: str) -> None:
-    assert domain_origin(url) is None
-    assert domain_origin(ascii_url(url)) is None
+    for address in (url, ascii_url(url)):
+        assert address is not None
+        assert domain_origin(address) is None
+        assert archived_url(address) is None
+        assert hides_archived_url(address)
 
 
 @pytest.mark.parametrize(
@@ -198,10 +202,16 @@ def test_an_address_that_cannot_be_read_gets_no_origin(url: str) -> None:
         # the translated address loses its parameters, and with them the site
         (f"https://arquivo-pt.translate.goog/textextracted?m={PAGE}/{STAMP}", None),
         (JINA * 9 + PAGE, None),  # nested deeper than the unwrapping limit
-        # the host of the inner address counts, not a name beside it
-        (JINA + "https://b.org\\@riverton-news.org/x", "domain:b.org"),
-        (f"{TEXT}https://b.org%5C@riverton-news.org/x/{STAMP}", "domain:b.org"),
-        (JINA + "https://riverton-news.org@b.org/x", "domain:b.org"),
+        # only a plainly written inner address is read
+        (JINA + "https://b.org\\@riverton-news.org/x", None),
+        (f"{TEXT}https://b.org%5C@riverton-news.org/x/{STAMP}", None),
+        (JINA + "https://riverton-news.org@b.org/x", None),
+        (JINA + "https://b.org/x%3Fu=https%3A%2F%2Friverton-news.org", "domain:b.org"),
+        (JINA + "https://b.org/x%20y%0Az", "domain:b.org"),
+        (JINA + "https://b.org/../x", None),
+        # an archive's address that is a capture once decoded, at any depth
+        (JINA + f"https://web.archive.org/web/2026/{TEXT.replace('?', '%3F')}{PAGE}/{STAMP}", None),
+        (UKGWA + f"https://archive.wikiwix.com/cache%3Furl={PAGE}", None),
         (UKGWA + "https://b.org/riverton-news.org", "domain:b.org"),
     ],
 )
@@ -265,6 +275,18 @@ def test_a_page_and_its_copy_are_one_source(
     assert verdict(run, capsys).claims["C1"] == "SUPPORTED"  # a second site still counts
 
 
+def test_a_wikiwix_copy_backs_no_item(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = claims_run_with_claim(tmp_path, capsys)
+    sourced_item(run, capsys, PAGE, ["SOURCE_QUOTED"])
+    rel, _ = record_fetch(run, f"{WIKIWIX}?url={PAGE}", "About 1,200 people were evacuated.\n")
+    argv = ["evidence", "add", "--run", str(run.path), "--target", "C1", "--direction", "supports"]
+    argv += ["--kind", "read", "--strength", "5", "--file", rel, "--quote", "1,200 people"]
+    assert "without a registrable domain" in refused(
+        [*argv, "--why", "The copy states it."], capsys
+    )
+    assert verdict(run, capsys).claims["C1"] == "UNVERIFIED"
+
+
 @pytest.mark.parametrize("service", sorted(COPIES))
 def test_the_texts_own_site_read_through_a_service_supports_nothing(
     service: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -293,6 +315,7 @@ def test_a_listed_network_page_through_a_service_is_the_networks(service: str) -
         (TEXT + PAGE, "domain:arquivo.pt"),
         (UKGWA + quote(PAGE, safe=""), "domain:nationalarchives.gov.uk"),
         (f"https://web.archive.org/web/2026/{WIKIWIX}x", "domain:wikiwix.com"),
+        (f"{JINA}{WIKIWIX}x", "domain:jina.ai"),
         (COPIES["jina"], SITE),
         ("https://ghostarchive.org/archive/AbC", None),  # as before
     ],

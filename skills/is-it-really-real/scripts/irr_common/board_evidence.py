@@ -99,6 +99,7 @@ from irr_common.origin import (
     archived_url,
     domain_origin,
     hidden_copy_url,
+    hidden_service,
     host_domain,
     named_site,
     network_origin,
@@ -1139,7 +1140,9 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
     (`a-site.com/out?url=https://b-site.com/ai`) is one, also through a shortener or an archive
     short link it names; a hop that is already on the target and names it (a consent page) is
     not read, and a domain move (`old.com/story` to `new.com/story`) names no site and is no
-    open redirect. Items without a final URL give None."""
+    open redirect. A step onto a copy that names no site (`origin.hidden_service`) is read as one
+    onto its service also when the step starts there: the copy may be of any site. Items without a
+    final URL give None."""
     final = item.get("final_url")
     requested = domain_origin(item.get("requested_url"))
     if not isinstance(final, str) or requested is None:
@@ -1152,7 +1155,8 @@ def open_redirect(item: Mapping[str, object]) -> str | None:
         if not isinstance(current, str) or not isinstance(following, str):
             continue
         own = {named_site(current), _host_origin(current)}
-        names = {named_site(following), _host_origin(following)} - own - {None}
+        names = {named_site(following), _host_origin(following)} - own
+        names.add(hidden_service(following))
         if any(
             name is not None and url_names_domain(current, name.removeprefix("domain:"))
             for name in names

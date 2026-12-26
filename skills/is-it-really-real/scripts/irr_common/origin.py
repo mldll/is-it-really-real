@@ -48,6 +48,7 @@ __all__ = [
     "domain_origin",
     "extractor",
     "hidden_copy_url",
+    "hidden_service",
     "hides_archived_url",
     "host_domain",
     "named_site",
@@ -271,26 +272,56 @@ _TRANSLATE_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # M11-03 (ADR-0039 section 3): the UK Government Web Archive's captures
 # (/ukgwa/<14 digits>[suffix]/<URL>), Arquivo.pt's extracted text (/textextracted?m=<URL>/<14
 # digits>, read by `_extracted_text_url`), Jina Reader (r.jina.ai/<URL>) and Wikiwix's cache, whose
-# address form is not documented, so it names no site. `_archive_host` finds these forms on the
-# decoded path, so an address of one that cannot be read gives no origin; on the hosts' other
-# paths (Jina Reader has none) the page is the service's own.
+# address form is not documented, so it names no site. `_archive_host` finds these forms however
+# the path is spelled (`_path_spellings`), and only a plain address inside one is read
+# (`_PLAIN_ADDRESS_RE`, `_reads_alike`): any other gives no origin. On the hosts' other paths (Jina
+# Reader has none) the page is the service's own.
 _UKGWA_HOST = "webarchive.nationalarchives.gov.uk"
 _UKGWA_FORM_RE = re.compile(r"^/+ukgwa/+[0-9]{14}[a-z_]*/", re.IGNORECASE | re.ASCII)
 _UKGWA_PATH_RE = re.compile(
     r"^/+ukgwa/+[0-9]{14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE | re.ASCII
 )
-_ARQUIVO_TEXT_FORM_RE = re.compile(r"^/+textextracted(?:[/;]|$)", re.IGNORECASE | re.ASCII)
+_ARQUIVO_TEXT_FORM_RE = re.compile(r"^/+textextracted(?![\w.-])", re.IGNORECASE | re.ASCII)
 _ARQUIVO_TEXT_RE = re.compile(r"(?P<archived>.+)/[0-9]{14}")
 _JINA_HOST = "r.jina.ai"
 _JINA_PATH_RE = re.compile(r"^/(?P<archived>[^/?#]+.*)$")
 _WIKIWIX_HOST = "archive.wikiwix.com"
-_WIKIWIX_FORM_RE = re.compile(r"^/+cache(?:/|$)", re.IGNORECASE | re.ASCII)
+_WIKIWIX_FORM_RE = re.compile(r"^/+cache(?![\w.-])", re.IGNORECASE | re.ASCII)
+# An address as it is written plainly: `http` or `https` or no scheme, a dotted host without user
+# info, `\\` or percent-encoding, a port. Whoever serves the copy reads any other as it likes.
+_PLAIN_ADDRESS_RE = re.compile(
+    r"(?:https?://)?(?=[^\s/?#\\@%:\[\].]+\.)[^\s/?#\\@%:\[\]]++(?::[0-9]{1,5})?(?:[/?#].*)?",
+    re.IGNORECASE | re.DOTALL,
+)
+_DOT_SEGMENT_RE = re.compile(r"(?:^|[/\\])\.{1,2}(?:[/\\]|$)")
 _M11_FORMS = frozenset({"ukgwa", "arquivo-text", "jina", "wikiwix"})
 # The forms whose other paths name no site (no origin); on the other archives' and Google's
 # other paths the page is the archive's or Google's own.
 _HIDING = _M11_FORMS | {"archive-today", "archive-it", "hidden", "amp-cache", "translate"}
 _MAX_NESTING = 8
 _SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+
+
+def _resolved(path: str) -> str:
+    """`path` without its `.` and `..` segments, as the HTTP client requests it."""
+    kept: list[str] = []
+    for segment in path.split("/"):
+        if segment == "..":
+            kept = kept[:-1] or [""]
+        elif segment != ".":
+            kept.append(segment)
+    return "/".join(kept)
+
+
+def _path_spellings(path: str) -> tuple[str, ...]:
+    """The paths a server may read in `path`: decoded, and with its dot segments resolved before or
+    after that. The record keeps the address as it was typed."""
+    decoded = unquote(path)
+    return decoded, _resolved(decoded), unquote(_resolved(path))
+
+
+def _has_form(form: re.Pattern[str], path: str) -> bool:
+    return any(form.match(spelling) for spelling in _path_spellings(path))
 
 
 def _archive_host(url: str) -> tuple[str, str, str] | None:
@@ -312,13 +343,13 @@ def _archive_host(url: str) -> tuple[str, str, str] | None:
     if host == _ARCHIVE_IT_HOST:
         return "archive-it", host, rest
     if host in _ARQUIVO_HOSTS:
-        text = _ARQUIVO_TEXT_FORM_RE.match(unquote(parts.path))
+        text = _has_form(_ARQUIVO_TEXT_FORM_RE, parts.path)
         return "arquivo-text" if text else "arquivo", host, rest
-    if host == _UKGWA_HOST and _UKGWA_FORM_RE.match(unquote(parts.path)):
+    if host == _UKGWA_HOST and _has_form(_UKGWA_FORM_RE, parts.path):
         return "ukgwa", host, rest
     if host == _JINA_HOST:
         return "jina", host, rest
-    if host == _WIKIWIX_HOST and _WIKIWIX_FORM_RE.match(unquote(parts.path)):
+    if host == _WIKIWIX_HOST and _has_form(_WIKIWIX_FORM_RE, parts.path):
         return "wikiwix", host, rest
     if host == _LOC_HOST:
         return "loc", host, rest
@@ -419,6 +450,13 @@ def _capture(url: str) -> str | None:
         pattern = _PATH_FORMS.get(archive)
         match = pattern.match(rest) if pattern is not None else None
         archived = None if match is None else match.group("archived")
+    if archive in _M11_FORMS and (
+        archived is None
+        or not _PLAIN_ADDRESS_RE.fullmatch(archived)
+        # The page asked for is not the one the address shows.
+        or _DOT_SEGMENT_RE.search(unquote(rest.partition("?")[0]))
+    ):
+        return None
     # A `\` in the archived URL is read as `/`, as the URL Standard reads it in an http(s) URL
     # (and ADR-0025 section 5 in a request): `https://a.com\@b.org/x` is a.com's page, never
     # b.org's (M9-05 audit).
@@ -467,7 +505,7 @@ def hides_archived_url(url: str) -> bool:
     original URL (ADR-0025 section 4; M9-05): a Ghostarchive page, an archive.today short link
     (`/<id>`) or any other archive.today or Archive-It path, any other AMP cache path, a Wikiwix
     cache page, an address of Jina Reader, of Arquivo.pt's extracted text or of a UK Government Web
-    Archive capture whose inner address cannot be read (M11-03), and a
+    Archive capture that holds no plainly written address (M11-03), and a
     translate.goog copy whose site its host does not give. Such a copy names no original site, so it
     gets no origin (`ORIGIN_UNRESOLVED`); the archive or proxy did not publish it either. The other
     pages of the Wayback Machine, Arquivo.pt, the Library of Congress, the UK Government Web Archive
@@ -476,6 +514,36 @@ def hides_archived_url(url: str) -> bool:
     `domain:google.com`."""
     found = _archive_host(url)
     return found is not None and found[0] in _HIDING and _capture(url) is None
+
+
+def _origin_as_written(url: str) -> str | None:
+    """`domain_origin` of `url` as it stands (`_reads_alike` is the other half)."""
+    archived = archived_url(url)
+    source = archived if archived is not None else url
+    if hides_archived_url(source) or _too_deep(url):
+        return None  # no archived site is named: never the archive's own domain
+    try:
+        return f"domain:{_registrable_domain(source)}"
+    except ValueError:
+        return None
+
+
+def _reads_alike(url: str, origin: str) -> bool:
+    """False when `url`, whose origin as written is `origin`, is a copy on Jina Reader or the UK
+    Government Web Archive (inside other copies too) of an address that names another origin, or
+    none, once it is percent-decoded: such a service may decode what stands in its path, and an
+    archive's address inside it then becomes a capture (`/web%2F2026%2Fhttps://...`)."""
+    for _ in range(_MAX_NESTING + 1):
+        found = _archive_host(url)
+        inner = _capture(url)
+        if found is None or inner is None:
+            return True
+        url = inner if _SCHEME_RE.match(inner) else f"https://{inner}"
+        if found[0] in ("jina", "ukgwa"):
+            decoded = re.sub(r"\s", "%20", unquote(url))
+            if decoded != url and _origin_as_written(decoded) != origin:
+                return False
+    return True
 
 
 def domain_origin(url: object) -> str | None:
@@ -492,14 +560,8 @@ def domain_origin(url: object) -> str | None:
     """
     if not isinstance(url, str) or not url:
         return None
-    archived = archived_url(url)
-    source = archived if archived is not None else url
-    if hides_archived_url(source) or _too_deep(url):
-        return None  # no archived site is named: never the archive's own domain
-    try:
-        return f"domain:{_registrable_domain(source)}"
-    except ValueError:
-        return None
+    origin = _origin_as_written(url)
+    return origin if origin is None or _reads_alike(url, origin) else None
 
 
 def hidden_copy_url(url: object) -> str | None:
@@ -519,21 +581,21 @@ def hidden_copy_url(url: object) -> str | None:
     return None if site is None else f"https://{site}{found[2].partition('?')[0] or '/'}"
 
 
-def _hidden_service(url: object) -> str | None:
-    """`domain:` of the service that serves `url`, a copy without an origin on one of the forms of
-    M11-03 (inside other copies too, the innermost counts), or None for every other URL."""
-    service = None
+def hidden_service(url: object) -> str | None:
+    """`domain:` of the service whose copy `url` is, when the copy has no origin and is on one of
+    the forms of M11-03 (an older archive's copy of it too; of two such services the outer one):
+    the origin it had before. None for every other URL. Only for `named_site`'s checks."""
     if not isinstance(url, str) or domain_origin(url) is not None:
         return None
     for _ in range(_MAX_NESTING + 1):
         found = _archive_host(url)
         if found is not None and found[0] in _M11_FORMS:
-            service = found[1]
+            return f"domain:{_registrable_domain(found[1])}"
         inner = _capture(url)
         if inner is None:
-            break
+            return None
         url = inner if _SCHEME_RE.match(inner) else f"https://{inner}"
-    return None if service is None else f"domain:{_registrable_domain(service)}"
+    return None
 
 
 def named_site(url: object) -> str | None:
@@ -550,7 +612,7 @@ def named_site(url: object) -> str | None:
             return site
         inner = hidden_copy_url(url)
         if inner is None:
-            return _hidden_service(url)
+            return hidden_service(url)
         url = inner
     return None
 
