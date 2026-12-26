@@ -266,6 +266,9 @@ def test_a_wider_gap_joins_no_digits(gap: str) -> None:
         ("https://www.ssb.no/en/x#1200", False),
         ("https://www.ssb.no/en/x;n=1200", False),
         ("https://www.ssb.no/en/search/1200", False),
+        ("https://www.ssb.no/en/search/1+200", False),
+        ("https://www.ssb.no/en/x?id=91200&n=12001", True),  # inside a longer number
+        ("https://www.ssb.no/en/x?key=REDACTED", False),  # nobody can tell what it held
     ],
 )
 def test_a_figure_of_the_request_does_not_count(url: str, held: bool) -> None:

@@ -1065,7 +1065,7 @@ def _open_notes(
 @dataclass(frozen=True)
 class OfficeAlone:
     """A claim that only the office path of 11.6 supports (M11-01): `items`, the records that open
-    it; `sole`, whether they are the only counted evidence for the claim and come from one office's
+    it; `sole`, whether they are the only evidence with weight for the claim, from one office's
     site. Without `sole`, others support it too, but not enough without the records."""
 
     items: tuple[str, ...]

@@ -1200,8 +1200,8 @@ In claims mode `check` also reports `INPUT_CHANGED`, `SPAN_NOT_IN_INPUT` and `TA
   intake tags, on the board's subject files, fixed at `init` (ADR-0030 section 14.1), never on
   `why`, `family`, `origin`, `strength`, `direction` or `kind` (two exceptions: `SOURCE_QUOTED` is
   given to `read` items of a claims-mode board only, and `OFFICE_RECORD` to such items by the
-  item's quote, the target claim's kind and span and the checked text too, 11.5). Whether a tag counts for a
-  status is decided by section 8.
+  item's quote, the target claim's kind and span, the checked text and the addresses of the page's
+  fetch too, 11.5). Whether a tag counts for a status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength below 1.5 (ADR-0030 section 7), or
@@ -1480,14 +1480,17 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     one at least: with "1,200 people on 3 May" a quote of the date alone gives no tag. (2) Figures
     are read where the words stand, the quote's in the page's text and the span's in the checked
     text, and only **whole** ones count: `1,200` cut out of `1,200,000` is no figure of the page,
-    and a span that cuts a number has no record. A line break, a tab or a wider gap than one space
+    `3` of `3½` is none either, and a span that cuts a number has no record. A line break, a tab or a wider gap than one space
     joins no digits, though a quote reads over it. (3) A figure that the page's addresses
     (requested, redirected, final) hold in a part the echo rule reads (section 4: the query, the
     fragment, `;` parameters, the path after a search route) is the requester's and does not
-    count. Another path segment is not read, the stated gap of that rule.
+    count, however it is spelled there (`1,200.00`, `0001200`, over two parameters); nor does any
+    figure when such a part holds a value recorded as `REDACTED`. Another path segment is not read, the stated gap of that rule.
   - *Its limit.* The comparison can only withhold the tag: equal digits are not equal numbers
     (`1,234` and `12,34`), and a quote with the right digits for another period, unit, place or
-    definition passes the board, so the agent must see it. It also withholds the tag where a year
+    definition passes the board, so the agent must see it. The span decides which figures are
+    compared: over words without the claim's number it compares what they hold, and the report
+    prints the span beside the claim. It also withholds the tag where a year
     and a number stand one space apart ("2026 389,200" is read as one figure).
   - *Its place.* The tag counts in one place only, the second way to `SUPPORTED` of 11.6. On a
     contradicting item the item counts by its `SOURCE_QUOTED`, as any page's. The tag gets no
@@ -1681,7 +1684,7 @@ and the score is at least `2T` in magnitude, else `medium`; `none` for `UNVERIFI
 supported by the office path alone has `medium`, whatever its score, and so has a `SUPPORTED`
 verdict with such a claim. Its deciding gate names `OFFICE_RECORD` and the item, and the verdict,
 `report.md` and `answer.md` say that the claim rests on the office's own record: as its one source
-when nothing else counted supports it, else that the other evidence is not enough without it.
+when no other item with weight supports it, else that the evidence is not enough without it.
 Where the ordinary conditions hold too, they give the gate and the confidence. Open notes (8.3,
 ADR-0029) are written for every `UNVERIFIED` claim of any kind; there are no hypothesis notes.
 

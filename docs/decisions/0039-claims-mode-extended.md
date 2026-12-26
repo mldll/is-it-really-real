@@ -21,8 +21,8 @@ pages that repost a text under 40 words.
 
 `data/statistics-offices.json` lists statistics offices with their web addresses. In claims mode a `read` item that quotes a
 fetched page of a listed office carries `OFFICE_RECORD`, beside `SOURCE_QUOTED`, when its claim is a `number` claim and the quote
-holds every figure of the claim's words (first "a figure"; see below). One supporting gate item with that tag is enough for `SUPPORTED`, where every other claim
-needs two canonical origins.
+holds every figure of the claim's words (first "a figure"; see below). One supporting gate item with that tag is enough for
+`SUPPORTED`, where every other claim needs two canonical origins.
 
 - It supports only: `CONTRADICTED` keeps its conditions.
 - The path is closed while a gate item contradicts the claim, and its confidence is at most `medium`.

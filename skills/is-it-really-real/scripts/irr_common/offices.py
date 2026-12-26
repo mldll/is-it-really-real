@@ -12,8 +12,10 @@ import functools
 import json
 import re
 import unicodedata
-from collections.abc import Iterable
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -163,6 +165,8 @@ def office_for(url: object) -> Office | None:
 # space, a no-break space, a thin space and the narrow no-break space many sites write for it.
 _SEPARATORS = ".,' \u2019\u00a0\u2009\u202f"
 _FIGURE_RE = re.compile(rf"[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*")
+# What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
+REDACTED_VALUE = "redacted"
 _YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
 
 
@@ -194,28 +198,47 @@ def _figure_places(text: str) -> list[tuple[int, int, str]]:
     ]
 
 
+def _marked(text: str, place: tuple[int, int, str]) -> bool:
+    beside = text[max(place[0] - 1, 0) : place[0]] + text[place[1] : place[1] + 1]
+    return any(unicodedata.category(char) == "No" for char in beside)
+
+
 def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
-    text that lie wholly inside it, years aside, and whether it cuts one."""
+    text that lie wholly inside it, years aside, and whether it cuts one. A number with a fraction
+    or a raised digit at its edge (`3\u00bd`) is another number, so its digits count as cut."""
     marked, places = quote_places(text, words)
     if not places:
         return []
-    numbers = _figure_places(marked)
+    numbers = _figure_places(marked)  # in order, none over another
     found = []
     for start, end in places:
-        touched = [n for n in numbers if n[0] < end and n[1] > start]
-        inside = [n for n in touched if n[0] >= start and n[1] <= end]
+        first = bisect_right(numbers, start, key=itemgetter(1))
+        touched = numbers[first : bisect_left(numbers, end, key=itemgetter(0))]
+        inside = [n for n in touched if n[0] >= start and n[1] <= end and not _marked(marked, n)]
         whole = frozenset(run for _, _, run in inside if not _YEAR_RE.fullmatch(run))
         found.append((whole, len(inside) < len(touched)))
     return found
 
 
-def _requested_figures(urls: Iterable[str]) -> frozenset[str]:
-    """The figures a request put in its addresses (`textnorm.url_words`): as `figures` reads them,
-    and each run of digits by itself (`1200.00` holds `1200`)."""
-    parts = [part for url in urls for part in url_words(url)]
-    runs = (re.findall("[0-9]+", "".join(map(_ascii_digit, part))) for part in parts)
-    return frozenset().union(*map(figures, parts), *runs)
+def _bare(figure: str) -> str:
+    return figure.lstrip("0")
+
+
+def _requested(figure: str, parts: Sequence[Sequence[str]]) -> bool:
+    """Whether one of `parts`, each the runs of digits of an address part, spells `figure`: as one
+    run or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside."""
+    wanted = _bare(figure)
+    for runs in parts:
+        for first in range(len(runs)):
+            joined = ""
+            for run in runs[first:]:
+                joined = _bare(joined + run)
+                if joined == wanted:
+                    return True
+                if len(joined) > len(wanted):
+                    break
+    return False
 
 
 def holds_figures(
@@ -228,13 +251,21 @@ def holds_figures(
       number (`1,200` of `1,200,000`) do not hold it, and a line break, a tab or two spaces between
       digits never join them;
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
-      search words or parameters is the requester's, and does not count.
+      search words or parameters is the requester's, and does not count, however it is spelled
+      there; with a value that was left out of the record as a secret nobody can tell, so none does.
 
     False for a span without a figure. True says that the page shows the same digits, not that
     they mean the same (`figures`)."""
     needed = [whole for whole, cut in _whole_figures(checked, span) if whole and not cut]
     if not needed:
         return False
-    asked = _requested_figures(urls)
-    held = [whole - asked for whole, _ in _whole_figures(page, quote)]
-    return any(want <= have for want in needed for have in held)
+    parts = [part for url in urls for part in url_words(url)]
+    if any(REDACTED_VALUE in part for part in parts):
+        return False
+    digits = [re.findall("[0-9]+", "".join(map(_ascii_digit, part))) for part in parts]
+    held = [whole for whole, _ in _whole_figures(page, quote)]
+    return any(
+        want <= have and not any(_requested(figure, digits) for figure in want)
+        for want in needed
+        for have in held
+    )

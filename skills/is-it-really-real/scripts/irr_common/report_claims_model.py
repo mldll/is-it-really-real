@@ -131,7 +131,7 @@ class ClaimsClaimRow(BaseModel):
     those the rules leave out; a status needs two, or one fact-checker's rating against it) and
     the items that cite it. `office_alone`: the statistics offices' records without which the
     rules do not support the claim (EVIDENCE-RULES 11.6, M11-01), and `office_sole`, whether they
-    are its only counted evidence, from one office; both absent when there is none."""
+    are its only evidence with weight, from one office; both absent when there is none."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

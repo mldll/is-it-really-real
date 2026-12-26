@@ -110,7 +110,7 @@ Break the text into its factual statements, one claim each, and tie each to the 
 from (`--span`, copied from the text).
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton on 3 May 2026"
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind quote --text "The mayor of Riverton called the flood of May 2026 the worst in a century." --span "the worst flood in a century"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the news is not telling you the whole story" --reason opinion
 ```
@@ -122,7 +122,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the new
 - **Complete:** it names who, where and when, so that it can be read without the text.
 - **`quote`** names who said what: the claim is that they said it, not that it is right. When
   the text also relies on what was said, that is a claim of its own.
-- **`number`** names the figure, what it counts and its period or date.
+- **`number`** names the figure, what it counts and its period or date. Let its `--span` hold the
+  one figure, without a day or a second figure: a statistics office's page counts alone only when
+  the quote holds every figure of the span (step 6).
 - **`event`**, **`time`** (`--start`, `--end`), **`place`** (`--name`, or `--lat --lon
   --radius-m`), and `other` for the rest.
 - **Implied claims count:** cite the sentence that implies it. A reason is a claim of its own when
@@ -305,10 +307,9 @@ the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The boar
 page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
 other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
 Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years aside,
-each as a whole number of the page. So mark the claim's words with the figure you check and without
-a day or a second figure the office's sentence does not give, and quote the sentence that holds it.
-A figure that is already in the page's address (a search word, a parameter) does not count: open a
-page of the office that states it.
+each as a whole number of the page: quote the sentence that holds it (step 2 says what to leave
+out of the span). A figure that is already in the page's address (a search word, a parameter) does
+not count: open a page of the office that states it.
 
 **It compares digits, not meaning.** Before you cite the page, check that it means the same:
 

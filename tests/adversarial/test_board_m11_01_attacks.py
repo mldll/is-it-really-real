@@ -14,6 +14,7 @@ import encodings.idna
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,10 @@ from irr_common.board_model import Board, GateTag
 from irr_common.board_rules import RunFacts, derive_verdict
 from irr_common.board_rules_claims import claims_counts
 from irr_common.board_store import load_board
-from irr_common.offices import office_for
+from irr_common.offices import holds_figures, office_for
 from irr_common.origin import domain_origin, network_origin
-from irr_common.textmatch_model import TextCluster, TextFacts
+from irr_common.report_text import CLAIMS_MISSING_HINTS
+from irr_common.textmatch_model import ItemPage, PageRef, TextCluster, TextFacts
 from irr_common.urlforms import ascii_url, web_host
 
 from tests.conftest import record_fetch
@@ -567,3 +569,205 @@ def test_random_boards_hold_the_invariant(seed: int) -> None:
             assert outcome(found) == outcome(base)
     assert lifted > 20
     assert closed > 100
+
+
+# --- the three conditions of 2026-12-26 (11.5 "The comparison") ------------------------------
+
+DATED = "1,950 people were evacuated from Riverton on 3 May 2026"
+SENTENCE = "1,200 people were evacuated from Riverton"
+
+
+def input_file(tmp_path: Path, text: str) -> tuple[str, str]:
+    """Init flags for a run that checks `text` (the last `--text` counts)."""
+    path = tmp_path / "checked.txt"
+    path.write_text(text, encoding="utf-8")
+    return "--text", str(path)
+
+
+def test_a_number_that_looks_like_a_year_is_not_passed_over(tmp_path: Path, capsys: Capsys) -> None:
+    """11.5 condition (1) ("the quote holds every figure of the claim's span") and LIMITATIONS ("a
+    figure from 1900 to 2099 (read as a year)" gets "no such support"). HOLE: such a figure is left
+    out of what the quote must hold. With a second figure in the span, the day, the case the
+    maintainer closed is back: the claim says 1,950, the office's page 9,900, and the date they
+    share supports the claim."""
+    run = Run(tmp_path, capsys, *input_file(tmp_path, f"{DATED}.\n"), span=DATED)
+    text = RECORD.replace("1 200", "9 900")
+    cite(run, OFFICE, text, "Statistics on evacuations. On 3 May 2026")
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "amount=1,200.00",
+        "amount=1.200,00",
+        "amount=1%20200,00",
+        "amount=0001200",
+        "thousands=1&rest=200",
+        "q=in+2026+1+200",
+    ],
+    ids=["cents", "european-cents", "space-and-cents", "leading-zeros", "two-parameters",
+         "after-a-year"],
+)  # fmt: skip
+def test_a_requested_figure_in_another_spelling_is_the_requesters(
+    query: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5 condition (3) ("a figure that the page's addresses hold in a part the echo rule reads
+    is the requester's"). HOLE: an address part is read as one joined figure or as single runs of
+    digits, so `1,200.00` holds 120000, 1, 200 and 00, never the 1200 the calculator prints for it
+    (`1200.00` is seen)."""
+    run = Run(tmp_path, capsys)
+    text = "Inflation calculator. $1,200 in 2020 has the same buying power as $1,466 in 2026."
+    cite(run, f"https://www.bls.gov/data/calculator.htm?{query}", text,
+         "$1,200 in 2020 has the same buying power")  # fmt: skip
+    assert run.tags() == [ONE]
+
+
+@pytest.mark.parametrize(
+    ("body", "quote", "said"),
+    [
+        ("<pre>Evacuated\nWeek 1\t200 residents</pre>", "Week 1 200 residents", SENTENCE),
+        ("<pre>Evacuated\nWeek 1     200 residents</pre>", "Week 1 200 residents", SENTENCE),
+        ("Evacuated: Week 1&nbsp;&nbsp;&nbsp;200 residents", "Week 1 200 residents", SENTENCE),
+        ("Evacuated: a total of 120<sup>1</sup> residents", "a total of 1201 residents",
+         "1,201 people were evacuated"),
+    ],
+    ids=["pre-tab", "pre-columns", "no-break-spaces", "raised-note"],
+)  # fmt: skip
+def test_a_gap_of_the_fetched_page_joins_no_digits(
+    body: str, quote: str, said: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5 condition (2) ("a line break, a tab or a wider gap than one space joins no digits") on a
+    page as `fetch.py` reads it. HOLE: the visible text (`.txt`) has every gap of a line as one
+    space, those of a `<pre>` table too, and a raised note mark as a digit of its number, so the
+    board never sees the gap: only a line break is kept."""
+    run = Run(tmp_path, capsys, *input_file(tmp_path, f"{said}.\n"), span=said)
+    run.quote(body=f"{body} by the register of residents", quote=quote)
+    assert run.tags() == [ONE]
+
+
+def test_a_number_with_a_fraction_is_not_its_whole_part() -> None:
+    """11.5 condition (2) ("only whole ones count"; ADR-0015 section 8 keeps the fraction signs).
+    HOLE: the 3 of "3\u00bd per cent" counts as the whole figure 3."""
+    page = "The rate was 3\u00bd per cent of all residents."
+    said = "The rate was 3 per cent."
+    assert not holds_figures(page, "The rate was 3\u00bd per cent", said, said, [])
+    assert holds_figures(page.replace("\u00bd", ""), "The rate was 3 per cent", said, said, [])
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        ("In all 1,200.5 residents left.", "In all 1,200."),  # the edge is a full stop
+        ("In all 1,200,000 residents left.", "In all 1,200,"),
+        ("In all 1,200\u202f000 residents left.", "In all 1,200"),
+        ("In all \uff11,\uff12\uff10\uff10,000 residents left.", "In all 1,200"),
+        ("In all \u0661,\u0662\u0660\u0660.\u0665 left.", "In all \u0661,\u0662\u0660\u0660"),
+        ("Stra\u00dfe \ufb03 \u0130 \u2026 in all 1,200,000 left. 1,200 is not here.",
+         "stra\u00dfe ffi i\u0307 ... in all 1,200"),  # positions move under normalisation
+        ("In all 1,\n200 residents left.", "In all 1, 200 residents"),
+        ("In all 1\u2028200 residents left.", "In all 1 200 residents"),
+        ("In all 1\x85200 residents left.", "In all 1 200 residents"),
+        ("In all 1\u3000\u3000200 residents left.", "In all 1 200 residents"),
+        ("In all 1\u2076 200 residents left.", "In all 1\u2076 200 residents"),
+        ("In all 1,200 000 left. In all 1,200,5 left.", "In all 1,200"),  # cut at every place
+        ("Of 1,2 and 1,200,000 left.", "Of 1,2 and 1,200"),  # a whole figure beside a cut one
+    ],
+)  # fmt: skip
+def test_no_cut_or_broken_number_is_held(page: str, quote: str) -> None:
+    """11.5 condition (2) under normalisation, other scripts and several places."""
+    assert not holds_figures(page, quote, f"{SENTENCE}.", SENTENCE, [])
+
+
+def test_figures_of_two_places_are_not_added_up() -> None:
+    """11.5 condition (1): one place of the quote holds every figure of the span."""
+    said = "1,200 people and 85 homes were hit"
+    page = "In all 7 1,200 and 85 were hit. In all: 1,200 and 85 000 were hit."
+    assert not holds_figures(page, "1,200 and 85", said, said, [])
+    assert holds_figures(f"{page} Hit: 1,200 and 85.", "1,200 and 85", said, said, [])
+
+
+@pytest.mark.parametrize(
+    ("requested", "redirects", "final"),
+    [
+        ("https://ssb.no/go", ("https://www.ssb.no/s?q=1%C2%A0200", OFFICE), OFFICE),
+        ("https://t.example.org/x?y=1200", (), OFFICE),
+        ("https://www.ssb.no/x", (), f"{OFFICE}?q=%D9%A1%D9%A2%D9%A0%D9%A0"),
+        ("https://www.ssb.no/x", (), f"{OFFICE}?q=12%E2%80%8B00"),
+        ("https://www.ssb.no/x", (), f"{OFFICE}?1200"),
+        ("https://www.ssb.no/x", (), f"{OFFICE};n=1200"),
+        ("https://www.ssb.no/x", (), "https://www.ssb.no/en/SEARCH/a/1200"),
+        ("https://www.ssb.no/x", (), f"{OFFICE}?a=b;c=1200"),
+    ],
+)  # fmt: skip
+def test_a_figure_of_any_address_of_the_fetch_does_not_count(
+    requested: str, redirects: tuple[str, ...], final: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5 condition (3) for every address and every part the echo rule reads."""
+    run = Run(tmp_path, capsys)
+    cite(run, final, requested_url=requested, redirects=redirects)
+    assert run.tags() == [ONE]
+
+
+def test_a_second_fetch_with_the_figure_in_its_address_counts_too(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5 condition (3): one page text of two fetches, one of which asked for the figure."""
+    run = Run(tmp_path, capsys)
+    page, _ = record_fetch(run.run, OFFICE, RECORD)
+    record_fetch(run.run, OFFICE, rel=page, requested_url="https://www.ssb.no/en/x?q=1200",
+                 fetch_rel="fetch/second.json")  # fmt: skip
+    ok(read_argv(run.run, page, QUOTE), capsys)
+    assert run.tags() == [ONE]
+
+
+@pytest.mark.parametrize("change", ["edited", "missing"])
+def test_a_changed_input_text_gives_no_record(change: str, tmp_path: Path, capsys: Capsys) -> None:
+    """11.5 condition (2) reads the checked text as recorded: with the file changed or gone there is
+    no tag and no verdict."""
+    run = Run(tmp_path, capsys)
+    run.quote()
+    path = run.run.path / "input" / "text.txt"
+    path.chmod(0o644)
+    if change == "missing":
+        path.unlink()
+    else:
+        path.write_text(f"{path.read_text(encoding='utf-8')} More.\n", encoding="utf-8")
+    assert {"INPUT_CHANGED", "GATES_CHANGED"} <= set(issue_codes(run.run, capsys))
+    code, _, _ = cli(["verdict", "--run", str(run.run.path)], capsys)
+    assert code != 0
+
+
+# --- the lines and the hints -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_every_note_has_one_hint_and_every_line_is_true(seed: int) -> None:
+    """The hint table's own rule (one row per form of note), and 11.6 ("as its one source when
+    nothing else counted supports it, else that the other evidence is not enough without it"), on
+    random boards, some with an uncompared page."""
+    rng = random.Random(seed)
+    lines = {True: 0, False: 0}
+    for _ in range(300):
+        board, tags, facts = random_case(rng)
+        if rng.random() < 0.3:
+            item = rng.choice(board.evidence)
+            page = PageRef(path="pages/x.txt", sha256="b" * 64)
+            texts = facts.texts.model_copy(
+                update={"item_pages": [ItemPage(evidence=item.id, page=page)]}
+            )
+            facts = RunFacts(texts=texts)
+        for note in derive_verdict(board, tags, frozenset(), facts).notes:
+            if note.startswith(("missing: ", "open: ")):
+                rows = [p for p, _ in CLAIMS_MISSING_HINTS if re.search(p, note)]
+                assert len(rows) == 1, (note, rows)
+        counts = claims_counts(board, tags, facts)
+        for cid, alone in counts.office_alone.items():
+            counted = {
+                e.origin for e in board.evidence
+                if e.target == cid and e.direction == "supports" and e.id not in counts.weightless
+            }  # fmt: skip
+            lines[alone.sole] += 1
+            assert alone.sole == (len(counted) == 1), (cid, counted, alone)
+    assert min(lines.values()) > 3

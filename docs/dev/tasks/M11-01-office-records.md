@@ -1,6 +1,6 @@
 # M11-01: A statistics office's record of its own figure
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 1, `docs/EVIDENCE-RULES.md` sections 7, 10, 11.5 and 11.6,
@@ -107,8 +107,8 @@ data files.
 - **What a figure of the quote is** (decided by the maintainer on 2026-12-26, after the audit; ADR-0039 section 1 and
   EVIDENCE-RULES 11.5): the quote holds every figure of the span, not one; only whole figures count, read where the words stand
   in the page and in the checked text; a figure in the search words or parameters of the page's addresses does not count.
-- **A line for a claim with other support:** "nobody else confirmed it" stands only where nothing else counted supports the
-  claim. Else the line says that the other evidence is not enough without the office's record, and names every such record.
+- **A line for a claim with other support:** "nobody else confirmed it" stands only where no other item with weight supports
+  the claim. Else the line says that the evidence is not enough without the office's record, and names every such record.
 - **An open office path needs no second origin**, so `ONE_OFFICE_LINE` and the hint for two sources stay away from it; its
   `missing:` note names the record.
 - **The exception for the text's own office holds only while the path is open** (no gate item contradicts the claim). The spec
@@ -122,4 +122,19 @@ data files.
 
 ## Outcome
 
+- `data/statistics-offices.json` (47 offices) and `irr_common/offices.py`: `office_for`, `figures`, `holds_figures`.
+- `OFFICE_RECORD` in `board_gates.py`; the office path in `board_rules_claims.py`, with the text's own office kept while no gate
+  item contradicts the claim; its lines in `verdict`, `report.md` and `answer.md`.
+- EVIDENCE-RULES 7, 11.5, 11.6, I9, I28 and I33; the method, `SKILL.md` and the limitations.
+- Beyond the spec: the comparison of figures is stricter (see "Decisions"), after the audit found three ways round the first one.
+
 ## Follow-ups
+
+- Moved or missing addresses: the list keeps the hosts of the address book, some of which list one host only (`statbel.fgov.be`,
+  `bfs.admin.ch`, `nso.gov.mt` and others). Look at the list again at each release (ADR-0039) - by: M11-98.
+- `fetch.py` can be refused by `bls.gov` (403 for automated requests). See in the pilot whether its figures can be read - by:
+  M11-90.
+- Nothing says why a quote of an office's page got no tag (a figure of the span it lacks, a figure of the request): a note that
+  names the figure would tell the agent to quote more or to shorten the span - by: M11-06.
+- A sentence with a year right before a number ("2026 389,200") gets no record. Count such cases in the pilot - by: M11-90.
+

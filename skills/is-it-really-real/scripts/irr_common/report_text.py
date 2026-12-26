@@ -1461,8 +1461,8 @@ OFFICE_RECORD_LINE = (
     "nobody else confirmed it in this run."
 )
 OFFICE_NEEDED_LINE = (
-    "{claim} rests on a statistics office's own record of the figure ({items}): the other evidence "
-    "of this run for it is not enough without that record."
+    "{claim} rests on a statistics office's own record of the figure ({items}): without "
+    "it, the evidence of this run is not enough."
 )
 
 

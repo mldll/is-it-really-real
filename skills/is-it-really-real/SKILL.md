@@ -308,7 +308,7 @@ claims run uploads nothing, so ask only question (0), when `doctor.py` shows
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --mode claims --run irr-runs --text <text.txt> --url <url>
-uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton on 3 May 2026"
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind number --text "About 1,200 people were evacuated from Riverton on 3 May 2026." --span "1,200 people were evacuated from Riverton"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the news is not telling you the whole story" --reason opinion
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <results.txt> --query "<query>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json --top <n> --page-pictures 0
