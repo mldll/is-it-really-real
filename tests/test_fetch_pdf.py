@@ -241,6 +241,7 @@ def test_ac4_the_fetch_exits_0_when_the_child_hangs(
     [
         b"<!doctype html><title>Flood</title><p>A page.</p>",
         b"<!-- %PDF- --><html><p>A page.</p></html>",
+        b"<table><tr><td>%PDF-1.7</td></tr></table>",
         b"\n<!-- x --><head><title>What %PDF-1.7 means</title></head><p>A page.</p>",
     ],
 )

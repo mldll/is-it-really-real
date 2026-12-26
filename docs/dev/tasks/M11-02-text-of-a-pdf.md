@@ -61,17 +61,28 @@ Reading scans (OCR); tables as tables; images inside a PDF; PDFs in media mode; 
 - **Version 5.16.1**, not 5.16.0: it was out on 2026-12-26 and every test passes with it (`pyproject.toml`,
   `docs/DATA-SOURCES.md`).
 - **Transparent groups.** Text in a form XObject that is drawn fully transparent counts as transparent, although PDFium
-  reports the text itself as opaque (`irr_common/pdf_text.py`, `_in_transparent_forms`).
+  reports the text itself as opaque (`irr_common/pdf_text.py`, `_unpainted`).
+- **Hidden text objects are switched off before PDFium reads the text** (review): dropping their characters afterwards glued
+  the visible ones around them ("12", hidden, "000" read "12000") and lost a visible line drawn over an identical hidden one.
+- **Type 3 fonts** are measured by their largest glyph (half a point at least), since their font size says nothing about their
+  size on the page (review).
+- **2 GiB of memory** for the child on Linux and macOS (review: 600 KB unpacked to 4 GB); Windows has only the time limit.
 - **"Outside the crop box"** means that the centre of the character's box is outside, so a line of which only a sliver
   reaches the page is dropped. The crop box is the one the page inherits, cut to the media box.
 - **"Size on the page"** is the smaller of the glyph's two scales, so text squeezed flat is dropped too.
 - **`text` is null** for `pdf_no_visible_text` and `pdf_unreadable`: no `.txt` is written, so there is nothing to quote. The text
   limit reuses the note of web pages, "visible text cut at 1,000,000 characters".
 - **A web page that names `%PDF-`** in its first 1024 bytes stays a web page: HTML markup before the marker decides
-  (`fetch.py`, `is_pdf`).
+  (`fetch.py`, `is_pdf`; review: any markup, not a list of tags).
 - **Dates:** the server's `Last-Modified` is kept, as for pages; the PDF's own dates are not read.
 - `is_claims_run` moved from `factcheck.py` to `irr_common/board_store.py`, since `fetch.py` asks the same.
 
 ## Outcome
 
 ## Follow-ups
+
+- Windows: the test of a hanging child does not check there that no process is left (criterion 4 is checked on Linux);
+  look once on Windows with the release checks - by: M11-90
+- A look at real PDFs from statistics offices and at older TeX files (Type 3 fonts), with the pilot - by: M11-90
+- Text cut away by a clipping path or a mask, and text on a hidden layer, is kept (stated limits); drop it if the pilot meets
+  such a file - by: M11-99

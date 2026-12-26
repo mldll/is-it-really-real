@@ -131,10 +131,44 @@ def test_text_outside_the_crop_box_is_dropped(inherited: bool) -> None:
     assert words(data) == "Inside."
 
 
-def test_hidden_words_never_glue_or_split_the_visible_ones() -> None:
-    shown = "BT /F1 12 Tf 72 700 Td {} Tj"
-    texts = [Text("Not ", shown), Text("really ", "3 Tr {} Tj"), Text("true", "0 Tr {} Tj ET")]
-    assert words(pdf([Page(texts)])) == "Not true"
+SHOWN = "BT /F1 12 Tf 72 700 Td {} Tj"
+
+
+@pytest.mark.parametrize(
+    ("before", "hidden", "after", "expected"),
+    [
+        ("Not ", "really ", "true", "Not true"),
+        ("Not", "really", "true", "Not true"),
+        ("12", "XXXXXX", "000 people", "12 000 people"),
+    ],
+)
+def test_hidden_words_never_glue_the_visible_ones(
+    before: str, hidden: str, after: str, expected: str
+) -> None:
+    """Above all, no figure arises that the page does not show."""
+    texts = [Text(before, SHOWN), Text(hidden, "3 Tr {} Tj"), Text(after, "0 Tr {} Tj ET")]
+    assert words(pdf([Page(texts)])) == expected
+
+
+def test_a_line_that_leaves_the_page_and_comes_back_is_not_glued() -> None:
+    out = Text("XXX", "1 0 0 1 72 -40 Tm {} Tj")
+    back = Text("000 people", "1 0 0 1 86 700 Tm {} Tj ET")
+    assert "12000" not in words(pdf([Page([Text("12", SHOWN), out, back])]))
+
+
+@pytest.mark.parametrize("before", ["", "/T0 gs"])
+def test_a_visible_line_over_an_identical_hidden_one_is_read(before: str) -> None:
+    under = line(VISIBLE, before=before, render=0 if before else 3)
+    assert words(pdf([Page([under, line(VISIBLE)])], states=STATES)) == VISIBLE
+
+
+@pytest.mark.parametrize(
+    ("scale", "size", "expected"),
+    [(0.02, 0.7, "ABBA"), (0.001, 12, "ABBA"), (0.00001, 12, ""), (0.001, 0.5, "")],
+)
+def test_a_type_3_font_is_measured_by_its_glyphs(scale: float, size: float, expected: str) -> None:
+    """Its glyphs have a scale of their own: a font size under 1 can be large on the page."""
+    assert words(pdf([Page([line("ABBA", size=size)])], type3=scale)) == expected
 
 
 # Limits
@@ -237,6 +271,22 @@ def test_a_child_that_hangs_is_stopped_and_leaves_no_process(
     assert time.monotonic() - start < 30
     if sys.platform != "win32":  # os.kill(pid, 0) would end the process there, not ask for it
         assert gone(int(pid_file.read_text(encoding="ascii")))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no memory limit on Windows")
+def test_a_child_over_the_memory_limit_gives_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hungry = "import sys; sys.path.append(sys.argv[1]); from irr_common import pdf_text; "
+    hungry += "pdf_text._limit_memory(); bytearray(pdf_text.MAX_MEMORY)"
+    monkeypatch.setattr(pdf_text, "_CHILD", hungry)
+    assert read_pdf(written(tmp_path, GOOD), max_chars=1000) is None
+
+
+def test_on_windows_the_child_runs_without_a_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "resource", None)  # an import of it would raise
+    monkeypatch.setattr(sys, "platform", "win32")
+    pdf_text._limit_memory()
 
 
 def test_the_parser_is_loaded_in_the_child_only() -> None:

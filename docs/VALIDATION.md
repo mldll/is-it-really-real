@@ -564,7 +564,7 @@ milestone closes on those results when no file outside `docs/` changed since tha
     not repeated.
   - A `$` inside a double-quoted argument is changed by the shell before the script sees it. The method now says how to
     write such words (M9-12).
-  - Seven fetches met a PDF, which `fetch.py` does not read (B-381).
+  - Seven fetches met a PDF, which `fetch.py` did not read then (B-381).
 - **Linux:** the rules' verdict and the text comparisons of every unattended run were derived again offline in a
   container: all equal.
 - **M9-12** was tried with fresh agent sessions on a recorded synthetic web, three rounds, each once open and once strict:

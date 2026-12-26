@@ -183,10 +183,8 @@ IMAGE_EXTENSIONS = {
 }
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 TEXT_CUT_NOTE: FetchNote = "visible text cut at 1,000,000 characters"
-# Markup that says the bytes are a web page: before a `%PDF-`, the page only mentions the marker.
-_HTML_TAG = re.compile(
-    rb"<(?:!--|(?:!doctype\s+html|html|head|title|meta|body|script|div|p)\b)", re.I
-)
+# Any markup before a `%PDF-` says the bytes are a web page that only mentions the marker.
+_MARKUP = re.compile(rb"<[!a-z]", re.I)
 # Metadata fields read as credits of a fetched image (exiftool group names, Pillow alike).
 CREDIT_FIELDS = (
     "XMP-dc:Creator",
@@ -617,10 +615,10 @@ def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
 
 def is_pdf(content: bytes) -> bool:
     """Whether the bytes are a PDF, whatever the server calls them: `%PDF-` within the first 1024
-    bytes, with no HTML tag or comment before it. It says how the file starts, not that it can be
+    bytes, with no markup before it. It says how the file starts, not that it can be
     read."""
     before, marker, _ = content[:MARKER_WINDOW].partition(PDF_MARKER)
-    return bool(marker) and _HTML_TAG.search(before) is None
+    return bool(marker) and _MARKUP.search(before) is None
 
 
 # --- Fetching --------------------------------------------------------------------------------
