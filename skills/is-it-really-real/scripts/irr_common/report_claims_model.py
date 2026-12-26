@@ -129,7 +129,8 @@ class ClaimsClaimRow(BaseModel):
     """One claim: its words (the agent's), its span of the checked text (untrusted), its status by
     the rules, the origins that count for and against it (independent sources after merges, less
     those the rules leave out; a status needs two, or one fact-checker's rating against it) and
-    the items that cite it."""
+    the items that cite it. `office_alone`: the items of the statistics office whose record supports
+    the claim alone (EVIDENCE-RULES 11.6, M11-01); absent when none does."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -141,6 +142,15 @@ class ClaimsClaimRow(BaseModel):
     origins_for: list[str]
     origins_against: list[str]
     items: list[ClaimItem]
+    office_alone: list[str] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _without_no_office(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A claim that rests on no office alone reads as it did before the field existed."""
+        data: dict[str, Any] = handler(self)
+        if not self.office_alone:
+            data.pop("office_alone", None)
+        return data
 
 
 class NotCheckedRow(BaseModel):

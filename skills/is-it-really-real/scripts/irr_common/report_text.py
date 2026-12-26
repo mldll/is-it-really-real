@@ -78,6 +78,7 @@ __all__ = [
     "NOT_MEANING",
     "NO_NOTE",
     "NO_TEXT_SEARCH",
+    "OFFICE_RECORD_LINE",
     "ONE_OFFICE_LINE",
     "OPEN_AGENT_LINE",
     "OPEN_HINTS",
@@ -1402,6 +1403,13 @@ CLAIMS_VERDICT_SENTENCES: dict[tuple[ClaimsVerdict, Confidence], str] = {
         "(UNVERIFIED). This is no finding about whether the text is right."
     ),
 }
+# In place of the `SUPPORTED`, `medium` sentence where one office's record supports a claim alone
+# (EVIDENCE-RULES 11.6, M11-01).
+CLAIMS_OFFICE_SENTENCE = (
+    "Every claim is supported by the rules, with a likelihood ratio of at least 10 for the weakest "
+    "claim (medium confidence): by evidence from at least two independent origins or, where the "
+    "list of claims says so, by the record of the one statistics office that publishes the figure."
+)
 CLAIMS_NOT_MEANING = (
     "The verdict is about the claims listed below, by the evidence cited for them. It is no "
     "finding about the text as a whole, its author or any outlet."
@@ -1427,8 +1435,14 @@ NOT_CHECKED_REASONS: dict[NotCheckedReason, str] = {
 }
 
 
-def claims_verdict_sentence(verdict: ClaimsVerdict, confidence: Confidence) -> str:
-    """The template sentence of a claims-mode verdict; KeyError for a pair the rules never give."""
+def claims_verdict_sentence(
+    verdict: ClaimsVerdict, confidence: Confidence, *, office_alone: bool = False
+) -> str:
+    """The template sentence of a claims-mode verdict; KeyError for a pair the rules never give.
+    `office_alone`: a claim rests on one statistics office's record alone (M11-01), so the sentence
+    does not say that each has two origins."""
+    if office_alone and verdict == "SUPPORTED":
+        return CLAIMS_OFFICE_SENTENCE
     return CLAIMS_VERDICT_SENTENCES[(verdict, confidence)]
 
 
@@ -1436,6 +1450,12 @@ def claims_verdict_sentence(verdict: ClaimsVerdict, confidence: Confidence) -> s
 ONE_OFFICE_LINE = (
     "If only one office can have this figure, no second source exists, and UNVERIFIED is the "
     "right status under the rules."
+)
+
+# For a claim that one statistics office's record supports alone (11.6, M11-01).
+OFFICE_RECORD_LINE = (
+    "{claim} rests on one source, the statistics office that publishes the figure ({items}): "
+    "nobody else confirmed it in this run."
 )
 
 # --- the text searches of the run (M10-05) ---

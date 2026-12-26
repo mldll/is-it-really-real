@@ -39,11 +39,12 @@ Each claim gets a status from the board, and the statuses give the verdict:
 
 | Status | Needs |
 |---|---|
-| `SUPPORTED` | a likelihood ratio of at least 10 for the claim, and `read` quotes from **two independent origins** |
+| `SUPPORTED` | a likelihood ratio of at least 10 for the claim, and `read` quotes from **two independent origins**; or, for a figure of a listed statistics office, one quote of that office's page ("One office's figure", step 6) |
 | `CONTRADICTED` | a ratio of at least 10 against it, and either one listed fact-checker's review that rates it false, or `read` quotes from two independent origins |
 
 The verdict is about the claims, never about the text as a whole, its author or an outlet. A
-true claim whose only source is its primary source stays `UNVERIFIED` by the rules: say so.
+true claim whose only source is its primary source stays `UNVERIFIED` by the rules, unless that
+source is a listed statistics office and the claim its figure: say so.
 
 There is no picture in a claims run: `intake.py`, `match.py`, `revsearch.py`, `crop.py`,
 `evidence.py` and the other picture scripts refuse it. A picture in the post is checked in a run
@@ -217,7 +218,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/search.py links --run <run> --query "<query>"
   fact-checker's review of it, and you have searched for the other side; or when two or three
   phrasings bring nothing new. A claim nobody else reports is `UNVERIFIED`, not false.
   For a figure that only one office produces, stop once you have its record and have searched for
-  the other side: there is no second source to find (step 5).
+  the other side: there is no second source to find (step 5). A figure a post credits to an
+  office is looked up at that office: when its page does not hold the figure, the claim is not
+  supported, and only what other sources state can speak against it.
 - A fresh event may have no reliable coverage yet: say so, and give the time of the search.
 
 ## Step 5: compare the texts
@@ -259,6 +262,8 @@ page ask: how does it know?
   strength 1: it stays visible in the report and counts for no gate.
 - When the record is on the text's own site, its support must not count. The board sees to that when
   the run has the text's `--url` (step 1); in a run without it, give that record strength 1 too.
+  The figure of a listed statistics office is the exception ("One office's figure", step 6): it
+  keeps its strength, also when the text is the office's own.
 - When the record cannot be fetched, cite one page that passes it on, at 2-3, in its place: one in
   all. Every other page that passes it on, a review that rates the claim true included, gets 1.
 - A listed fact-checker's review that rates the claim true, and rests only on that record, passes it
@@ -291,6 +296,31 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1
 | 4-5 | a page with reporting of its own that plainly states or denies the claim |
 | 2-3 | a page with a source of its own (step 5) that states the whole claim in passing; one page that passes on a record you could not fetch (step 5) |
 | 1 | a page that only passes on a record (step 5); each further page of one organisation, or on one statement (step 5); a page that confirms only part of the claim (the flood, but not the place or the day): below 1.5 it counts for no gate |
+
+### One office's figure
+
+Some figures have one source: the statistics office that makes them. For a `number` claim one
+quote of that office's page, at its strength (10), is enough for the board, also when the text is
+the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The board gives it when the
+page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
+other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
+Bureau of Economic Analysis) and the quote holds a figure of the claim's span, years aside.
+
+**It compares digits, not meaning.** Before you cite the page, check that it means the same:
+
+- the **period** (the month, the quarter, the year; a first estimate or a later revision);
+- the **unit** (persons or households, thousands, per cent or percentage points, adjusted or not);
+- the **place** (the country, the euro area or the EU, the region);
+- the **definition** (what is counted: the unemployed by which measure, deaths of what).
+
+When one of them differs, or the page does not say, the page does not support the claim: leave it
+out, or cite it against the claim if it denies it. The status then rests on one source, so say in
+your draft that nobody else confirmed the figure; `report.py` adds a line of its own. A page that
+contradicts the claim, cited at 1.5 or more, closes this way: two independent origins are needed
+again. So search for the other side as for every claim.
+
+No ministry, central bank, health agency or court is on the list, nor an archived or translated
+copy of an office's page: such a record is cited as before, and needs a second source.
 
 Two sources for two halves of a claim are not two sources for the claim. When the parts matter,
 make them claims of their own.
@@ -414,7 +444,7 @@ Your verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`, with a confidence a
 sentence (leave `--confidence` out when the verdict, or the nearest of a label, is `UNVERIFIED`:
 it is refused there), and the draft names the items it rests on. Where it differs from
 the rules' verdict, say which item the rules could not count and why you rely on it. The usual
-cases: a primary source that is the only source; a review whose rating the board cannot read; a
+cases: a primary source that is the only source (other than a listed statistics office's figure); a review whose rating the board cannot read; a
 translated copy that it counted as a second source. Never a reason: a page of a site on a network
 list, or support from the text's own site: the rules leave those out on purpose. (What the text's
 own site says against a claim, such as a correction, does count.)
@@ -453,7 +483,8 @@ the rules' verdict and each claim's status.
 ## What not to do
 
 - **Cite the text's own site or author for its claims.** It says so already. The one exception is
-  an office's own record: cite it in every run (step 5), and rely on it only in an open one ("Open
+  an office's own record: cite it in every run (step 5), and, unless it is a listed statistics
+  office's figure, which the board counts itself (step 6), rely on it only in an open one ("Open
   mode").
 - **Count copies.** The same story on many sites, or pages that pass on one record in their own
   words, are one source (step 5).

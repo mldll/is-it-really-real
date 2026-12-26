@@ -1,0 +1,178 @@
+"""The statistics offices of claims mode (`data/statistics-offices.json`,
+`irr.statistics-offices/1`; ADR-0039 section 1, M11-01): which site is a listed office's own, and
+which figures a text holds. The board derives `OFFICE_RECORD` from both
+(`board_gates`, EVIDENCE-RULES 11.5).
+
+Listed means that the source the file names gave this address for the office on the file's date.
+It does not say that a page of the site is right, that it is the office's newest release, or that
+a site missing from the list is no statistics office.
+"""
+
+import functools
+import json
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from irr_common.origin import extractor
+from irr_common.urlforms import web_host
+
+__all__ = ["OFFICES_PATH", "Office", "OfficeList", "OfficeSite", "figures", "office_for"]
+
+OFFICES_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "statistics-offices.json"
+_WWW = "www."
+_HOST = r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+_PATH = r"^(?:/[A-Za-z0-9_-]+)+$"
+_DATE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+
+def _is_registrable(host: str) -> bool:
+    return extractor()(host).top_domain_under_public_suffix == host
+
+
+class OfficeSite(BaseModel):
+    """One address of an office. A `host` that is a registrable domain lists every host under it;
+    any other host lists itself alone, with or without `www.`. `path`, on a host the office shares
+    with others, narrows it to that path and what is below it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    host: Annotated[str, Field(pattern=_HOST, min_length=4, max_length=253)]
+    path: Annotated[str, Field(pattern=_PATH, max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> OfficeSite:
+        if not extractor()(self.host).top_domain_under_public_suffix:
+            raise ValueError(f"{self.host} is under no registrable domain")
+        if self.host.startswith(_WWW) and self.path is None:
+            raise ValueError(f"{self.host}: `www.` is written only to keep a shared host exact")
+        return self
+
+
+class Office(BaseModel):
+    """A listed office: its name, its state (ISO 3166-1 alpha-2, or `EU`) and its addresses."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    state: Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
+    sites: Annotated[list[OfficeSite], Field(min_length=1)]
+
+
+class OfficeList(BaseModel):
+    """`data/statistics-offices.json`: the offices, sorted by state and name; no address twice."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_: Literal["irr.statistics-offices/1"] = Field(alias="schema")
+    version: Annotated[int, Field(ge=1)]
+    source: Annotated[str, Field(min_length=1, max_length=2000)]
+    retrieved: Annotated[str, Field(pattern=_DATE)]
+    offices: Annotated[list[Office], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _sorted(self) -> OfficeList:
+        keys = [(o.state, o.name) for o in self.offices]
+        if keys != sorted(set(keys)):
+            raise ValueError("the offices are not sorted by state and name, or one is there twice")
+        sites = [(s.host.removeprefix(_WWW), s.path) for o in self.offices for s in o.sites]
+        if len(sites) != len(set(sites)):
+            raise ValueError("an address is listed twice")
+        return self
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """A listed address as the lookup compares it."""
+
+    host: str  # without `www.`
+    under: bool  # a registrable domain: every host under it too
+    path: str | None
+    office: Office
+
+    def holds(self, host: str, path: str) -> bool:
+        if host.removeprefix(_WWW) != self.host and not (
+            self.under and host.endswith(f".{self.host}")
+        ):
+            return False
+        return self.path is None or path == self.path or path.startswith(f"{self.path}/")
+
+
+@functools.cache
+def _entries() -> tuple[_Entry, ...]:
+    try:
+        table = OfficeList.model_validate(json.loads(OFFICES_PATH.read_bytes()))
+    except (OSError, ValueError, ValidationError) as err:
+        raise RuntimeError(f"broken skill install: {OFFICES_PATH} cannot be read: {err}") from err
+    return tuple(
+        _Entry(site.host.removeprefix(_WWW), _is_registrable(site.host), site.path, office)
+        for office in table.offices
+        for site in office.sites
+    )
+
+
+# A `/`, `\` or `.` that a server may decode, percent-encoded once or more often (`%252f`).
+_ENCODED_SEPARATOR = re.compile(r"%(?:25)*(?:2f|5c|2e)", re.IGNORECASE)
+
+
+def _plain_path(path: str) -> bool:
+    """Whether `path` names what it spells: no `.` or `..` segment (also before a `;` parameter)
+    and no percent-encoded separator, either of which can lead out of the path it starts with."""
+    if _ENCODED_SEPARATOR.search(path):
+        return False
+    return not any(s.partition(";")[0] in (".", "..") for s in path.split("/"))
+
+
+def office_for(url: object) -> Office | None:
+    """The listed statistics office whose own site `url` (an absolute http or https URL) is on, or
+    None. The host is read as the origin reads it (`urlforms.web_host`), so a look-alike with a
+    sharp s is another site; registrable domains come from the bundled Public Suffix List snapshot;
+    no network access.
+
+    A match says whose site it is. It does not say that the page is a statistical release, that it
+    holds a figure, or that the figure is right; and None does not say that the site is no
+    office's. An archived or proxied copy is on the archive's site, not on the office's.
+    """
+    if not isinstance(url, str) or "\\" in url:  # a browser reads `\` as `/`: another host or path
+        return None
+    host = web_host(url)
+    if host is None:
+        return None
+    path = urlsplit(url).path  # parses: `web_host` read it
+    if not _plain_path(path):
+        return None
+    return next((e.office for e in _entries() if e.holds(host, path)), None)
+
+
+# What may stand between two digits of one figure: `.` `,` `'`, the typographic apostrophe, a
+# space, a no-break space, a thin space and the narrow no-break space many sites write for it.
+_SEPARATORS = ".,' \u2019\u00a0\u2009\u202f"
+_FIGURE_RE = re.compile(rf"[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*")
+_YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
+
+
+def _ascii_digit(char: str) -> str:
+    value = unicodedata.decimal(char, None)
+    return char if value is None else str(value)
+
+
+def figures(text: str) -> frozenset[str]:
+    """The figures of `text` as bare digits: its runs of decimal digits of any script, single
+    separators between two digits removed (`3.7` and `3,7` are `37`; `389,200` and `389 200` are
+    `389200`). A figure of exactly four digits from 1900 to 2099 is read as a year and left out,
+    also when it was written `2,026`.
+
+    Two texts with a common figure hold the same digits, not the same number: `1,234` and `12,34`
+    are equal here, by design, as are a value and its negative, or 3 % and "3 regions". Two numbers
+    with one separator between them ("in 2026 389,200 people") read as one. A number in words
+    ("two million") is no figure. The comparison is for withholding a tag, never for giving
+    weight.
+    """
+    plain = "".join(map(_ascii_digit, text))
+    runs = (re.sub(r"[^0-9]", "", found) for found in _FIGURE_RE.findall(plain))
+    return frozenset(run for run in runs if not _YEAR_RE.fullmatch(run))

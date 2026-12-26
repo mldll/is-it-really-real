@@ -25,13 +25,13 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from irr_common.hashing import sha256_bytes
 from irr_common.origin import domain_origin, extractor
 from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
-from irr_common.urlforms import ascii_host, plain_host
+from irr_common.urlforms import web_host
 
 __all__ = [
     "AI_GENERATED",
@@ -153,23 +153,6 @@ def publisher_domains() -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(sorted(found))
 
 
-def _host(url: str) -> str | None:
-    try:
-        parts = urlsplit(plain_host(url))
-        host = (parts.hostname or "").rstrip(".").lower()
-        if parts.scheme.lower() not in ("http", "https") or not host:
-            return None
-        # As the origin names the site: a look-alike with a sharp s is not the listed one (ADR-0038
-        # section 4).
-        named = ascii_host(host).lower()
-    except ValueError, UnicodeError:
-        return None
-    # A-labels (`xn--...`) are compared as written, never decoded: a label such as
-    # `xn--fullfact-` decodes to plain `fullfact` without being that name, so decoding would
-    # let another host pass for a listed one. The table holds ASCII names only.
-    return named if _HOST_RE.fullmatch(named) else None
-
-
 def publisher_for(url: object) -> Publisher | None:
     """The listed fact-checker that publishes at `url` (an absolute http or https URL), or None.
 
@@ -184,7 +167,7 @@ def publisher_for(url: object) -> Publisher | None:
     """
     if not isinstance(url, str):
         return None
-    host = _host(url)
+    host = web_host(url)
     if host is None:
         return None
     table = _factcheckers()[0]

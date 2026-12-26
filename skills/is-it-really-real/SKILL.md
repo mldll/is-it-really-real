@@ -322,7 +322,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --ver
 ```
 
 The verdict is `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED`. A claim is `SUPPORTED` only by quotes
-from two independent sources; copies of one story, the text's own site and sites on a network
+from two independent sources (a figure of a listed statistics office by that office's page alone:
+`references/claims-method.md`, step 6); copies of one story, the text's own site and sites on a network
 list do not count. Pages that pass on one record are one source with it, however each is worded:
 cite the record, and give those pages strength 1. `<n>` is the number of addresses the import
 printed (`fetch.py` alone takes 20). In a strict run `report.py` takes no `--verdict`.

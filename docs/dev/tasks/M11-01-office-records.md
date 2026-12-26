@@ -27,9 +27,10 @@ needing two independent sources.
 the national statistical offices of the EU, EFTA and other OECD member states; for the United States the Census Bureau, the
 Bureau of Labor Statistics and the Bureau of Economic Analysis.
 
-- Each address is taken from the UN Statistics Division's list (<https://unstats.un.org/home/nso_sites/>) or the address book of
-  Destatis (<https://www.destatis.de/EN/PressServices/AddressBook/National.html>), and `source` names which. If neither can be
-  opened, stop and ask the maintainer; do not write the list from memory.
+- Each address is taken from the address book of Destatis
+  (<https://www.destatis.de/EN/Service/Address-Book/_node.html>), and the four offices it lacks (Destatis itself and the three
+  of the United States) from their own sites; `source` says so. The UN Statistics Division's list is not used (decided by the
+  maintainer on 2026-12-26). If a source cannot be opened, stop and ask the maintainer; do not write the list from memory.
 - The terms of the page used are read and recorded in `docs/DATA-SOURCES.md` before anything is taken from it.
 
 **The lookup.** `office_for(url) -> Office | None`, modelled on `publisher_for`: `http(s)` only, the host read as the origin
@@ -90,6 +91,27 @@ Ministries, central banks, health agencies, courts; `quote` claims; contradictio
 data files.
 
 ## Decisions
+
+- **The source of the list** (decided by the maintainer on 2026-12-26, after this spec was published): Destatis' address book,
+  and for the four offices it lacks their own sites; the UN list is not used. The spec named both lists, and Destatis' address
+  has moved; "The list" above is corrected.
+- **A host the book gives is kept as it is given**, less `www.`: `dzs.gov.hr`, `csu.gov.cz` or `slovak.statistics.sk` are no registrable
+  domains, so they list themselves alone. `www.llv.li` (with the office's path) keeps its `www.`, since `llv.li` would list
+  every host of Liechtenstein's administration.
+- **`bls.gov` answered 403** ("Access Denied", the page names the bureau and its rules for automated requests). That page is
+  the bureau's own, so it confirms the name and the address; nothing else was requested there.
+- **A path is checked on every URL**, not only for entries with a `path`: the spec's sentence names no exception, and the
+  check can only withhold the tag. A backslash anywhere in the URL gives None too (browsers read it as `/`).
+- **A narrow no-break space** (U+202F) separates digits like the thin space: several offices write it.
+- **The year test runs after the separators are removed**, as the spec defines a run, so `2,026` is read as a year too.
+- **The exception for the text's own office holds only while the path is open** (no gate item contradicts the claim). The spec
+  gives the item its weight "on this claim"; with a contradicting gate item that weight could keep a false rating from
+  deciding, against criterion 3 ("no existing condition of `CONTRADICTED` changes"). EVIDENCE-RULES 11.5 and I33 say so.
+- **The ordinary path is read without that weight**, score and confidence, so `high` is given exactly where it was (criterion 4).
+- **No `not counted:` note for `OFFICE_RECORD`:** it always stands beside `SOURCE_QUOTED`, whose note covers the item. When a
+  contradicting item closes the path, the `missing:` note names both.
+- **The template sentence of a `SUPPORTED` verdict** has a form for a claim that rests on one office: the old one says that
+  each claim has two origins.
 
 ## Outcome
 

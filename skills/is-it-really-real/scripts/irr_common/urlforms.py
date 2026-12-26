@@ -8,6 +8,8 @@ so `board.py`, which does not load the HTTP client, applies the same rules).
   letters of their own (also the name `origin.py` credits a page to, ADR-0038 section 4).
 - `plain_host`: a URL whose host writes every capital sigma as `\u03c3`, the form the HTTP client
   requests and every reader of a host starts from.
+- `web_host`: the host of an http(s) URL as the origin names it, for looking a site up in a
+  bundled list (moved from `factcheck_rules.py` in M11-01).
 - `ascii_url`: a URL percent-encoded down to visible ASCII, an IDN host in its `xn--` form (the
   one the HTTP client connects to, also for `ß` and `ς`): the
   form `fetch.py` records (`fetch.safe_url`, which also bounds its length).
@@ -29,6 +31,7 @@ __all__ = [
     "carries_secret",
     "plain_host",
     "plain_sigmas",
+    "web_host",
 ]
 
 SECRET_PARAMS = frozenset({"key", "api_key", "apikey", "token", "access_token", "secret"})
@@ -123,6 +126,28 @@ def ascii_host(host: str) -> str:
         else label.encode("idna").decode("ascii")
         for label in labels
     )
+
+
+_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
+
+
+def web_host(url: str) -> str | None:
+    """The host of an absolute http or https `url` in lower-case ASCII, without user info, port or
+    trailing dot, or None. For comparing a page's site with a bundled list of ASCII names."""
+    try:
+        parts = urlsplit(plain_host(url))
+        host = (parts.hostname or "").rstrip(".").lower()
+        if parts.scheme.lower() not in ("http", "https") or not host:
+            return None
+        # As the origin names the site: a look-alike with a sharp s is not the listed one (ADR-0038
+        # section 4).
+        named = ascii_host(host).lower()
+    except ValueError, UnicodeError:
+        return None
+    # A-labels (`xn--...`) are compared as written, never decoded: a label such as
+    # `xn--fullfact-` decodes to plain `fullfact` without being that name, so decoding would
+    # let another host pass for a listed one. The lists hold ASCII names only.
+    return named if _HOST_RE.fullmatch(named) else None
 
 
 def ascii_url(url: str) -> str | None:

@@ -328,7 +328,10 @@ def test_the_hard_rules_of_a_text() -> None:
                                     "Query with the neutral claim, not with the text's words",
                                     "For a figure that only one office produces, stop once you "
                                     "have its record and have searched for the other side: "
-                                    "there is no second source to find"]),
+                                    "there is no second source to find",
+                                    "A figure a post credits to an office is looked up at that "
+                                    "office: when its page does not hold the figure, the claim is "
+                                    "not supported"]),
         ("Step 5: compare the texts", ["### One record, many pages", "how does it know?",
                                        "| A source of its own | Passes on a record |",
                                        "its reporter was there, or asked the office or the person",
@@ -359,12 +362,19 @@ def test_the_hard_rules_of_a_text() -> None:
                                        "such a review, or one of them, is the one page to cite "
                                        "in its place",
                                        "A claim about the release itself",
-                                       'Do not reword a figure as "the office said ..."']),
+                                       'Do not reword a figure as "the office said ..."',
+                                       "The figure of a listed statistics office is the "
+                                       "exception"]),
         ("Step 6: evidence", ["| 2-3 | a page with a source of its own (step 5) that states the "
                               "whole claim in passing; one page that passes on a record you could "
                               "not fetch",
                               "| 1 | a page that only passes on a record (step 5); each further "
-                              "page of one organisation, or on one statement (step 5)"]),
+                              "page of one organisation, or on one statement (step 5)",
+                              "### One office's figure",
+                              "one quote of that office's page, at its strength (10), is enough",
+                              "It compares digits, not meaning", "the **period**", "the **unit**",
+                              "the **place**", "the **definition**",
+                              "So search for the other side as for every claim"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag',
@@ -410,6 +420,7 @@ def test_the_architecture_shows_the_claims_data_flow() -> None:
 # --- 4. Limitations -------------------------------------------------------------------------
 
 # The wording the maintainer approved on 2026-12-22 (M9-09); each ends with a link to its source.
+# The third as ADR-0039 section 1 (decided by the maintainer on 2026-12-26) narrows it (M11-01).
 APPROVED_LIMITS = [
     "**Quotes are checked for presence, not meaning.** In claims mode the board checks that a "
     "quoted sentence is on the fetched page, not that it says what the claim says, nor that a "
@@ -420,10 +431,10 @@ APPROVED_LIMITS = [
     "engine itself: it records the pages the agent's search found, or search links for a person "
     "to open. Without either, a claims run finds little and most claims stay unverified, and two "
     "agents with different tools can find different pages",
-    "**One primary source is not enough.** A true claim whose only source is its primary source "
-    "(a court ruling, a statistics office's table) stays unverified by the rules, which ask for "
-    "two independent sources; in the open mode the agent can say so and give its own verdict "
-    "beside theirs",
+    "**One primary source is not enough, except a listed statistics office for its own figure.** "
+    "A true claim whose only source is its primary source (a court ruling, a ministry's notice) "
+    "stays unverified by the rules, which ask for two independent sources; in the open mode the "
+    "agent can say so and give its own verdict beside theirs",
 ]
 
 
