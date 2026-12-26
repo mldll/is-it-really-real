@@ -105,8 +105,10 @@ data files.
 - **A narrow no-break space** (U+202F) separates digits like the thin space: several offices write it.
 - **The year test runs after the separators are removed**, as the spec defines a run, so `2,026` is read as a year too.
 - **What a figure of the quote is** (decided by the maintainer on 2026-12-26, after the audit; ADR-0039 section 1 and
-  EVIDENCE-RULES 11.5): the quote holds every figure of the span, not one; only whole figures count, read where the words stand
+  EVIDENCE-RULES 11.5): the quote holds every figure of the span, years too, and one that is no year; only whole figures count, read where the words stand
   in the page and in the checked text; a figure in the search words or parameters of the page's addresses does not count.
+- **Gaps inside a line are a stated limit** (decided by the maintainer on 2026-12-26): `fetch.py` stores each as one space, so
+  "Week 1" and "200" in one line of a `<pre>` table read as 1200; four strict xfails hold the cases.
 - **A line for a claim with other support:** "nobody else confirmed it" stands only where no other item with weight supports
   the claim. Else the line says that the evidence is not enough without the office's record, and names every such record.
 - **An open office path needs no second origin**, so `ONE_OFFICE_LINE` and the hint for two sources stay away from it; its

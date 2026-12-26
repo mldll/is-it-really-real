@@ -586,10 +586,10 @@ def input_file(tmp_path: Path, text: str) -> tuple[str, str]:
 
 def test_a_number_that_looks_like_a_year_is_not_passed_over(tmp_path: Path, capsys: Capsys) -> None:
     """11.5 condition (1) ("the quote holds every figure of the claim's span") and LIMITATIONS ("a
-    figure from 1900 to 2099 (read as a year)" gets "no such support"). HOLE: such a figure is left
-    out of what the quote must hold. With a second figure in the span, the day, the case the
-    maintainer closed is back: the claim says 1,950, the office's page 9,900, and the date they
-    share supports the claim."""
+    figure from 1900 to 2099 (read as a year)" gets "no such support"). The audit found that such a
+    figure was left out of what the quote must hold: the claim says 1,950, the office's page 9,900,
+    and the date they share supported the claim. The quote must hold it now (decided by the
+    maintainer on 2026-12-26)."""
     run = Run(tmp_path, capsys, *input_file(tmp_path, f"{DATED}.\n"), span=DATED)
     text = RECORD.replace("1 200", "9 900")
     cite(run, OFFICE, text, "Statistics on evacuations. On 3 May 2026")
@@ -614,9 +614,9 @@ def test_a_requested_figure_in_another_spelling_is_the_requesters(
     query: str, tmp_path: Path, capsys: Capsys
 ) -> None:
     """11.5 condition (3) ("a figure that the page's addresses hold in a part the echo rule reads
-    is the requester's"). HOLE: an address part is read as one joined figure or as single runs of
-    digits, so `1,200.00` holds 120000, 1, 200 and 00, never the 1200 the calculator prints for it
-    (`1200.00` is seen)."""
+    is the requester's"), however the address spells it. The audit found that a part was read as one
+    joined figure or as single runs of digits, so `1,200.00` held 120000, 1, 200 and 00, never the
+    1200 the calculator prints for it."""
     run = Run(tmp_path, capsys)
     text = "Inflation calculator. $1,200 in 2020 has the same buying power as $1,466 in 2026."
     cite(run, f"https://www.bls.gov/data/calculator.htm?{query}", text,
@@ -624,6 +624,12 @@ def test_a_requested_figure_in_another_spelling_is_the_requesters(
     assert run.tags() == [ONE]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="stated limit (11.5 and LIMITATIONS, decided by the maintainer on 2026-12-26): fetch.py "
+    "stores every gap inside a line as one space and a raised mark as a digit, so only a line "
+    "break of a fetched page keeps two numbers apart",
+)
 @pytest.mark.parametrize(
     ("body", "quote", "said"),
     [
@@ -639,7 +645,7 @@ def test_a_gap_of_the_fetched_page_joins_no_digits(
     body: str, quote: str, said: str, tmp_path: Path, capsys: Capsys
 ) -> None:
     """11.5 condition (2) ("a line break, a tab or a wider gap than one space joins no digits") on a
-    page as `fetch.py` reads it. HOLE: the visible text (`.txt`) has every gap of a line as one
+    page as `fetch.py` reads it: the visible text (`.txt`) has every gap of a line as one
     space, those of a `<pre>` table too, and a raised note mark as a digit of its number, so the
     board never sees the gap: only a line break is kept."""
     run = Run(tmp_path, capsys, *input_file(tmp_path, f"{said}.\n"), span=said)
@@ -649,7 +655,7 @@ def test_a_gap_of_the_fetched_page_joins_no_digits(
 
 def test_a_number_with_a_fraction_is_not_its_whole_part() -> None:
     """11.5 condition (2) ("only whole ones count"; ADR-0015 section 8 keeps the fraction signs).
-    HOLE: the 3 of "3\u00bd per cent" counts as the whole figure 3."""
+    The audit found that the 3 of "3\u00bd per cent" counted as the whole figure 3."""
     page = "The rate was 3\u00bd per cent of all residents."
     said = "The rate was 3 per cent."
     assert not holds_figures(page, "The rate was 3\u00bd per cent", said, said, [])

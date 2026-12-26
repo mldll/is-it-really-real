@@ -224,8 +224,10 @@ PAGE = "Registered: 1,200 persons and 85 homes in 2026.\nRegion 1\n200 persons\n
         ("1,200 persons and 85 homes", "1200 people", True),
         ("1,200 persons and 85 homes", "85 homes and 1.200 people", True),
         ("1,200 persons and", "1,200 people, 85 homes", False),  # every figure
-        ("85 homes in 2026", "85 homes in 2025", True),  # a year does not count
-        ("homes in 2026.", "homes in 2026", False),  # nor alone
+        ("85 homes in 2026", "85 homes in 2026", True),
+        ("85 homes in 2026", "85 homes in 2025", False),  # every figure, a year too
+        ("1,200 persons and 85 homes", "85 homes in 2026", False),
+        ("homes in 2026.", "homes in 2026", False),  # a year alone is not enough
         ("Region 1 200 persons", "1,200 people", False),  # two lines are two figures
         ("Region 1 200 persons", "200 people", True),
         ("300 000", "300,000 people", False),  # cut on the left
@@ -258,6 +260,7 @@ def test_a_wider_gap_joins_no_digits(gap: str) -> None:
         ("https://www.ssb.no/en/x", True),
         ("https://www.ssb.no/en/table/1200", True),  # a path that is no search route: stated gap
         ("https://www.ssb.no/en/x?year=2026&page=12", True),
+        ("https://www.ssb.no/en/x?year=1200", False),
         ("https://www.ssb.no/en/x?q=1200", False),
         ("https://www.ssb.no/en/x?q=1%2C200+people", False),
         ("https://www.ssb.no/en/x?amount=1200.00", False),

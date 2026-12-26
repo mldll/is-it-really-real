@@ -205,7 +205,7 @@ def _marked(text: str, place: tuple[int, int, str]) -> bool:
 
 def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
-    text that lie wholly inside it, years aside, and whether it cuts one. A number with a fraction
+    text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
     or a raised digit at its edge (`3\u00bd`) is another number, so its digits count as cut."""
     marked, places = quote_places(text, words)
     if not places:
@@ -216,7 +216,7 @@ def _whole_figures(text: str, words: str) -> list[tuple[frozenset[str], bool]]:
         first = bisect_right(numbers, start, key=itemgetter(1))
         touched = numbers[first : bisect_left(numbers, end, key=itemgetter(0))]
         inside = [n for n in touched if n[0] >= start and n[1] <= end and not _marked(marked, n)]
-        whole = frozenset(run for _, _, run in inside if not _YEAR_RE.fullmatch(run))
+        whole = frozenset(run for _, _, run in inside)
         found.append((whole, len(inside) < len(touched)))
     return found
 
@@ -245,18 +245,25 @@ def holds_figures(
     page: str, quote: str, checked: str, span: str, urls: Iterable[str]
 ) -> bool:  # fmt: skip
     """Whether `quote`, words of the text `page`, holds every figure of a claim's `span`, words of
-    the `checked` text, years aside (decided by the maintainer on 2026-12-26):
+    the `checked` text, and one of them at least is no year (decided by the maintainer on
+    2026-12-26):
 
+    - a year counts as a figure the quote must hold (`1,950` reads as one), never as the only one;
     - a figure is read where it stands in the page and in the checked text, so words that cut a
       number (`1,200` of `1,200,000`) do not hold it, and a line break, a tab or two spaces between
       digits never join them;
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
       search words or parameters is the requester's, and does not count, however it is spelled
-      there; with a value that was left out of the record as a secret nobody can tell, so none does.
+      there (a year in an address is no such figure: it picks the period); with a value that was
+      left out of the record as a secret nobody can tell, so none does.
 
-    False for a span without a figure. True says that the page shows the same digits, not that
-    they mean the same (`figures`)."""
-    needed = [whole for whole, cut in _whole_figures(checked, span) if whole and not cut]
+    False for a span without a figure but years. True says that the page shows the same digits,
+    not that they mean the same (`figures`)."""
+    needed = [
+        (whole, numbers)
+        for whole, cut in _whole_figures(checked, span)
+        if not cut and (numbers := [n for n in whole if not _YEAR_RE.fullmatch(n)])
+    ]
     if not needed:
         return False
     parts = [part for url in urls for part in url_words(url)]
@@ -265,7 +272,7 @@ def holds_figures(
     digits = [re.findall("[0-9]+", "".join(map(_ascii_digit, part))) for part in parts]
     held = [whole for whole, _ in _whole_figures(page, quote)]
     return any(
-        want <= have and not any(_requested(figure, digits) for figure in want)
-        for want in needed
+        want <= have and not any(_requested(figure, digits) for figure in numbers)
+        for want, numbers in needed
         for have in held
     )

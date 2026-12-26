@@ -123,7 +123,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the new
 - **`quote`** names who said what: the claim is that they said it, not that it is right. When
   the text also relies on what was said, that is a claim of its own.
 - **`number`** names the figure, what it counts and its period or date. Let its `--span` hold the
-  one figure, without a day or a second figure: a statistics office's page counts alone only when
+  one figure, without a day, a year or a second figure: a statistics office's page counts alone only when
   the quote holds every figure of the span (step 6).
 - **`event`**, **`time`** (`--start`, `--end`), **`place`** (`--name`, or `--lat --lon
   --radius-m`), and `other` for the rest.
@@ -306,17 +306,19 @@ quote of that office's page, at its strength (10), is enough for the board, also
 the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The board gives it when the
 page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
 other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
-Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years aside,
-each as a whole number of the page: quote the sentence that holds it (step 2 says what to leave
-out of the span). A figure that is already in the page's address (a search word, a parameter) does
-not count: open a page of the office that states it.
+Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years too,
+each as a whole number of the page, and a year alone is not enough: quote the sentence that holds
+them (step 2 says what to leave out of the span). A figure that is already in the page's address (a
+search word, a parameter) does not count: open a page of the office that states it.
 
 **It compares digits, not meaning.** Before you cite the page, check that it means the same:
 
 - the **period** (the month, the quarter, the year; a first estimate or a later revision);
 - the **unit** (persons or households, thousands, per cent or percentage points, adjusted or not);
 - the **place** (the country, the euro area or the EU, the region);
-- the **definition** (what is counted: the unemployed by which measure, deaths of what).
+- the **definition** (what is counted: the unemployed by which measure, deaths of what);
+- the **number itself**: in a table row a label and its value ("Week 1" and "200") can stand one
+  space apart in the stored text, and the board then reads 1200.
 
 When one of them differs, or the page does not say, the page does not support the claim: leave it
 out, or cite it against the claim if it denies it.
