@@ -65,9 +65,10 @@ fetching through any of these services.
 - **A form is found however its path is spelled** (decoded, dot segments resolved, repeated slashes; `origin.py`,
   `_path_spellings`), so an address of one that cannot be read gives no origin and never the service's own.
 - **Only a plainly written inner address is read** (audit, criteria 4 and 6; EVIDENCE-RULES section 5): no user info, `\` or
-  percent-encoding in the host and no scheme but `http(s)`, at every level inside; no `..` in the service's path; and no other
-  page of a listed archive or of `google.com` as the innermost address (a second audit: it can be a copy in another spelling, so
-  such a page read through these services cannot be cited). The older forms read some of these as a site; here each could credit a page to another site.
+  percent-encoding in the host and no scheme but `http(s)`, at every level inside; no `.` or `..` in any path; the same site in an
+  address's parameters once decoded; and no other page on the host of a listed archive's copies or on `google.com` or
+  `www.google.com` as the innermost address (a second audit: it can be a copy in another spelling, so such a page read through
+  these services cannot be cited). The older forms read some of these as a site; here each could credit a page to another site.
 - **Jina Reader has no pages of its own:** any path of `r.jina.ai` that is no address gives no origin (`/`, `/docs`, a
   percent-encoded address). `archive.wikiwix.com/cache` without the slash is a cache page too.
 - **Arquivo.pt's parameter `m`** is decoded once and read as `M` too; both together count as a repetition; a space in the path

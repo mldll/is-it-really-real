@@ -528,6 +528,29 @@ def hides_archived_url(url: str) -> bool:
     return found is not None and found[0] in _HIDING and _capture(url) is None
 
 
+def _reads_one_way(url: str) -> bool:
+    """False when the path of `url` holds a dot segment, or when `url` is a copy whose site stands
+    in its parameters (Arquivo.pt's extracted text, translate.goog) and percent-decoding it, once
+    or more, gives another site or none: an encoded `&m=` or `&_x_tr_hp=` is no parameter as
+    written."""
+    if _DOT_SEGMENT_RE.search(_unquoted(urlsplit(url).path)):
+        return False
+    found, inner = _archive_host(url), _capture(url)
+    if found is None or inner is None or found[0] not in ("arquivo-text", "translate"):
+        return True
+    for _ in range(_MAX_DECODES):
+        url = unquote(url)
+        decoded = _capture(url)
+        if decoded is None or _site_part(decoded) != _site_part(inner):
+            return False
+    return True
+
+
+def _site_part(address: str) -> str:
+    """The host of an address inside a copy, which may lack its scheme."""
+    return web_host(address if _SCHEME_RE.match(address) else f"https://{address}") or ""
+
+
 def _plainly_read(url: str) -> bool:
     """False when `url` is a copy on one of the readable services of M11-03 and an address inside
     it, at any depth, is not plainly written, or the innermost one is on a listed service
@@ -537,7 +560,7 @@ def _plainly_read(url: str) -> bool:
     inside = False
     for _ in range(_MAX_NESTING + 1):
         found, inner = _archive_host(url), _capture(url)
-        if inside and not _PLAIN_ADDRESS_RE.fullmatch(url):
+        if inside and not (_PLAIN_ADDRESS_RE.fullmatch(url) and _reads_one_way(url)):
             return False
         if found is None or inner is None:
             return not (inside and web_host(url) in _COPY_HOSTS)

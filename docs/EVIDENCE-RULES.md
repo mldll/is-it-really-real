@@ -451,10 +451,10 @@ value.
      inner address cannot be read or that names two (`m=` repeated, in any letter case) (M11-03).
      On these three only a plainly written address is read, since the service gets it as text: at
      every level inside, `http`, `https` or no scheme and a dotted host without user info, `\` or
-     percent-encoding; no `.` or `..` segment in the service's own path (which holds the inner
-     address on the UK archive and Jina Reader; the client resolves it before it asks); and an
-     innermost address that is not another page of a listed archive or of `google.com`, which could
-     be a copy in another spelling; and
+     percent-encoding, and parameters that name the same site once decoded; no `.` or `..` segment
+     in any path, the service's own included (the client resolves that one before it asks); and an
+     innermost address that is not another page on the host of a listed archive's copies or on
+     `google.com` or `www.google.com`, which could be a copy in another spelling; and
      a capture nested more than 8 levels deep, whose archived site is not reached. The agent cites
      the long form or a Wayback capture
      instead. The Wayback Machine's own pages stay `domain:archive.org`, those of Arquivo.pt and

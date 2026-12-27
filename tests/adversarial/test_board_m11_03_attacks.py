@@ -77,6 +77,17 @@ def page_and_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str], page: str,
         pytest.param(f"{JINA}{WAYBACK}/web/2026/a.org://b.org/x", id="wayback-host-as-scheme"),
         pytest.param(f"{JINA}{WAYBACK}/web/2026/https://a.org%5C@b.org/x", id="wayback-userinfo"),
         pytest.param(f"{TEXT}{WAYBACK}/web/2026/https://a.org%255C@b.org/x/{T}", id="in-arquivo"),
+        # third audit: a parameter that names the site only once the service has decoded it
+        pytest.param(f"{JINA}{TEXT}https://b.org/x/{T}%26m={A}/{T}", id="second-m-in-jina"),
+        pytest.param(
+            f"{JINA}https://arquivo.pt/textextracted?x=1%26m={A}/{T}&m=https://b.org/x/{T}",
+            id="first-m-in-jina",
+        ),
+        pytest.param(
+            f"{UKGWA}https://arquivo.pt/textextracted?%256D={A}/{T}&m=https://b.org/x/{T}",
+            id="encoded-m-in-ukgwa",
+        ),
+        pytest.param(f"{TEXT}{WAYBACK}/web/2026/https://b.org/../../../{A}/{T}", id="dots-in-m"),
     ],
 )
 def test_a_copy_does_not_get_another_sites_origin(
@@ -180,6 +191,12 @@ def test_a_redirect_onto_a_copy_that_hides_its_site_still_makes_a_hub(
     assert "hub" in err
 
 
+@pytest.mark.parametrize("tail", ["go?y=1%26_x_tr_hp=l", "go?%255Fx_tr_hp=l", "go%253F_x_tr_hp=l"])
+def test_a_translated_copy_that_hides_its_site_once_decoded_names_none(tail: str) -> None:
+    """ADR-0038 section 5: `_x_tr_hp` says that `anfair.co.uk` is not the whole name."""
+    assert domain_origin(f"{JINA}https://anfair-co-uk.translate.goog/{tail}") is None
+
+
 # Attacks that held
 
 
@@ -211,6 +228,21 @@ def test_holds_other_spellings_are_the_site_or_none(url: str) -> None:
     """Section 5 step 3: typed and recorded, a copy is a.org's or nobody's."""
     for address in (url, recorded(url)):
         assert domain_origin(address) in ("domain:a.org", None), address
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        JINA + TEXT + A + "/" + T,
+        f"{JINA}{TEXT}https%3A%2F%2Fa.org%2Fx%2F{T}",
+        f"{JINA}https://a-org.translate.goog/x?_x_tr_sl=fr&_x_tr_tl=en",
+        f"{UKGWA}{WAYBACK}/web/2026/{A}",
+        f"{TEXT}{JINA}{A}/{T}",
+    ],
+)
+def test_holds_an_ordinary_copy_of_a_copy_is_the_sites(url: str) -> None:
+    """Section 5 step 3: the strict reading refuses no plainly written nesting."""
+    assert domain_origin(recorded(url)) == "domain:a.org"
 
 
 @pytest.mark.parametrize("url", [f"{WIKIWIX}?url={A}", f"{JINA}https%3A%2F%2Fa.org", TEXT + A])
