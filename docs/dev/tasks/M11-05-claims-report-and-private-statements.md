@@ -1,6 +1,6 @@
 # M11-05: Claims report and private statements
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M11-01
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 5, `irr_common/report_claims.py`, `irr_common/report_build.py`
@@ -60,6 +60,20 @@ other.
 Removing a claim; withholding words in `board.json`; the open answer's format.
 
 ## Decisions
+
+- **Order of the reasons.** The spec orders four of the five. "A source against it" is named first, and only when the claim would
+  be `SUPPORTED` without the gate items that contradict it: that source is then all that keeps it undecided. Otherwise the order of
+  the spec holds (`board_rules_claims.Undecided`).
+- **For or against.** A line speaks of the status the claim's evidence leans to, so one denial reads "only one independent source
+  contradicts it" (`UndecidedBy.direction`).
+- **The checks name their conditions.** `_Check.failed` is filled where `missing` is, so the line and the notes cannot disagree.
+- **Strict runs only.** The new line is not in the `answer.md` of an open run (its format is out of scope); `report.json` holds the
+  reason in both. The line for an office's figure is M11-01's, unchanged, and stays in both.
+- **Which addresses are links.** `page_link` is stricter than `autolink`: visible ASCII without `[`, `]` and `*`. `_`, `(` and `)`
+  stay, since ordinary addresses hold them. An invisible character or a space is shown as U+FFFD, not dropped, since the address
+  without it is another one.
+- **Withdrawn items** keep their address in the report, marked as the withdrawn item's; `SKILL.md` leaves them out of the answer.
+- **A page only.** An item that cites a fetched picture has no page address.
 
 ## Outcome
 

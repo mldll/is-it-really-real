@@ -85,6 +85,7 @@ from irr_common.board_rules import (
     RankResult,
     RunFacts,
     TargetScore,
+    UndecidedReason,
     VerdictReport,
     _Check,
     _cited_text,
@@ -112,6 +113,7 @@ __all__ = [
     "ClaimsCounts",
     "OfficeAlone",
     "Uncounted",
+    "Undecided",
     "claims_counts",
     "derive_claims_verdict",
     "with_all_publishers",
@@ -652,6 +654,21 @@ def _carrying_any(view: _View, rules: _Origins, items: Iterable[Evidence]) -> li
     return [e for e in items if rules.gate_tags(view, e)]
 
 
+# The conditions of a claim's status in 11.6, as `_Check.failed` names those that do not hold:
+# the score, two canonical origins (or one rating against it), the text comparison.
+Condition = Literal["weight", "sources", "comparison"]
+
+
+def _check(missing: Sequence[tuple[Condition, str]], uses: Sequence[GateUse]) -> _Check:
+    """A status condition that holds when nothing is `missing`, with its gate uses then."""
+    return _Check(
+        holds=not missing,
+        uses=() if missing else tuple(uses),
+        missing=tuple(text for _, text in missing),
+        failed=tuple(condition for condition, _ in missing),
+    )
+
+
 def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = None) -> _Check:
     """11.6: score(C) <= -T and a contradicting gate item with `FACTCHECK_RATED`, or contradicting
     gate items with `SOURCE_QUOTED` or `FACTCHECK_RATED` from two canonical origins (11.5: no
@@ -661,28 +678,32 @@ def _contradicted(view: _View, rules: _Origins, claim: Claim, gap: str | None = 
     items = _gate_items(view, rules, claim.id, "contradicts")
     rated = _carrying(view, rules, items, GateTag.FACTCHECK_RATED)
     origins = _gate_origins(view, _carrying_any(view, rules, items))
-    missing: list[str] = []
+    missing: list[tuple[Condition, str]] = []
     if not rated and len(origins) < 2:
-        missing.append(
+        text = (
             f"missing: CONTRADICTED needs a contradicting {_GATE_ITEM} carrying FACTCHECK_RATED, "
             "or contradicting gate items carrying SOURCE_QUOTED or FACTCHECK_RATED from two "
             f"distinct canonical origins (it has {len(origins)}), for claim {claim.id}"
         )
+        missing.append(("sources", text))
     if view.ratio(claim.id) > 1 / _TEN:
-        missing.append(
+        text = (
             f"missing: CONTRADICTED needs score({claim.id}) <= -{_T_TEXT} "
             f"(likelihood ratio <= 1/10); {_is_text(view, claim.id)}"
         )
+        missing.append(("weight", text))
     if gap is not None:
-        missing.append(f"missing: CONTRADICTED needs {gap}, for claim {claim.id}")
-    uses = _tag_uses(view, rules, claim.id, "contradicts") if not missing else []
-    return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
+        text = f"missing: CONTRADICTED needs {gap}, for claim {claim.id}"
+        missing.append(("comparison", text))
+    return _check(missing, _tag_uses(view, rules, claim.id, "contradicts"))
 
 
-def _score_missing(view: _View, claim: Claim) -> list[str]:
+def _score_missing(view: _View, claim: Claim, what: str = "") -> list[tuple[Condition, str]]:
     if view.ratio(claim.id) >= _TEN:
         return []
-    return [f"score({claim.id}) >= {_T_TEXT}, likelihood ratio >= 10 ({_is_text(view, claim.id)})"]
+    is_ = _is_text(view, claim.id)
+    text = f"score({claim.id}) >= {_T_TEXT}, likelihood ratio >= 10 ({is_}){what}"
+    return [("weight", text)]
 
 
 def _office_alone(view: _View, path: _OfficePath, claim: Claim, gap: str | None) -> _Check:
@@ -690,13 +711,10 @@ def _office_alone(view: _View, path: _OfficePath, claim: Claim, gap: str | None)
     >= T and no missing text comparison. It says that the office publishes the figure, not that
     anybody else confirmed it."""
     records = ", ".join(e.id for e in path.items)
-    missing = [
-        f"{m} for a statistics office's own record ({records})" for m in _score_missing(view, claim)
-    ]
+    missing = _score_missing(view, claim, f" for a statistics office's own record ({records})")
     if gap is not None:
-        missing.append(gap)
-    uses = () if missing else (view.use(claim.id, GateTag.OFFICE_RECORD, path.items),)
-    return _Check(holds=not missing, uses=uses, missing=tuple(missing))
+        missing.append(("comparison", gap))
+    return _check(missing, [view.use(claim.id, GateTag.OFFICE_RECORD, path.items)])
 
 
 def _closed_text(path: _OfficePath | None) -> str:
@@ -722,15 +740,15 @@ def _supported(view: _View, rules: _Origins, claim: Claim, gap: str | None = Non
     origins = _gate_origins(view, _carrying_any(view, rules, items))
     missing = _score_missing(view, claim)
     if len(origins) < 2:
-        missing.append(
+        text = (
             f"supporting gate items (computed or read, strength at least 1.5) carrying "
             f"SOURCE_QUOTED or FACTCHECK_RATED from two distinct canonical origins (it has "
             f"{len(origins)}{_closed_text(rules.offices.get(claim.id))})"
         )
+        missing.append(("sources", text))
     if gap is not None:
-        missing.append(gap)
-    uses = _tag_uses(view, rules, claim.id, "supports") if not missing else []
-    return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
+        missing.append(("comparison", gap))
+    return _check(missing, _tag_uses(view, rules, claim.id, "supports"))
 
 
 @dataclass(frozen=True)
@@ -763,6 +781,19 @@ def _supports(board: Board, view: _View, rules: _Origins, facts: RunFacts) -> di
     """`_support` of every claim."""
     return {
         c.id: _support(board, view, rules, c, comparison_gap(view, facts.texts, c.id))
+        for c in board.claims
+    }
+
+
+def _contradictions(
+    board: Board, view: _View, rules: _Origins, facts: RunFacts
+) -> dict[str, _Check]:
+    """`_contradicted` of every claim, over the weighed `view`."""
+    networks = frozenset(rules.networks)
+    return {
+        c.id: _contradicted(
+            view, rules, c, comparison_gap(view, facts.texts, c.id, "contradicts", networks)
+        )
         for c in board.claims
     }
 
@@ -1087,6 +1118,62 @@ def _alone(view: _View, path: _OfficePath, claim: str, weightless: Collection[st
 
 
 @dataclass(frozen=True)
+class Undecided:
+    """Why a claim is `UNVERIFIED` (11.6), for the strict answer (M11-05): the first condition that
+    fails, in the order of `UndecidedReason`, for the status its evidence leans to (`direction`:
+    `supports` for `SUPPORTED`, also when nothing is counted). `against` comes before the others: a
+    source against the claim is then all that keeps it undecided. It names a condition of the
+    rules, not whether the claim is right, nor all that is missing (the notes list that)."""
+
+    reason: UndecidedReason
+    direction: Direction
+
+
+_FAILED: tuple[tuple[Condition, UndecidedReason], ...] = (
+    ("weight", "weight"),
+    ("sources", "one_source"),
+    ("comparison", "no_comparison"),
+)
+
+
+def _held_by_a_denial(
+    board: Board,
+    tags: Mapping[str, frozenset[GateTag]],
+    facts: RunFacts,
+    claim: Claim,
+    against: Collection[str],
+) -> bool:
+    """Whether `claim` would be `SUPPORTED` on `board` (as stored) without the items `against`."""
+    if not against:
+        return False
+    rest = board.model_copy(update={"evidence": [e for e in board.evidence if e.id not in against]})
+    merged, view, rules = _read_board(rest, tags, facts)
+    gap = comparison_gap(view, facts.texts, claim.id)
+    return _support(merged, _weighed(merged, view, rules), rules, claim, gap).check.holds
+
+
+def _undecided(
+    view: _View,
+    rules: _Origins,
+    claim: Claim,
+    origins: Mapping[tuple[str, Direction], Sequence[str]],
+    supported: _Check,
+    contradicted: _Check,
+) -> Undecided:
+    """`Undecided` of an `UNVERIFIED` claim that no denial alone keeps so, over the weighed
+    `view`. An open office path (11.6) is a source for the claim, though the text's own office is
+    no counted origin."""
+    for_ = bool(origins[(claim.id, "supports")]) or rules.office_open(claim.id)
+    against = bool(origins[(claim.id, "contradicts")])
+    if not for_ and not against:
+        return Undecided("no_source", "supports")
+    leans_for = for_ and (not against or view.ratio(claim.id) >= 1)
+    failed = (supported if leans_for else contradicted).failed
+    reason = next(reason for condition, reason in _FAILED if condition in failed)
+    return Undecided(reason, "supports" if leans_for else "contradicts")
+
+
+@dataclass(frozen=True)
 class ClaimsCounts:
     """How the verdict counts a claims-mode board (`claims_counts`), for `board.py rank` and
     `show` and the report: `scores` per target with their groups, equal to the verdict's;
@@ -1097,7 +1184,8 @@ class ClaimsCounts:
     needs no second origin (11.6); `uncounted`, every item the `not counted:` notes name, in
     their order; `office_open`, the claims whose office path is open (11.6, M11-01), which need no
     second origin; `office_alone`, those of them that only this path supports. A text's own office
-    is no origin in `origins`. No count is a status or a verdict."""
+    is no origin in `origins`; `undecided`, why each `UNVERIFIED` claim is so (M11-05). No count is
+    a status or a verdict."""
 
     scores: dict[str, TargetScore]
     weightless: frozenset[str]
@@ -1107,6 +1195,7 @@ class ClaimsCounts:
     rated: frozenset[str] = frozenset()
     office_open: frozenset[str] = frozenset()
     office_alone: dict[str, OfficeAlone] = field(default_factory=dict)
+    undecided: dict[str, Undecided] = field(default_factory=dict)
 
     def one_origin(self, claim: str) -> bool:
         """Whether `claim` has one counted origin, for and against it together, where a second is
@@ -1134,18 +1223,31 @@ def claims_counts(
     rating), so the counts then say only what the unchanged files give."""
     merged, view, rules = _read_board(board, tags, facts)
     weightless = _weightless(view, rules)
-    supported = _supports(merged, _weighed(merged, view, rules), rules, facts)
+    weighed = _weighed(merged, view, rules)
+    supported = _supports(merged, weighed, rules, facts)
+    contradicted = _contradictions(merged, weighed, rules, facts)
     directions: tuple[Direction, ...] = ("supports", "contradicts")
+    origins = {
+        (claim.id, direction): _gate_origins(
+            view, _carrying_any(view, rules, _gate_items(view, rules, claim.id, direction))
+        )
+        for claim in board.claims
+        for direction in directions
+    }
+    undecided: dict[str, Undecided] = {}
+    for claim in board.claims:
+        support, contra = supported[claim.id].check, contradicted[claim.id]
+        if support.holds or contra.holds:
+            continue
+        denials = {e.id for e in _gate_items(view, rules, claim.id, "contradicts")}
+        if _held_by_a_denial(board, tags, facts, claim, denials):
+            undecided[claim.id] = Undecided("against", "supports")
+        else:
+            undecided[claim.id] = _undecided(weighed, rules, claim, origins, support, contra)
     return ClaimsCounts(
         scores=score_targets(_scored(merged, weightless), view.contra_canon),
         weightless=weightless,
-        origins={
-            (claim.id, direction): _gate_origins(
-                view, _carrying_any(view, rules, _gate_items(view, rules, claim.id, direction))
-            )
-            for claim in board.claims
-            for direction in directions
-        },
+        origins=origins,
         uncounted=tuple(
             found
             for source in (_uncounted_tags(view, rules), _uncounted_origins(view, rules))
@@ -1172,6 +1274,7 @@ def claims_counts(
             for cid, found in supported.items()
             if found.alone
         },
+        undecided=undecided,
     )
 
 
@@ -1196,15 +1299,7 @@ def derive_claims_verdict(
     board, view, rules = _read_board(board, tags, facts)
     view = _weighed(board, view, rules)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
-    contradicted = {
-        c.id: _contradicted(
-            view,
-            rules,
-            c,
-            comparison_gap(view, facts.texts, c.id, "contradicts", frozenset(rules.networks)),
-        )
-        for c in claims
-    }
+    contradicted = _contradictions(board, view, rules, facts)
     support = _supports(board, view, rules, facts)
     supported = {cid: found.check for cid, found in support.items()}
     statuses: dict[str, ClaimStatus] = {}

@@ -14,7 +14,7 @@ the site. Escaping and cleaning are those of the media report (`report_render`, 
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import get_args
 
 import irr_common
@@ -48,6 +48,7 @@ from irr_common.report_claims_model import (
     ClaimItem,
     ClaimsAgentVerdict,
     ClaimsClaimRow,
+    ClaimsEvidenceRow,
     ClaimsReportResult,
     ClaimsVerdictSection,
     InputSection,
@@ -55,6 +56,7 @@ from irr_common.report_claims_model import (
     NetworkRow,
     NotCheckedRow,
     TextSearchRow,
+    UndecidedBy,
 )
 from irr_common.report_inputs import CurrentVerdict
 from irr_common.report_model import (
@@ -98,6 +100,7 @@ from irr_common.report_text import (
     TEXT_SEARCHES_LINE,
     TEXT_SEARCHES_UNSEEN,
     UNCOUNTED_SHORT,
+    UNDECIDED_LINES,
     UNLISTED_SHORT,
     WITHDRAWN_HEADING,
     ReportMode,
@@ -184,9 +187,13 @@ def _claims(current: CurrentVerdict, counts: ClaimsCounts) -> list[ClaimsClaimRo
             ],
             office_alone=list(alone.items) if alone is not None else [],
             office_sole=alone is not None and alone.sole,
+            undecided=(
+                UndecidedBy(reason=why.reason, direction=why.direction) if why is not None else None
+            ),
         )
         for claim in sorted(board.claims, key=lambda c: _number(c.id))
         for alone in (counts.office_alone.get(claim.id),)
+        for why in (counts.undecided.get(claim.id),)
     ]
 
 
@@ -482,6 +489,58 @@ def _text_searches(run: RunDir, board: Board) -> tuple[list[TextSearchRow], list
     return rows, list(reader.read.values())
 
 
+_FETCH_ITEM = re.compile(r"/result/items/(0|[1-9][0-9]*)(?:/.*)?")
+
+
+def _pages(run: RunDir, board: Board) -> dict[str, tuple[str, InputRef]]:
+    """By evidence ID, the recorded final address of the fetched page each item cites, withdrawn
+    ones too, and the fetch output that records it: the page whose file the item cites, or that of
+    the `irr.fetch/1` item its pointer lies in. An item that cites a picture or no fetched file
+    has none, nor has a file that fetch outputs list under several addresses."""
+    files: dict[tuple[str, str], dict[str, InputRef]] = {}
+    items: dict[tuple[str, str, int], tuple[str, InputRef]] = {}
+    for record, output in outputs.recorded_fetch_results(run):
+        ref = InputRef(path=record.path, sha256=record.sha256)
+        for index, item in enumerate(output.items):
+            if item.kind != "page" or item.final_url is None:
+                continue
+            items[(record.path, record.sha256, index)] = (item.final_url, ref)
+            for listed in (item.body, item.text):
+                if listed is not None:
+                    found = files.setdefault((listed.path, listed.sha256), {})
+                    found.setdefault(item.final_url, ref)
+    pages: dict[str, tuple[str, InputRef]] = {}
+    for cited in board.evidence:
+        listed_as = files.get((cited.file, cited.file_sha256), {})
+        pointed = _FETCH_ITEM.fullmatch(cited.pointer or "")
+        page = None
+        if len(listed_as) == 1:
+            [page] = listed_as.items()
+        elif pointed is not None:
+            page = items.get((cited.file, cited.file_sha256, int(pointed[1])))
+        if page is not None:
+            pages[cited.id] = page
+    return pages
+
+
+def _address(url: str) -> UntrustedText:
+    """A page address as the report holds it. A character nobody sees, or a space, becomes U+FFFD
+    and is not dropped: without it another address would stand there, and could be a link."""
+    seen = ("\ufffd" if ch.isspace() or unicodedata.category(ch)[0] in "CZ" else ch for ch in url)
+    return untrusted("".join(seen), URL_CHARS)
+
+
+def _evidence(
+    current: CurrentVerdict,
+    reasons: Mapping[tuple[str, str], str],
+    pages: Mapping[str, tuple[str, InputRef]],
+) -> list[ClaimsEvidenceRow]:
+    return [
+        ClaimsEvidenceRow(**dict(row), page=_address(pages[row.id][0]) if row.id in pages else None)
+        for row in evidence_rows(current, reasons, CLAIMS_WITHDRAWN_TAG, {}, {})
+    ]
+
+
 def _network_origins(
     evidence: Sequence[Evidence], sources: Sequence[NetworkSource]
 ) -> list[NetworkOriginRow]:
@@ -547,6 +606,7 @@ def build_claims_report(
     counts = claims_counts(board, current.tags, current.check.run_facts)
     networks, comparisons = _network_rows(run, current, counts)
     searches, records = _text_searches(run, current.board)
+    pages = _pages(run, board)
     network_origins = _network_origins(board.evidence, report.network_sources)
     verdict = claims_verdict_of(report)
     why, missing = _why(report, counts)
@@ -574,9 +634,7 @@ def build_claims_report(
         ],
         network_sources=networks,
         network_origins=network_origins,
-        evidence=evidence_rows(
-            current, _tag_reasons(counts.uncounted), CLAIMS_WITHDRAWN_TAG, {}, {}
-        ),
+        evidence=_evidence(current, _tag_reasons(counts.uncounted), pages),
         text_searches=searches,
         why=why,
         missing=missing,
@@ -592,7 +650,10 @@ def build_claims_report(
         tools={"verdict_terms_sha256": terms.sha256},
     )
     board_ref = InputRef(path=BOARD_FILE, sha256=current.board_sha256)
-    return result, [board_ref, current.ref, *comparisons, *records]
+    fetched = {ref.path: ref for _, ref in pages.values()}
+    return result, [
+        board_ref, current.ref, *comparisons, *records, *(fetched[p] for p in sorted(fetched))
+    ]  # fmt: skip
 
 
 # --- report.md -------------------------------------------------------------------------------
@@ -656,6 +717,18 @@ def _office_lines(r: ClaimsReportResult) -> list[str]:
         office_record_line(c.id, c.office_alone, sole=c.office_sole)
         for c in r.claims
         if c.office_alone
+    ]
+
+
+def _undecided_lines(r: ClaimsReportResult) -> list[str]:
+    """One line per undecided claim of a strict run: which condition of the rules failed (M11-05).
+    In an open run the agent says in its own words what is missing."""
+    if r.judgement == "open":
+        return []
+    return [
+        UNDECIDED_LINES[(c.undecided.reason, c.undecided.direction)].format(claim=c.id)
+        for c in r.claims
+        if c.undecided is not None
     ]
 
 
@@ -757,7 +830,13 @@ def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None)
     if r.network_sources or r.network_origins:
         sections.append([f"## {_NETWORKS}", "", *_network_lines(r)])
     sections += [
-        evidence_lines(r.evidence, base, _EVIDENCE, CLAIMS_WITHDRAWN_SENTENCE),
+        evidence_lines(
+            r.evidence,
+            base,
+            _EVIDENCE,
+            CLAIMS_WITHDRAWN_SENTENCE,
+            {e.id: e.page.text for e in r.evidence if e.page is not None},
+        ),
         _searches_lines(r),
         why_lines(r.why, _WHY),
         missing_lines(r.missing, r.verdict.verdict, _MISSING),
@@ -783,7 +862,8 @@ def render_claims(r: ClaimsReportResult, base: str, *, draft: str | None = None)
 
 def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str) -> str:
     """`answer.md` of a claims-mode run: the verdict line(s), one line per claim with its status,
-    which claims rest on a statistics office's own record, how many statements were not checked, who
+    which claims rest on a statistics office's own record, why a claim of a strict run is undecided
+    (M11-05), how many statements were not checked, who
     lists a cited site when any, and the files. The words left unchecked are not repeated: they
     may be about a private person (SKILL.md, "Answer"). Board facts only; the agent relays them in
     the person's language."""
@@ -801,7 +881,7 @@ def render_claims_answer(r: ClaimsReportResult, *, report_md: str, run_dir: str)
         "Claims (in the agent's words, each with its status by the rules):",
         *([f"- {c.id} ({c.kind}) {c.status}: {escape(c.text.text)}" for c in r.claims]
           or ["- none"]),
-        *(part for line in _office_lines(r) for part in ("", line)),
+        *(part for line in (*_office_lines(r), *_undecided_lines(r)) for part in ("", line)),
         "",
         f"Not checked: {len(r.not_checked)} statement(s) of the text",
     ]  # fmt: skip

@@ -54,7 +54,9 @@ input, the verdict, each claim with its words of the text, status and counted or
 not checked and why (a statement about a private person by its ID only, M10-05), who lists a cited
 site as part of a network (attributed to the list, never said of the site by the template; an item
 that shares an origin with a listed site names the site its own page is joined with, or its group),
-then evidence, the recorded text searches (`search.py`, `factcheck.py`), why and what is missing.
+then evidence (each item with the address of the page it cites, M11-05), the recorded text searches
+(`search.py`, `factcheck.py`), why and what is missing. A strict run's `answer.md` says in a fixed line
+which condition keeps an undecided claim so (`claims_counts`, `undecided`).
 `report.json` keeps the
 schema `irr.report/1` with another `result`, marked `board_mode: "claims"`. The counted origins and
 the reasons an item was left out come from `board_rules_claims.claims_counts`, the code the verdict

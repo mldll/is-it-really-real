@@ -91,6 +91,7 @@ from irr_common.board_evidence import (
     EvidenceSpec,
     add_evidence,
     add_merge,
+    check_private_overlap,
     check_span,
     claim_mode_problem,
     normalize_family,
@@ -286,7 +287,8 @@ def build_parser() -> argparse.ArgumentParser:
             "--name Geneva. In claims mode every claim takes --span, verbatim words of the "
             "input it rests on (a claim the text implies cites the sentence that implies it); "
             "kinds there: event, quote (a named person or body said given words), number (a "
-            "statistic or amount), time, place, other"
+            "statistic or amount), time, place, other. A span that shares words of the input with "
+            "a private entry (skip add) is refused (exit 2)"
         ),
     )
     claim_add.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
@@ -365,7 +367,8 @@ def build_parser() -> argparse.ArgumentParser:
             "opinion, prediction, private (a claim about a private person's conduct, never "
             "checked) or other (ADR-0036 section 2). --span is verbatim words of the input "
             f"(at most {SPAN_MAX} characters, at least 8 letters or digits). The report lists "
-            "them; a skip decides nothing."
+            "them; a skip decides nothing. private is refused over words of a claim (exit 2): a "
+            "claim cannot be removed, so start a new run without it."
         ),
     )
     skip_add.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
@@ -881,6 +884,7 @@ def cmd_claim_add(args: argparse.Namespace) -> int:
         raise BadInputError(problem)
     if args.span is not None:
         check_span(board, run, args.span)
+        check_private_overlap(board, run, args.span)
     raw: object = value_from_options(args)
     if args.value is not None:
         try:
@@ -909,6 +913,7 @@ def cmd_skip_add(args: argparse.Namespace) -> int:
         raise BadInputError("skip add is for claims-mode boards: it records words of the input")
     require_input(board)
     check_span(board, run, args.span)
+    check_private_overlap(board, run, args.span, reason=args.reason)
     updated, item = add_not_checked(board, args.span, args.reason)
     saved = save_board(run, updated, expected_revision=board.revision)
     print_summary(

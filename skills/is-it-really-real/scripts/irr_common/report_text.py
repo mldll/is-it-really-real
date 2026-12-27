@@ -32,6 +32,7 @@ from irr_common.board_rules import (
     ClaimsVerdict,
     Confidence,
     IntegrityStatus,
+    UndecidedReason,
     Verdict,
 )
 from irr_common.cli import BadInputError
@@ -99,6 +100,7 @@ __all__ = [
     "TEXT_SEARCHES_LINE",
     "TEXT_SEARCHES_UNSEEN",
     "UNCOUNTED_SHORT",
+    "UNDECIDED_LINES",
     "UNLISTED_SHORT",
     "UNMATCHED",
     "UNVERIFIED_SENTENCE",
@@ -1470,6 +1472,44 @@ def office_record_line(claim: str, items: Sequence[str], *, sole: bool) -> str:
     """The line of a claim that only the office path supports (`ClaimsCounts.office_alone`)."""
     line = OFFICE_RECORD_LINE if sole else OFFICE_NEEDED_LINE
     return line.format(claim=claim, items=", ".join(items))
+
+
+# Why a claim is `UNVERIFIED`, for the strict answer, by the first condition of 11.6 that fails and
+# the side its evidence leans to (`board_rules_claims.Undecided`, M11-05). No line is a finding.
+UNDECIDED_LINES: dict[tuple[UndecidedReason, Direction], str] = {
+    ("no_source", "supports"): (
+        "{claim} is UNVERIFIED: the rules count no source for it or against it."
+    ),
+    ("no_source", "contradicts"): (
+        "{claim} is UNVERIFIED: the rules count no source for it or against it."
+    ),
+    ("weight", "supports"): (
+        "{claim} is UNVERIFIED: the evidence for it, less what speaks against it, has too little "
+        "weight."
+    ),
+    ("weight", "contradicts"): (
+        "{claim} is UNVERIFIED: the evidence against it, less what speaks for it, has too little "
+        "weight."
+    ),
+    ("one_source", "supports"): (
+        "{claim} is UNVERIFIED: only one independent source supports it, and the rules need two."
+    ),
+    ("one_source", "contradicts"): (
+        "{claim} is UNVERIFIED: only one independent source contradicts it, and the rules need two."
+    ),
+    ("no_comparison", "supports"): (
+        "{claim} is UNVERIFIED: the pages cited for it have no complete text comparison, which "
+        "the rules need to tell copies from independent sources."
+    ),
+    ("no_comparison", "contradicts"): (
+        "{claim} is UNVERIFIED: the pages cited against it have no complete text comparison, which "
+        "the rules need to tell copies from independent sources."
+    ),
+    ("against", "supports"): (
+        "{claim} is UNVERIFIED: the evidence for it would be enough, but a source speaks against "
+        "it."
+    ),
+}
 
 
 # --- the text searches of the run (M10-05) ---
