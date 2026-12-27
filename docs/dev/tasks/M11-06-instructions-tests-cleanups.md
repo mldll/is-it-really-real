@@ -57,8 +57,8 @@ The root `README.md`; new rules; other wording of the method.
 
 - **What counts as the item's text** (`score_benchmark.checks_the_items_text`). The run's input is compared with the item's
   `post.text` word by word, both cleaned as `board.py` cleans an input: case, spacing, emoji, the placeholder `[account]` and
-  punctuation do not count, except currency signs, `%`, a `+` or `-` directly before a figure, and `. , : / -` directly between two digits. Words of the item's
-  prompt may stand around the text, because a run starts from the prompt and the method says to save the text whole. Everything
+  punctuation do not count, except currency signs, `%`, a `+` or `-` directly before a figure, and `. , : / -` directly between
+  two digits. Words of the item's prompt may stand around the text, because a run starts from the prompt and the method says to save the text whole. Everything
   else (a changed word or figure, a text cut short, a fetched page, another item's text) is `invalid` with the reason "the run
   checked another text than the item's". `docs/BENCHMARK.md` says so.
 - **A case whose text comes from a page** has no text file: `input` holds `url`, `fetch` (the fetch output) and `pointer`. The runner
