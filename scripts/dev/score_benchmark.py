@@ -514,11 +514,15 @@ def _words(text: str) -> list[str]:
     """The words, figures, currency signs and per cent signs of `text`, in order, without case,
     spacing, other punctuation, pictographs and the placeholder `[account]`: an agent copies a
     text with other quotation marks, line breaks or without an emoji, and it stays the same text.
-    A sign before a figure and the marks inside one (`-3.7`, `10-12`) count, and so do combining
-    marks (vowel signs). Invisible characters go first, as `board.py` removes them from an input."""
+    A `+` or `-` directly before a figure or a currency sign and the marks `. , : / -` directly
+    between two digits (`-3.7`, `10-12`) count, so spacing around these marks does too, and so do
+    combining marks (vowel signs). Other signs (such as `>` or a plus-minus sign) do not.
+    Invisible characters go first, as `board.py` removes them from an input."""
     plain = strip_invisible(text.replace(ACCOUNT, " "), multiline=True)
     plain = KEYCAP_RE.sub(" ", plain)
-    plain = "".join(" " if unicodedata.category(ch) == "So" else ch for ch in plain)
+    # Pictographs, and accents typed alone (an acute accent for an apostrophe), which NFKC would turn
+    # into combining marks.
+    plain = "".join(" " if unicodedata.category(ch) in ("So", "Sk") else ch for ch in plain)
     plain = unicodedata.normalize("NFKC", plain).casefold().translate(DASHES)
     kinds = ["", *(unicodedata.category(ch) for ch in plain), ""]
     out: list[str] = []

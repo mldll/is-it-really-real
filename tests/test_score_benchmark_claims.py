@@ -428,8 +428,9 @@ def test_a_changed_sign_unit_or_vowel_is_another_text(post: str, text: str) -> N
     [
         ("Acme™ opens 1\ufe0f\u20e3 shop", "Acme opens shop"),
         ("Prices fell \u22123.7 % in 2025\u20132026", "Prices fell -3.7% in 2025-2026"),
+        ("It\u00b4s open", "It's open"),
     ],
-    ids=["symbols", "dashes"],
+    ids=["symbols", "dashes", "accent-as-apostrophe"],
 )
 def test_a_symbol_left_out_or_another_dash_is_the_same_text(post: str, text: str) -> None:
     assert checks(text, post)
