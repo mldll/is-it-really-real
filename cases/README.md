@@ -61,7 +61,7 @@ a media case may hold none of them. A case without `mode` is a media case.
 | Field | Meaning |
 |---|---|
 | `mode` | `claims` |
-| `input` | `{"text": "<name>.txt", "url": "https://...", "transcribed": false}`: the text to check, a file of the case directory, passed to `board.py init --mode claims --text`; optionally the address it came from (`--url`) and whether it was typed out from a screenshot (`--transcribed`) |
+| `input` | `{"text": "<name>.txt", "url": "https://...", "transcribed": false}`: the text to check, a file of the case directory, passed to `board.py init --mode claims --text`; optionally the address it came from (`--url`) and whether it was typed out from a screenshot (`--transcribed`). Or, for a text taken from a fetched page (M11-06), `{"url": "https://...", "fetch": "pages/<name>.json", "pointer": "/result/items/<i>"}`: the run starts from the address alone, and once the pipeline has written the fetch output, `board.py input set` takes the page's text from it; the claims and the rest of the pipeline follow |
 | `claims` | as above, each also with `"span"`: the words of the input the claim rests on |
 | `skips` | optional, each `{"span", "reason"}`: words that are no claim, passed to `board.py skip add` |
 

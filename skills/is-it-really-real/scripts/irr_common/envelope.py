@@ -10,7 +10,7 @@ import math
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -39,7 +39,6 @@ RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
 # held in M5-08 was 10 levels (an exiftool structure); pydantic refuses `params` at 300.
 MAX_JSON_DEPTH = 128
 
-ResultT = TypeVar("ResultT")
 
 Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -127,7 +126,7 @@ class NetworkLog(BaseModel):
     requests: list[NetworkRequest] = Field(default_factory=list)
 
 
-class Envelope(BaseModel, Generic[ResultT]):
+class Envelope[ResultT](BaseModel):
     """A script output: provenance fields plus a script-specific `result`.
 
     A valid envelope proves only that the output is well-formed and traceable to its inputs;
@@ -171,7 +170,7 @@ def write_envelope(path: Path, envelope: Envelope[Any]) -> None:
     atomic_write_text(path, canonical_dumps(data))
 
 
-def read_envelope(path: Path, result_model: type[ResultT]) -> Envelope[ResultT]:
+def read_envelope[ResultT](path: Path, result_model: type[ResultT]) -> Envelope[ResultT]:
     """Read and validate an envelope whose `result` must match `result_model`.
 
     Raises BadInputError (exit 2) if the file is missing, not JSON, or fails validation.

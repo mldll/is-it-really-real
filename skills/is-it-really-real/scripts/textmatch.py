@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.14.*"
-# dependencies = ["pydantic>=2.7", "tldextract==5.4.0"]
+# dependencies = ["pydantic>=2.12.2", "tldextract==5.4.0"]
 # ///
 """Compare the visible texts of a claims run's fetched pages with each other and with the input
 (task M9-06; ADR-0036 section 4 rule 3).

@@ -17,6 +17,9 @@ request without a recording (an offline miss) fails the scenario, whatever the v
 A claims case (`"mode": "claims"`, M9-10, ADR-0036) checks a text: its `input` (a file of the
 case, with the address it came from or `transcribed`) goes to `board.py init --mode claims
 --text`, each claim is added with its `span`, and `skips` are recorded with `board.py skip add`.
+An `input` taken from a fetched page (M11-06) has no text file: the run starts from its `url`
+alone, the pipeline runs up to the command that writes the fetch output `fetch`, `board.py input
+set` takes the text at `pointer`, and the claims, the skips and the rest of the pipeline follow.
 It has no picture: `media`, `claimed_context`, `search_skipped` and `expected.image` are refused,
 as `input`, `skips` and a claim's `span` are in a media case.
 
@@ -147,12 +150,28 @@ class Skip(_Model):
 
 
 class TextInput(_Model):
-    """The text a claims case checks: a file of the case directory, the address it came from
-    (when known) and whether it was typed out from a screenshot."""
+    """The text a claims case checks: a file of the case directory (`text`), the address it came
+    from (when known) and whether it was typed out from a screenshot; or the text of a page the
+    pipeline fetches (`url`, with the run-relative fetch output `fetch` and the `pointer` of the
+    page's item in it, as `board.py input set` takes them)."""
 
-    text: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.txt$")]
+    text: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.txt$")] | None = None
     url: str | None = None
     transcribed: bool = False
+    fetch: Annotated[str, Field(pattern=r"^pages/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json$")] | None = (
+        None
+    )
+    pointer: Annotated[str, Field(pattern=r"^/result/items/(0|[1-9][0-9]*)$")] | None = None
+
+    @model_validator(mode="after")
+    def _a_file_or_a_page(self) -> TextInput:
+        page = (self.fetch, self.pointer)
+        if self.text is not None:
+            if page != (None, None):
+                raise ValueError("an input is a text file or a fetched page, not both")
+        elif self.url is None or None in page or self.transcribed:
+            raise ValueError("an input without text needs url, fetch and pointer only")
+        return self
 
 
 class EvidenceItem(_Model):
@@ -294,7 +313,7 @@ def load_case(case_dir: Path) -> Case:
     if not case.offline:
         raise CaseError(f"{path}: not an offline case")
     if case.input is not None:
-        if not (case_dir / case.input.text).is_file():
+        if case.input.text is not None and not (case_dir / case.input.text).is_file():
             raise CaseError(f"{path}: input: no {case.input.text} in the case")
     elif len(case.media) != 1 or fixture_file(case.media[0].fixture) is False:
         raise CaseError(f"{path}: an offline case needs one media entry naming a fixture")
@@ -326,10 +345,10 @@ def fixture_file(name: str | None) -> Path | Literal[False] | None:
 
 
 def subject_file(case: Case, case_dir: Path, media_dir: Path) -> Path:
-    """What the case checks: its input text, or its subject generated (or copied) into
-    `media_dir`."""
+    """What the case checks: its input text (for a text taken from a fetched page `case.json`,
+    which names the page), or its subject generated (or copied) into `media_dir`."""
     if case.input is not None:
-        return case_dir / case.input.text
+        return case_dir / (case.input.text or "case.json")
     name = case.media[0].fixture or ""  # load_case checked it names a fixture
     committed = fixture_file(name)
     if isinstance(committed, Path):
@@ -416,6 +435,21 @@ def call(argv: list[str]) -> str:
     return out.getvalue()
 
 
+def add_claims(run: Path, claims: Sequence[Claim], skips: Sequence[Skip]) -> None:
+    """`board.py claim add` for each claim, then `skip add` for the words not checked."""
+    for claim in claims:
+        argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
+                "--text", claim.text]  # fmt: skip
+        if claim.value is not None:
+            argv += ["--value", json.dumps(claim.value)]
+        if claim.span is not None:
+            argv += ["--span", claim.span]
+        call(argv)
+    for skip in skips:
+        call(["board.py", "skip", "add", "--run", str(run), "--span", skip.span,
+              "--reason", skip.reason])  # fmt: skip
+
+
 def evidence_argv(run: Path, item: EvidenceItem) -> list[str]:
     argv = ["board.py", "evidence", "add", "--run", str(run), "--target", item.target,
             "--direction", item.direction, "--kind", item.kind, "--strength",
@@ -473,7 +507,9 @@ def init_argv(case: Case, run: Path, subject: Path) -> list[str]:
     """The `board.py init` call of the case, by its mode."""
     argv = ["board.py", "init", "--run", str(run)]
     if case.input is not None:
-        argv += ["--mode", "claims", "--text", str(subject)]
+        argv += ["--mode", "claims"]
+        if case.input.text is not None:
+            argv += ["--text", str(subject)]
         if case.input.url is not None:
             argv += ["--url", case.input.url]
         if case.input.transcribed:
@@ -483,31 +519,36 @@ def init_argv(case: Case, run: Path, subject: Path) -> list[str]:
     return [*argv, "--report", case.settings.report, "--judgement", case.settings.judgement]
 
 
+def set_fetched_input(run: Path, source: TextInput, commands: list[list[str]]) -> None:
+    """Take the input of a claims case from a page (`TextInput.fetch`): run `commands` up to the
+    one that writes the fetch output (they are removed from the list), then `board.py input set`.
+    CommandFailedError when no command writes it."""
+    fetch, pointer = str(source.fetch), str(source.pointer)
+    while not (run / fetch).is_file():
+        if not commands:
+            raise CommandFailedError(f"no command of the pipeline writes the input's {fetch}")
+        call(commands.pop(0))
+    call(["board.py", "input", "set", "--run", str(run), "--fetch", fetch, "--pointer", pointer])
+
+
 def run_scenario(
     case: Case, case_dir: Path, scenario: Scenario, subject: Path, work: Path
 ) -> Outcome:
     run = work / scenario.id / RUN_ID
     values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
     try:
+        commands = [[part.format_map(values) for part in command] for command in case.pipeline]
         call(init_argv(case, run, subject))
-        for claim in scenario.claims:
-            argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
-                    "--text", claim.text]  # fmt: skip
-            if claim.value is not None:
-                argv += ["--value", json.dumps(claim.value)]
-            if claim.span is not None:
-                argv += ["--span", claim.span]
-            call(argv)
-        for skip in case.skips:
-            call(["board.py", "skip", "add", "--run", str(run), "--span", skip.span,
-                  "--reason", skip.reason])  # fmt: skip
         for placed in case.files:
             target = run / placed.to
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(case_dir / "recorded" / placed.source, target)
         with record_misses() as misses:
-            for command in case.pipeline:
-                call([part.format_map(values) for part in command])
+            if case.input is not None and case.input.fetch is not None:
+                set_fetched_input(run, case.input, commands)
+            add_claims(run, scenario.claims, case.skips)
+            for command in commands:
+                call(command)
         for item in scenario.evidence:
             call(evidence_argv(run, item))
         call(["board.py", "check", "--run", str(run)])

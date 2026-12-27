@@ -82,11 +82,12 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/doctor.py
 
 **The questions at the start.** Ask them once per subject, after `doctor.py` and before step 1,
 in one message, and ask nothing else during the run. (0) The judgement, only when `doctor.py`
-shows `settings:judgement` with source `default`:
+shows `settings:judgement` (for a text: `settings:claims.judgement`) with source `default`:
 > Should I give my own verdict, with the skill's rule-based verdict shown beside it (open, the
 > default), or only the rule-based verdict (strict)?
 
-When `doctor.py` shows `settings conflict`, ask this instead of (0):
+When `doctor.py` shows `settings conflict` (for a text: `settings:claims conflict`), ask this
+instead of (0):
 > Your settings ask for a <noted|strict> report, but the open judgement needs my own report
 > text: should I use the open judgement (the report becomes mine) or keep the strict one?
 

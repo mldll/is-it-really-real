@@ -1,10 +1,10 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "numpy>=1.26",
-#     "pillow>=10.3",
+#     "numpy>=2.3.2",
+#     "pillow>=12.0",
 #     "playwright==1.64.0",
-#     "pydantic>=2.7",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///

@@ -61,9 +61,12 @@ other arguments nobody notices, and a wrong figure stands in the report. So, in 
 - In `--text`, `--why`, `--query` and `--verdict-sentence` (and `--why-new`) write the currency in
   words: "85 million US dollars" ("85 million dollars" when the text does not say whose).
 - In `--span` and `--quote`, which must match the source, choose words that start after the `$` or
-  stop before it: "85 million" of "$85 million". Do the same around a double quote.
-- Single quotes keep a `$`, but end at an apostrophe. A file (`--text <draft.md>`, the text itself)
-  is not affected.
+  stop before it: "85 million" of "$85 million".
+- Write a quote that holds a double quote in single quotes, and do not stop it before the double
+  quote: `--quote 'The mayor called it "the worst flood in a century" on Monday'`.
+- Single quotes keep a `$` too, but end at an apostrophe: of a passage that holds an apostrophe and
+  a double quote, choose words that hold only one of them. A file (`--text <draft.md>`, the text
+  itself) is not affected.
 
 ## Step 0: questions
 
@@ -126,7 +129,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py skip add --run <run> --span "the new
   one figure, without a day, a year or a second figure: a statistics office's page counts alone
   only when the quote holds every figure of the span (step 6).
 - **`event`**, **`time`** (`--start`, `--end`), **`place`** (`--name`, or `--lat --lon
-  --radius-m`), and `other` for the rest.
+  --radius-m`), and `other` for the rest. "The bridge opened on 12 September 2026" is one `event`
+  claim, its date included; a `time` claim is for a text whose point is the date itself.
 - **Implied claims count:** cite the sentence that implies it. A reason is a claim of its own when
   the message relies on it: "the army guards the houses because of looting" is two claims, the
   army and the looting.
@@ -330,7 +334,8 @@ search word, a parameter) does not count: open a page of the office that states 
   digit of its number (`120` with note 1 is stored as 1201).
 
 When one of them differs, or the page does not say, the page does not support the claim: leave it
-out, or cite it against the claim if it denies it.
+out, or cite it against the claim if it denies it. When the text only leaves out a limit that the
+record states, see "A limit the text leaves out" below.
 
 The status then rests on the office, so say so in your draft, and when nothing else confirmed the
 figure, say that too; `report.py` adds a line of its own. A page that contradicts the claim, cited
@@ -339,6 +344,10 @@ side as for every claim.
 
 No ministry, central bank, health agency or court is on the list, nor an archived or translated
 copy of an office's page: such a record is cited as before, and needs a second source.
+
+**A limit the text leaves out.** When the record, an office's or any other, states the figure with a
+limit that the text does not give ("in cities", "provisional"), cite it at a lower strength than its
+row, and name the limit in `--why` and in the answer.
 
 Two sources for two halves of a claim are not two sources for the claim. When the parts matter,
 make them claims of their own.

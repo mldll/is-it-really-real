@@ -1,4 +1,4 @@
-Set `v1` (frozen 2026-12-01, sha256 `3d9dae9a4d5d7f4631d123fd7b39d6fb364e70b5341ae88f6a56d546f2b705de`); skill commit(s): not recorded; labels: `model-a`, `model-b`.
+Set `v1` (frozen 2026-12-01, sha256 `20fb64f9493ab7370bcb9bcce59b4b03e0d735be901601986b59a3b0c5ace554`); skill commit(s): not recorded; labels: `model-a`, `model-b`.
 
 ### Held-out set (`held`): pictures and videos
 

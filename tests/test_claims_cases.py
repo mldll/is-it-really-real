@@ -310,18 +310,97 @@ def test_force_leaves_no_text_of_the_replaced_case(
     assert sorted(p.name for p in out.glob("*.txt")) == ["input.txt"]
 
 
+LOCAL_PAGE = "https://harbour-news.example.org/2026/06/water-points"
+
+
+def from_a_page(data: dict[str, Any]) -> None:
+    """`claims-0001` as a check of the local report it fetches: the run starts from its address."""
+    data["input"] = {"url": LOCAL_PAGE, "fetch": "pages/input.json", "pointer": "/result/items/0"}
+    data["claims"] = [{"kind": "event", "text": "Three water points opened in Marlow Bay in June "
+                       "2026.", "span": "opened three water points at the harbour"}]  # fmt: skip
+    data["skips"] = [{"span": "Volunteers of the rowing club carried bottles", "reason": "other"}]
+    fetch = ["fetch.py", "--run", "{run}", "--url", LOCAL_PAGE, "--page-pictures", "0",
+             "--out", "pages/input.json"]  # fmt: skip
+    review = data["pipeline"][:2]
+    compare = ["textmatch.py", "--run", "{run}", "--fetch", "pages/input.json",
+               "--fetch", "pages/reviews.json"]  # fmt: skip
+    data["pipeline"] = [fetch, *review, compare]
+    data["evidence"] = [data["evidence"][0] | {"target": "C1", "strength": 1}]
+    data["expected"] = {"verdict": "UNVERIFIED", "key_gates": []}
+    data["checkpoints"] = [
+        {"file": "board.json", "pointer": "/result/input/origin", "equals": "domain:example.org"}
+    ]
+
+
 @pytest.mark.slow
-def test_a_claims_run_takes_no_fixture_and_a_text_from_a_fetch_is_refused(
+def test_a_run_whose_text_came_from_a_page_becomes_a_case_that_replays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = edited(CONTRADICTED, tmp_path / "page", from_a_page)
+    run, log, out = kept_run(source, tmp_path, monkeypatch)
+    assert "input set" in " ".join(
+        " ".join(json.loads(line)["argv"]) for line in log.read_text("utf-8").splitlines()
+    )
+    assert record(run, log, out) == 0
+    made, want = load(out), load(source)
+    for key in ("input", "claims", "skips", "pipeline", "evidence"):
+        assert made[key] == want[key], key
+    assert made["expected"]["verdict"] == "UNVERIFIED"
+    assert list(out.glob("*.txt")) == [], "the page's text is in recorded/ only"
+    (stated,) = [p["equals"] for p in made["checkpoints"]
+                 if isinstance(p, dict) and p["pointer"] == "/result/input"]  # fmt: skip
+    assert stated["url"]["text"] == LOCAL_PAGE
+    assert problems(out) == [None]
+
+
+@pytest.mark.slow
+def test_a_page_input_that_the_pipeline_does_not_fetch_fails(tmp_path: Path) -> None:
+    def change(data: dict[str, Any]) -> None:
+        from_a_page(data)
+        data["pipeline"] = data["pipeline"][1:3]
+        del data["evidence"]
+
+    (problem,) = problems(edited(CONTRADICTED, tmp_path, change))
+    assert problem is not None
+    assert "no command of the pipeline writes the input's pages/input.json" in problem
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda i: i.update(text="post.txt"),
+        lambda i: i.pop("url"),
+        lambda i: i.pop("fetch"),
+        lambda i: i.pop("pointer"),
+        lambda i: i.update(transcribed=True),
+        lambda i: i.update(fetch="../input.json"),
+        lambda i: i.update(pointer="/result/items/0/text"),
+    ],
+    ids=["text-too", "no-url", "no-fetch", "no-pointer", "transcribed", "outside", "pointer"],
+)
+def test_a_page_input_takes_an_address_a_fetch_output_and_a_pointer(
+    tmp_path: Path, change: Change
+) -> None:
+    def both(data: dict[str, Any]) -> None:
+        from_a_page(data)
+        change(data["input"])
+
+    with pytest.raises(run_case.CaseError, match="input"):
+        run_case.load_case(edited(CONTRADICTED, tmp_path, both))
+
+
+@pytest.mark.slow
+def test_a_claims_run_takes_no_fixture_and_needs_its_input_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run, log, out = kept_run(CONTRADICTED, tmp_path, monkeypatch)
     assert record(run, log, out, "--fixture", "camera") == 2
     assert "a claims run has none" in capsys.readouterr().err
     board = json.loads((run / "board.json").read_text("utf-8"))
-    board["result"]["input"]["fetch"] = {"file": "pages/reviews.json", "pointer": "/result/items/0"}
+    board["result"]["input"]["text"] = None
     (run / "board.json").write_text(json.dumps(board), "utf-8")
     assert record(run, log, out) == 2
-    assert "starts from a text" in capsys.readouterr().err
+    assert "the run has no input text" in capsys.readouterr().err
     assert not (out / "case.json").exists()
 
 

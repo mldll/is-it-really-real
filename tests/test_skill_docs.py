@@ -322,8 +322,10 @@ def test_the_questions_at_the_start_come_in_order() -> None:
     assert at == sorted(at)
     flat = _flat(before)
     for phrase in ("after `doctor.py` and before step 1",
-                   "only when `doctor.py` shows `settings:judgement` with source `default`",
-                   "When `doctor.py` shows `settings conflict`, ask this instead of (0)",
+                   "only when `doctor.py` shows `settings:judgement` (for a text: "
+                   "`settings:claims.judgement`) with source `default`",
+                   "When `doctor.py` shows `settings conflict` (for a text: `settings:claims "
+                   "conflict`), ask this instead of (0)",
                    "Pass the answer to `board.py init --judgement <judgement>`"):  # fmt: skip
         assert phrase in flat, phrase
     checklist = _section(_text(SKILL_MD), "Procedure")

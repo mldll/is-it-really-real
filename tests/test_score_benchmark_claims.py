@@ -18,6 +18,7 @@ import pytest
 import run_case
 import score_benchmark
 from bench_case import CLAIMS_KINDS, CLAIMS_KNOWN_LIMITS, BenchItem
+from irr_common.board_input import clean_input_text
 from pydantic import ValidationError
 from score_benchmark import BenchmarkResult3
 
@@ -46,6 +47,10 @@ SOURCE = {
 OPEN_FLAGS = ["--verdict", "SUPPORTED", "--confidence", "medium",
               "--verdict-sentence", "Two independent reports give the day."]  # fmt: skip
 Change = Callable[[dict[str, Any]], object]
+CASES = REPO_ROOT / "cases"
+# What the runs below checked: an item of such a run holds the same text.
+TAP_WATER, BRIDGE = ((CASES / name / "post.txt").read_text("utf-8")
+                     for name in ("claims-0001", "claims-0002"))  # fmt: skip
 
 
 def claims_item(
@@ -54,12 +59,19 @@ def claims_item(
     *,
     primary: bool = False,
     limits: list[str] | None = None,
+    text: str | None = None,
 ) -> dict[str, Any]:
+    """The example item; `text` (default: what a run of its expected verdict checked) is its
+    post's text, and its prompt quotes it."""
     data: dict[str, Any] = copy.deepcopy(json.loads(EXAMPLE.read_text("utf-8")))
     data["id"] = item_id
     data["split"] = item_id.split("-")[1]
     data["expected"]["verdict"] = expected
     data["known_limits"] = limits or []
+    if text is None:
+        text = BRIDGE if expected == "SUPPORTED" else TAP_WATER
+    data["post"]["text"] = text
+    data["prompt"] = f'Is this true? It was posted on social.example.net on 2 June 2026: "{text}"'
     if primary:
         data.update(kind="primary_source", factchecks=[], sources=[SOURCE])
     return data
@@ -178,7 +190,7 @@ def pilot(
         claims_item("bench-held-0101", "CONTRADICTED"),
         claims_item("bench-held-0102", "SUPPORTED", primary=True),
         claims_item("bench-held-0103", "SUPPORTED", primary=True, limits=["single-primary-source"]),
-        claims_item("bench-held-0104", "CONTRADICTED"),
+        claims_item("bench-held-0104", "CONTRADICTED", text=BRIDGE),
     ])  # fmt: skip
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
@@ -321,6 +333,139 @@ def test_a_run_of_the_other_mode_is_invalid(
     assert "claims-mode run" in picture.reason
     assert text.reason is not None
     assert "media-mode run" in text.reason
+
+
+# --- The run's text is its item's (M11-06) -----------------------------------------------------
+
+
+@pytest.mark.slow
+def test_a_run_of_another_text_is_an_error_of_its_item(
+    tmp_path: Path, claims_runs: dict[str, Path]
+) -> None:
+    """The bridge message under the tap-water item, by the rules and as an open run: neither a
+    `wrong` nor a `pass`."""
+    set_path = build_set(tmp_path / "cases", [
+        claims_item("bench-held-0101"), claims_item("bench-held-0102", text=TAP_WATER),
+        claims_item("bench-held-0103"),
+    ])  # fmt: skip
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    place(claims_runs["supported"], runs, "bench-held-0101")
+    place(claims_runs["open"], runs, "bench-held-0102")
+    place(claims_runs["contradicted"], runs, "bench-held-0103")
+    res = v3(labelled(set_path, (None, runs)))
+    other, own, right = res.items
+    assert (other.outcome, own.outcome, own.agent_outcome) == ("invalid",) * 3
+    assert other.reason == own.reason == "the run checked another text than the item's"
+    assert (other.verdict, own.verdict, right.outcome) == (None, None, "pass")
+    held = res.totals["run"]["claims"]["held"].rules.all
+    assert (held.scored, held.counts["invalid"], held.counts["wrong"]) == (1, 2, 0)
+
+
+POST_TEXT = (
+    "[account] 🚨Report: the “old” bridge\nreopened — 1,410,905 cars, 3.7% more than in 2025."
+)
+
+
+def checks(text: str, post: str = POST_TEXT) -> bool:
+    data = claims_item(text=post)
+    data["prompt"] = f'Is this true? It was posted on X on 5 May 2026: "{post}"'
+    return score_benchmark.checks_the_items_text(BenchItem.model_validate(data), text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        POST_TEXT,
+        POST_TEXT.replace("[account] ", ""),
+        'Report: the "old" bridge reopened - 1,410,905 cars, 3.7% more than in 2025\n',
+        f'"{POST_TEXT}"',
+        f'It was posted on X on 5 May 2026: "{POST_TEXT}"',
+        f'Is this true? It was posted on X on 5 May 2026: "{POST_TEXT}"',
+    ],
+    ids=["same", "no-placeholder", "plain-marks", "quoted", "with-the-date", "whole-prompt"],
+)
+def test_the_items_text_is_found_however_it_was_typed(text: str) -> None:
+    assert checks(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        POST_TEXT.replace("reopened", "closed"),
+        POST_TEXT.replace("3.7%", "37%"),
+        POST_TEXT.replace(" more than in 2025", ""),
+        POST_TEXT + " Share this!",
+        f"A page about it. {POST_TEXT}",
+        "Is this true? It was posted on X on 5 May 2026",
+        TAP_WATER,
+        "🚨",
+    ],
+    ids=["a-word", "a-figure", "cut-short", "longer", "a-page", "the-question", "other", "no-word"],
+)
+def test_another_text_is_not_the_items(text: str) -> None:
+    assert not checks(text)
+
+
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        ("The fine was $5 million.", "The fine was €5 million."),
+        ("Prices fell: -3.7% in May", "Prices fell: +3.7% in May"),
+        ("Prices fell: -3.7% in May", "Prices fell: 3.7% in May"),
+        ("Up 37% in May", "Up 37 in May"),
+        ("It rose 3.7 points", "It rose 3-7 points"),
+        ("राम की किताब", "राम का किताब"),
+    ],
+    ids=["currency", "sign", "no-sign", "per-cent", "decimal", "vowel-sign"],
+)
+def test_a_changed_sign_unit_or_vowel_is_another_text(post: str, text: str) -> None:
+    assert not checks(text, post)
+
+
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        ("Acme™ opens 1\ufe0f\u20e3 shop", "Acme opens shop"),
+        ("Prices fell \u22123.7 % in 2025\u20132026", "Prices fell -3.7% in 2025-2026"),
+        ("It\u00b4s open", "It's open"),
+    ],
+    ids=["symbols", "dashes", "accent-as-apostrophe"],
+)
+def test_a_symbol_left_out_or_another_dash_is_the_same_text(post: str, text: str) -> None:
+    assert checks(text, post)
+
+
+@pytest.mark.parametrize(
+    "post",
+    ["این می\u200cشود", "impor\u00adtant news", "zero\u200bwidth", "a\u2028new line\tand a tab"],
+    ids=["non-joiner", "soft-hyphen", "zero-width-space", "line-separator"],
+)
+def test_the_text_is_compared_as_the_board_cleans_it(post: str) -> None:
+    """`board.py init` removes invisible characters from the input; the item keeps them."""
+    prompt = f'Is this true? It was posted on X on 5 May 2026: "{post}"'
+    for given in (post, prompt):
+        cleaned = clean_input_text(given.encode("utf-8"), "text.txt").decode("utf-8")
+        assert checks(cleaned, post)
+
+
+CLAIMS_ITEMS = sorted(
+    p for p in CASES.glob("bench-*/case.json") if '"mode": "claims"' in p.read_text("utf-8")
+)
+
+
+def test_the_published_claims_items_are_all_here() -> None:
+    assert len(CLAIMS_ITEMS) >= 10
+
+
+@pytest.mark.parametrize("path", CLAIMS_ITEMS, ids=lambda p: p.parent.name)
+def test_every_published_claims_item_is_found_in_its_text_and_its_prompt(path: Path) -> None:
+    """The runs of the published pilot started from these prompts: an input copied from one is
+    still its item's text, so the check refuses none of them."""
+    found = BenchItem.model_validate_json(path.read_bytes())
+    for given in (found.post.text, found.prompt):
+        cleaned = clean_input_text(given.encode("utf-8"), "text.txt").decode("utf-8")
+        assert score_benchmark.checks_the_items_text(found, cleaned)
 
 
 @pytest.mark.slow

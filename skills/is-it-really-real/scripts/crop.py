@@ -1,9 +1,9 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "numpy>=1.26",
-#     "pillow>=10.3",
-#     "pydantic>=2.7",
+#     "numpy>=2.3.2",
+#     "pillow>=12.0",
+#     "pydantic>=2.12.2",
 # ]
 # ///
 """Crops and zooms of a picture in the run (task M6-07; ADR-0027 section 5).
@@ -112,8 +112,7 @@ def check_zoom(zoom: int | None, w: int, h: int) -> None:
 
 
 def _is_link(path: Path) -> bool:
-    is_junction = getattr(path, "is_junction", None)  # Python 3.12+; Windows junctions
-    return path.is_symlink() or bool(is_junction is not None and is_junction())
+    return path.is_symlink() or path.is_junction()  # a junction: Windows only
 
 
 def _through_link(run: RunDir, given: str) -> bool:
