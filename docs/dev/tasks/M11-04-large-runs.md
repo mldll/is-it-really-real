@@ -50,6 +50,18 @@ The size of an `irr.textmatch/1` record (500 identical pages gave 14.03 MiB, und
 
 ## Decisions
 
+- **The memory hashes the bytes itself** (`irr_common/parse_memory.py`): a caller passes bytes, never a hash, so a parsed form cannot
+  be filed under other bytes. It costs a second hash of each file read; that is most of the time left at 500 pages.
+- **Two forms of a fetch output are remembered.** The rules that ask where a page came from get `outputs.FetchOutput`: frozen, with
+  tuples, only the fields they read. The rules that read the cited object itself go through `envelope.parse_any_envelope`, whose
+  callers expect a plain JSON object; it hands each caller its own copy. So the parse is saved for items that cite a fetch output
+  too (a ClaimReview), without changing every caller.
+- **Only a successful parse is remembered.** Malformed bytes are parsed and refused each time, with the same error.
+- **Derived origins are not remembered:** with the parses saved they take little time, and their inputs would have to include every
+  fetch output of the run.
+- **Bounds:** 64 MiB of file bytes for each form of the fetch outputs, 16 MiB (the largest allowed ledger) for ledgers; the least
+  recently used go first. A run over the bound is as slow as before, never wrong.
+
 ## Outcome
 
 ## Follow-ups

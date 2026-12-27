@@ -25,9 +25,15 @@ from irr_common.board_model import (
 )
 from irr_common.board_store import INIT_FILE, INIT_SCHEMA, InitRecord
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.envelope import Envelope, parse_any_envelope, parse_json_bytes
+from irr_common.envelope import Envelope, parse_json_bytes
 from irr_common.origin import domain_origin
-from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_bytes, recorded_output
+from irr_common.outputs import (
+    FETCH_SCHEMA,
+    latest_records,
+    parse_fetch_output,
+    recorded_bytes,
+    recorded_output,
+)
 from irr_common.rundir import RunDir
 from irr_common.untrusted import strip_invisible
 from irr_common.urlforms import SECRET_PARAMS, ascii_url, carries_secret
@@ -160,20 +166,17 @@ def fetched_input(
             f"{canonical} is not a recorded {FETCH_SCHEMA} output of this run (untraced)",
             hint="fetch the URL into this run with fetch.py --url and give its output",
         )
-    from irr_common.fetch_model import FetchResult  # pydantic only; as `outputs` does
-
     try:
-        doc = parse_any_envelope(data, canonical)
-        result = FetchResult.model_validate(doc["result"])
+        output = parse_fetch_output(data, canonical)
     except ValidationError as err:
         message = format_validation_error(err)
         raise BadInputError(f"{canonical}: invalid fetch output: {message}") from err
-    if doc["schema"] != FETCH_SCHEMA or doc["run_id"] != run.run_id:
+    if output.schema != FETCH_SCHEMA or output.run_id != run.run_id:
         raise BadInputError(f"{canonical} is not an {FETCH_SCHEMA} output of this run")
     index = int(pointer.rsplit("/", 1)[1])
-    if index >= len(result.items):
+    if index >= len(output.items):
         raise BadInputError(f"{canonical} has no item at {pointer}")
-    item = result.items[index]
+    item = output.items[index]
     wanted = ascii_url(url) if url is not None else None  # as fetch.py records it
     if wanted is None or item.requested_url != wanted:
         raise BadInputError(

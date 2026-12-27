@@ -26,7 +26,9 @@ from pydantic import (
 
 from irr_common.cli import BadInputError
 from irr_common.jsonio import atomic_write_text, canonical_dumps
+from irr_common.parse_memory import ParseMemory
 
+FETCH_SCHEMA = "irr.fetch/1"
 SCHEMA_RE = r"^irr\.[a-z0-9_-]+/\d+$"
 # ASCII digits only: `\d` would also match other scripts' digits (in `re` and in pydantic).
 RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
@@ -190,12 +192,36 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
     return check_any_envelope(load_json(path), str(path))
 
 
+# The checked JSON of the fetch outputs parsed last (M11-04): a claims run has hundreds of pages,
+# and the board parses an output again for every item and rule that cites it. Private to
+# `parse_any_envelope`, which hands out copies.
+_FETCH_DOCUMENTS: ParseMemory[dict[str, Any]] = ParseMemory(64 * 1024 * 1024)
+
+
+def _fresh(value: Any) -> Any:
+    """A copy of parsed JSON that shares no list or object with `value`."""
+    if isinstance(value, dict):
+        return {key: _fresh(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_fresh(item) for item in value]
+    return value  # str, int, float, bool or None: nobody can change it
+
+
 def parse_any_envelope(data: bytes, source: str) -> dict[str, Any]:
     """`read_any_envelope` for bytes already read (and hashed) by the caller.
 
-    `source` names the bytes in errors. Raises BadInputError (exit 2) as `read_any_envelope`.
+    `source` names the bytes in errors. Raises BadInputError (exit 2) as `read_any_envelope`. An
+    `irr.fetch/1` output with the same bytes is parsed once per process (`ParseMemory`); every
+    call returns its own copy, so a caller may change it.
     """
-    return check_any_envelope(parse_json_bytes(data, source), source)
+    known = _FETCH_DOCUMENTS.get(data)
+    if known is None:
+        known = check_any_envelope(parse_json_bytes(data, source), source)
+        if known["schema"] != FETCH_SCHEMA:
+            return known
+        _FETCH_DOCUMENTS.put(data, known)
+    copy: dict[str, Any] = _fresh(known)
+    return copy
 
 
 def check_any_envelope(data: object, source: str) -> dict[str, Any]:
