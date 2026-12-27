@@ -50,13 +50,17 @@ OFFLINE_CASES = sorted(
 )
 
 
-@pytest.fixture(autouse=True)
-def empty_memories(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start like a new process: nothing another test parsed is remembered."""
+def forget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Continue like a new process: nothing parsed so far is remembered."""
     limit = 64 * 1024 * 1024
     monkeypatch.setattr(envelope, "_FETCH_DOCUMENTS", ParseMemory[dict[str, Any]](limit))
     monkeypatch.setattr(outputs, "_FETCH_OUTPUTS", ParseMemory[outputs.FetchOutput](limit))
     monkeypatch.setattr(outputs, "_LEDGERS", ParseMemory[tuple[outputs.OutputRecord, ...]](limit))
+
+
+@pytest.fixture(autouse=True)
+def empty_memories(monkeypatch: pytest.MonkeyPatch) -> None:
+    forget(monkeypatch)
 
 
 @contextmanager
@@ -70,6 +74,7 @@ def without_the_memory() -> Iterator[None]:
 # AC1: each distinct fetch output and ledger is parsed once
 
 
+@pytest.mark.slow
 def test_one_check_parses_each_fetch_output_and_the_ledger_once(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,8 +86,7 @@ def test_one_check_parses_each_fetch_output_and_the_ledger_once(
         if r.schema_ == FETCH_SCHEMA
     }
     assert len(fetches) == 5
-    for memory in (envelope._FETCH_DOCUMENTS, outputs._FETCH_OUTPUTS, outputs._LEDGERS):
-        memory._parsed.clear()
+    forget(monkeypatch)
 
     parsed: Counter[str] = Counter()
     ledger_lines: Counter[str] = Counter()
@@ -138,6 +142,7 @@ def assert_same_without_the_memory(
         assert outcomes(run, capsys) == with_memory
 
 
+@pytest.mark.slow
 def test_a_large_run_gives_the_same_bytes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

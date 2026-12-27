@@ -20,7 +20,7 @@ class ParseMemory[T]:
     form under other bytes. `T` must be a value nobody can change, or the caller must hand out
     copies. Only a successful parse is stored: malformed bytes are parsed, and refused, each time.
     A remembered form says how the bytes parse, not that a file still holds them or that the
-    ledger records them.
+    ledger records them. It has no lock: the board reads its files from one thread.
     """
 
     def __init__(self, max_bytes: int) -> None:
