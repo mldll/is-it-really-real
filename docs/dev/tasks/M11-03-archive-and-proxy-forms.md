@@ -64,7 +64,8 @@ fetching through any of these services.
 
 - **A form is found however its path is spelled** (decoded, dot segments resolved, repeated slashes; `origin.py`,
   `_path_spellings`), so an address of one that cannot be read gives no origin and never the service's own.
-- **Only a plainly written inner address is read** (audit, criteria 4 and 6; EVIDENCE-RULES section 5): no user info, `\` or
+- **Only a plainly written inner address is read** (audit, criteria 4 and 6; EVIDENCE-RULES section 5; decided by the
+  maintainer on 2026-12-27): no user info, `\` or
   percent-encoding in the host and no scheme but `http(s)`, at every level inside; no `.` or `..` in any path; the same site in an
   address's parameters once decoded; and no other page on the host of a listed archive's copies or on `google.com` or
   `www.google.com` as the innermost address (a second audit: it can be a copy in another spelling, so such a page read through
@@ -73,7 +74,8 @@ fetching through any of these services.
   percent-encoded address). `archive.wikiwix.com/cache` without the slash is a cache page too.
 - **Arquivo.pt's parameter `m`** is decoded once and read as `M` too; both together count as a repetition; a space in the path
   (`+`) hides no site.
-- **A copy that lost its origin still counts against a merge** (`hidden_service`, in the hub and the open-redirect check): as
+- **A copy that lost its origin still counts against a merge** (`hidden_service`, in the hub and the open-redirect check; decided by
+  the maintainer on 2026-12-27): as
   the service's own site, which it was before. Without this the task would have allowed merges refused until now.
 - **Documentation:** the README of Jina Reader was opened; the pages of the UK archive and Arquivo.pt were read as search
   excerpts (not reachable from the cloud session).
