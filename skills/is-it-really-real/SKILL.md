@@ -368,7 +368,8 @@ source the report cites: the page of each item listed for a claim, withdrawn ite
 address from `report/report.md`, "Evidence" (`page` in `report.json`); where it is no link there, name
 the site instead. Keep the line that says why a claim is undecided, or that it rests on an office; it
 counts as one line with its claim. No line "Outside this check". The limit is eight lines, or two per
-claim when there are more than four claims. Never judge the text's author or an outlet. After two runs, answer both parts in one message.
+claim when there are more than four claims. Never judge the text's author or an outlet. After two
+runs, answer both parts in one message.
 
 ## References
 

@@ -457,6 +457,7 @@ IntegrityStatus = Literal["CONFLICT", "AI_GENERATED", "MANIPULATED", "AUTHENTIC_
 ClaimStatus = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
 # Which condition keeps a claims-mode claim `UNVERIFIED` (`board_rules_claims.Undecided`, M11-05).
 UndecidedReason = Literal[
+    "unknown_tags",  # a predicate error: what an item shows is unknown (11.6, step 0 of 8.3)
     "no_source",  # nothing the rules count stands for the claim or against it
     "weight",  # the score does not reach T, or -T
     "one_source",  # one canonical origin where two are needed

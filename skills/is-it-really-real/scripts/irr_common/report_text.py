@@ -1477,6 +1477,10 @@ def office_record_line(claim: str, items: Sequence[str], *, sole: bool) -> str:
 # Why a claim is `UNVERIFIED`, for the strict answer, by the first condition of 11.6 that fails and
 # the side its evidence leans to (`board_rules_claims.Undecided`, M11-05). No line is a finding.
 UNDECIDED_LINES: dict[tuple[UndecidedReason, Direction], str] = {
+    ("unknown_tags", "supports"): (
+        "{claim} is UNVERIFIED: the tools could not compute what a file of this run counts for, "
+        "and the rules decide nothing until that is fixed."
+    ),
     ("no_source", "supports"): (
         "{claim} is UNVERIFIED: the rules count no source for it or against it."
     ),

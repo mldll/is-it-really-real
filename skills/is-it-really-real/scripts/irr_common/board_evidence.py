@@ -1390,7 +1390,7 @@ def check_private_overlap(
     if reason is None:
         raise BadInputError(
             f"--span overlaps {shared}, not checked as private: such words are never a claim",
-            hint="cite other words of the input, or leave this claim out",
+            hint="leave this claim out; a claim about something else cites words outside the entry",
         )
     raise BadInputError(
         f"--span overlaps the span of {shared}: words that are private are never a claim",

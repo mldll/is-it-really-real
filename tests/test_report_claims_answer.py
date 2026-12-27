@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 from irr_common import envelope
 from irr_common.board_gates import clear_gates_for_tests, register_gate
+from irr_common.board_rules import RunFacts, TimelineError
+from irr_common.board_rules_claims import Undecided, claims_counts
 from irr_common.board_store import load_board
 from irr_common.report_claims_model import ClaimsReportResult
 from irr_common.report_model import EvidenceRow
@@ -20,12 +22,14 @@ from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetch
 from tests.test_board_claims import (
+    BROKEN_SCHEMA,
     FIXED_NOW,
     PAGE_TEXT,
     SPAN_NUMBER,
     SPAN_QUOTE,
     TEST_SCHEMA,
     Build,
+    broken,
     claim,
     claims_run,
     gate_item,
@@ -52,6 +56,7 @@ def registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(envelope, "utc_now", lambda: FIXED_NOW)
     clear_gates_for_tests()
     register_gate(TEST_SCHEMA, tags_from_file)
+    register_gate(BROKEN_SCHEMA, broken)
     yield
     clear_gates_for_tests()
 
@@ -135,6 +140,9 @@ def test_ac1_the_address_is_the_final_one(tmp_path: Path, capsys: Capsys) -> Non
         "a\n# Verdict",
         "a\n",
         "x" * 400,
+        "a&#47;b",  # GitHub decodes an entity inside an autolink: the link leads elsewhere
+        "a&#x2F;b",
+        "a&sol;b&quest;q",
     ],
 )
 def test_ac1_a_hostile_or_long_address_is_text_and_never_a_link(
@@ -153,13 +161,26 @@ def test_ac1_a_hostile_or_long_address_is_text_and_never_a_link(
     assert "://" not in line.replace("\\://", "")
     assert not re.search(r"(?<!\\)[\[\]*`|<>]", line)
     assert not re.search(r"[\x00-\x1f\u200b\u202e]", line)
+    assert not re.search(r"(?<!\\)&(?:#|[a-z]+;)", line)
     assert "example.com" not in answer
 
 
 def test_page_link_keeps_ordinary_addresses() -> None:
-    for url in ("https://a.org/x_y_(z)?a=1&b=2#c", "http://a.org/~user/", "https://a.org/%5Bx%5D"):
+    for url in (
+        "https://a.org/x_y_(z)?a=1&b=2#c",
+        "http://a.org/~user/",
+        "https://a.org/%5Bx%5D",
+        "https://a.org/?a&copy=1",
+    ):
         assert page_link(url) == f"<{url}>"
     assert page_link("javascript:alert(1)") == "javascript:alert(1)"
+
+
+def test_page_link_text_holds_nothing_github_links_by_itself() -> None:
+    """Checked with GitHub's renderer (cmark-gfm): it links `_www.` and a mail address in text,
+    the latter also with `\\@`; not `www\\.`, nor an `@` in a code span."""
+    shown = page_link("https://a.org/[x]_WWW.evil.example.net/a@evil.example.net")
+    assert shown == "https\\://a.org/\\[x\\]\\_WWW\\.evil.example.net/a`@`evil.example.net"
 
 
 def test_a_withdrawn_items_address_is_marked_and_not_in_the_answer(
@@ -206,6 +227,19 @@ def uncompared(direction: str) -> Build:
     return build
 
 
+# What each line must say, in words of its own, so that two swapped lines fail.
+SAYS = {
+    ("no_source", "supports"): "count no source for it or against it",
+    ("weight", "supports"): "the evidence for it, less what speaks against it, has too little",
+    ("weight", "contradicts"): "the evidence against it, less what speaks for it, has too little",
+    ("one_source", "supports"): "only one independent source supports it",
+    ("one_source", "contradicts"): "only one independent source contradicts it",
+    ("no_comparison", "supports"): "the pages cited for it have no complete text comparison",
+    ("no_comparison", "contradicts"): "the pages cited against it have no complete text comparison",
+    ("against", "supports"): "would be enough, but a source speaks against it",
+}
+
+
 @pytest.mark.parametrize(
     ("build", "reason", "direction"),
     [
@@ -243,9 +277,42 @@ def test_ac2_the_answer_names_the_first_condition_that_failed(
     assert row.undecided is not None
     assert (row.undecided.reason, row.undecided.direction) == (reason, direction)
     line = UNDECIDED_LINES[(row.undecided.reason, row.undecided.direction)].format(claim="C1")
+    assert SAYS[(reason, direction)] in line
     assert answer.splitlines().count(line) == 1
     assert answer.count("C1 is UNVERIFIED") == 1
     assert_addresses_are_the_reports(answer, markdown)
+
+
+def unread(run: RunDir, capsys: Capsys, target: str = "C1") -> None:
+    """An item whose predicate fails: what it shows is unknown."""
+    tags = ["SOURCE_QUOTED"]
+    gate_item(run, capsys, tags, origin="domain:b.org", schema=BROKEN_SCHEMA, target=target)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [unread, both(single("SOURCE_QUOTED", "supports"), unread)],
+    ids=["alone", "beside-one-source"],
+)
+def test_ac2_a_claim_with_an_unreadable_item_is_given_no_other_reason(
+    tmp_path: Path, capsys: Capsys, build: Build
+) -> None:
+    """The second source may already be on the board: the line asks for none (11.6, step 0)."""
+    run = strict_run(tmp_path, capsys)
+    claim(run, capsys, kind="quote", span=SPAN_QUOTE, text="The mayor called it that.")
+    build(run, capsys)
+    result, _, answer = write_report(run, capsys)
+    found = {c.id: c.undecided and c.undecided.reason for c in result.claims}
+    assert found == {"C1": "unknown_tags", "C2": "no_source"}  # C2 has no such item
+    assert "C1 is UNVERIFIED: the tools could not compute what a file of this run" in answer
+    assert "C2 is UNVERIFIED: the rules count no source" in answer
+
+
+def test_a_run_error_leaves_every_undecided_claim_unread(tmp_path: Path, capsys: Capsys) -> None:
+    run = strict_run(tmp_path, capsys)
+    error = TimelineError(file="firstseen/x.json", reason="r")
+    counts = claims_counts(load_board(run), {}, RunFacts(timeline_errors=(error,)))
+    assert counts.undecided == {"C1": Undecided("unknown_tags", "supports")}
 
 
 def assert_addresses_are_the_reports(answer: str, markdown: str) -> None:
@@ -318,6 +385,7 @@ def test_the_lines_cover_every_reason_and_hold_no_finding() -> None:
     from irr_common.board_rules import UndecidedReason
 
     pairs: set[Any] = {(r, d) for r in get_args(UndecidedReason) for d in get_args(Direction)}
-    assert set(UNDECIDED_LINES) == pairs - {("against", "contradicts")}
+    never = {("against", "contradicts"), ("unknown_tags", "contradicts")}
+    assert set(UNDECIDED_LINES) == pairs - never
     for line in UNDECIDED_LINES.values():
         assert not re.search(r"\b(?:true|false|wrong|right|lie)\b", line)

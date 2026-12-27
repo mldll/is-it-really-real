@@ -1175,7 +1175,7 @@ def counted_board(board: Board, run: RunDir) -> tuple[CheckResult, ClaimsCounts]
     if board.mode != "claims":
         return None
     result, tags = check_board(board, run)
-    return result, claims_counts(board, tags, result.run_facts)
+    return result, claims_counts(board, tags, result.run_facts, result.predicate_errors)
 
 
 def violations_line(result: CheckResult) -> list[str]:
@@ -1447,7 +1447,9 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
     else:
-        counts = claims_counts(board, tags, result.run_facts) if board.mode == "claims" else None
+        counts = None
+        if board.mode == "claims":
+            counts = claims_counts(board, tags, result.run_facts, result.predicate_errors)
         lines = verdict_lines(report, board, result.warnings, counts)
         if report.mode == "claims":
             lines = fit_claims_summary(lines, run.relative(out))

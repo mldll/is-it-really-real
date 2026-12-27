@@ -1121,9 +1121,11 @@ def _alone(view: _View, path: _OfficePath, claim: str, weightless: Collection[st
 class Undecided:
     """Why a claim is `UNVERIFIED` (11.6), for the strict answer (M11-05): the first condition that
     fails, in the order of `UndecidedReason`, for the status its evidence leans to (`direction`:
-    `supports` for `SUPPORTED`, also when nothing is counted). `against` comes before the others: a
-    source against the claim is then all that keeps it undecided. It names a condition of the
-    rules, not whether the claim is right, nor all that is missing (the notes list that)."""
+    `supports` for `SUPPORTED`, also when nothing is counted). Two reasons come before the
+    conditions: `unknown_tags`, since no count is complete while the gate tags of an item on the
+    claim, or of a latest output of the run, are unknown; then `against`, since a source against the
+    claim is then all that keeps it undecided. It names a condition of the rules, not whether the
+    claim is right, nor all that is missing (the notes list that)."""
 
     reason: UndecidedReason
     direction: Direction
@@ -1217,10 +1219,12 @@ def claims_counts(
     board: Board,
     tags: Mapping[str, frozenset[GateTag]],
     facts: RunFacts = RunFacts(),  # noqa: B008 - frozen, never mutated
+    predicate_errors: frozenset[str] = frozenset(),
 ) -> ClaimsCounts:
     """What `derive_claims_verdict` counts on the same inputs, without a status or verdict. Pure.
     With violations in `check` the inputs are incomplete (a changed file gives no tag and no
-    rating), so the counts then say only what the unchanged files give."""
+    rating), so the counts then say only what the unchanged files give. An item in
+    `predicate_errors` counts for nothing here, and `undecided` says so for its claim."""
     merged, view, rules = _read_board(board, tags, facts)
     weightless = _weightless(view, rules)
     weighed = _weighed(merged, view, rules)
@@ -1234,13 +1238,16 @@ def claims_counts(
         for claim in board.claims
         for direction in directions
     }
+    unknown = {e.target for e in board.evidence if e.id in predicate_errors}
     undecided: dict[str, Undecided] = {}
     for claim in board.claims:
         support, contra = supported[claim.id].check, contradicted[claim.id]
         if support.holds or contra.holds:
             continue
         denials = {e.id for e in _gate_items(view, rules, claim.id, "contradicts")}
-        if _held_by_a_denial(board, tags, facts, claim, denials):
+        if claim.id in unknown or facts.timeline_errors:
+            undecided[claim.id] = Undecided("unknown_tags", "supports")
+        elif _held_by_a_denial(board, tags, facts, claim, denials):
             undecided[claim.id] = Undecided("against", "supports")
         else:
             undecided[claim.id] = _undecided(weighed, rules, claim, origins, support, contra)

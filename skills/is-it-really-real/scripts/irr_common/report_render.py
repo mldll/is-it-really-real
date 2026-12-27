@@ -111,12 +111,20 @@ def autolink(url: str) -> str:
 # Visible ASCII, as `fetch.py` records addresses, without the characters of a Markdown link or of
 # emphasis by stars. `_` stays: many ordinary addresses hold it, and an autolink shows it as it is.
 _PAGE_URL = re.compile(r"https?://[!-)+-Z\\^-~]+")
+_WWW = re.compile(r"(?i)(?<![a-z0-9])(www)\.")
 
 
 def page_link(url: str) -> str:
     """A recorded page address as an autolink when it is plain (`autolink`, and `_PAGE_URL`), else
-    as escaped text (M11-05)."""
-    return autolink(url) if _PAGE_URL.fullmatch(url) else escape(url)
+    as escaped text (M11-05). An address with an entity (`&#47;`) is not plain: GitHub decodes it
+    inside an autolink, so the link would lead to another address than the recorded one.
+
+    The text holds no part that GitHub links by itself either: a `www.` after `_`, which `escape`
+    leaves alone, is escaped, and `@` is set as code, since GitHub links a mail address also when
+    its `@` is escaped."""
+    if _PAGE_URL.fullmatch(url) and not _ENTITY.search(url):
+        return autolink(url)
+    return _WWW.sub(r"\1\\.", escape(url)).replace("@", "`@`")
 
 
 def _file_link(path: str, base: str) -> str:

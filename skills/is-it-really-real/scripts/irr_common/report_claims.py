@@ -603,7 +603,8 @@ def build_claims_report(
     `agent_text` is the cleaned draft or note, `agent_verdict` the agent's verdict of an open run
     (it sets `judgement`)."""
     board, report = current.board, current.verdict.result
-    counts = claims_counts(board, current.tags, current.check.run_facts)
+    check = current.check
+    counts = claims_counts(board, current.tags, check.run_facts, check.predicate_errors)
     networks, comparisons = _network_rows(run, current, counts)
     searches, records = _text_searches(run, current.board)
     pages = _pages(run, board)
