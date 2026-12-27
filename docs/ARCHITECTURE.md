@@ -245,9 +245,10 @@ skills/is-it-really-real/
     <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`
     irr_common/              # shared library (inside the skill: self-contained install)
       jsonio.py              # canonical JSON and atomic file writes            (M0-03)
-      envelope.py            # output envelope model, read/write, utc_now()     (M0-03); JSON nested deeper than MAX_JSON_DEPTH (128) refused before parsing, the same on every interpreter (M5-08)
+      envelope.py            # output envelope model, read/write, utc_now()     (M0-03); JSON nested deeper than MAX_JSON_DEPTH (128) refused before parsing, the same on every interpreter (M5-08); a fetch output's bytes parsed once per process, each caller given its own copy (M11-04)
       rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10); `spelled_first`, the typed first part of an `--out` inside the run (B-227, M7-03)
-      outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09); every recorded fetch output (M4-11); fetch outputs a timeline does not cover (M4-13); the checked text of a claims run (M11-01)
+      outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09); every recorded fetch output (M4-11); fetch outputs a timeline does not cover (M4-13); the checked text of a claims run (M11-01); the ledger and each fetch output parsed once per process, their files still read and hashed at every use (M11-04)
+      parse_memory.py        # parsed forms remembered within one process, keyed by the sha256 of the bytes, bounded, stdlib only (M11-04)
       hashing.py             # sha256 of files and bytes                        (M0-03)
       perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
       video_frames.py        # ffmpeg guards (forced demuxer, file protocol only) and single-frame decoding; keyframes.py and match.py (M6-19)

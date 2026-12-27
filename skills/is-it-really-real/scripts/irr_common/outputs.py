@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import (
+    FETCH_SCHEMA,
     SCHEMA_RE,
     InputRef,
     RunRelativePath,
@@ -30,10 +32,11 @@ from irr_common.envelope import (
     parse_any_envelope,
     parse_json_bytes,
 )
+from irr_common.parse_memory import ParseMemory
 from irr_common.textnorm import MAX_TEXT_BYTES
 
 if TYPE_CHECKING:  # rundir imports this module for write_output
-    from irr_common.fetch_model import FetchResult
+    from irr_common.fetch_model import CandidateRef, FetchedFile
     from irr_common.rundir import RunDir
 
 __all__ = [
@@ -43,13 +46,16 @@ __all__ = [
     "LEDGER_PATH",
     "MAX_LEDGER_BYTES",
     "UNRECORDED_URL",
+    "FetchOutput",
     "FetchedFileRef",
+    "ListedItem",
     "OutputRecord",
     "append_record",
     "fetched_file",
     "input_text",
     "latest_records",
     "ledger_file",
+    "parse_fetch_output",
     "read_ledger",
     "recorded_bytes",
     "recorded_fetch_results",
@@ -65,7 +71,6 @@ BOARD_SCHEMA_PREFIXES = (
     "irr.board/", "irr.verdict/", "irr.check/", "irr.rank/", "irr.evidence/", "irr.report/",
     "irr.board-init/", "irr.board-withdraw/",
 )  # fmt: skip
-FETCH_SCHEMA = "irr.fetch/1"
 
 
 class OutputRecord(BaseModel):
@@ -140,6 +145,25 @@ def append_record(run: RunDir, record: OutputRecord) -> None:
         ) from err
 
 
+# The parsed ledgers read last (M11-04): the largest allowed ledger always fits.
+_LEDGERS: ParseMemory[tuple[OutputRecord, ...]] = ParseMemory(MAX_LEDGER_BYTES)
+
+
+def _parse_ledger(data: bytes) -> tuple[OutputRecord, ...]:
+    """The records of a ledger's bytes, or BadInputError as `read_ledger` states."""
+    lines = data.split(b"\n")
+    if lines[-1]:
+        raise BadInputError(f"{LEDGER_PATH} line {len(lines)}: not terminated by a newline")
+    records: list[OutputRecord] = []
+    for number, line in enumerate(lines[:-1], start=1):
+        source = f"{LEDGER_PATH} line {number}"
+        try:
+            records.append(OutputRecord.model_validate(parse_json_bytes(line, source)))
+        except ValidationError as err:
+            raise BadInputError(f"{source}: invalid output record: {err}") from err
+    return tuple(records)
+
+
 def read_ledger(run: RunDir) -> list[OutputRecord]:
     """Return every ledger record in file order; a missing ledger is an empty list.
 
@@ -147,6 +171,7 @@ def read_ledger(run: RunDir) -> list[OutputRecord]:
     its newline, the trace of an interrupted write, is reported first) and RefusedError (exit 4)
     for a ledger over `MAX_LEDGER_BYTES` or one reached through a link (`ledger_file`). A valid
     ledger says which outputs were recorded, not that the files still match (`recorded_output`).
+    The file is read each time; the same bytes are parsed once per process (M11-04).
     """
     path = ledger_file(run)
     try:
@@ -163,17 +188,11 @@ def read_ledger(run: RunDir) -> list[OutputRecord]:
         raise BadInputError(f"cannot read {LEDGER_PATH}: {err.strerror or err}") from err
     if len(data) > MAX_LEDGER_BYTES:  # grew between stat and read
         raise RefusedError(f"{LEDGER_PATH} is over the {MAX_LEDGER_BYTES}-byte limit")
-    lines = data.split(b"\n")
-    if lines[-1]:
-        raise BadInputError(f"{LEDGER_PATH} line {len(lines)}: not terminated by a newline")
-    records: list[OutputRecord] = []
-    for number, line in enumerate(lines[:-1], start=1):
-        source = f"{LEDGER_PATH} line {number}"
-        try:
-            records.append(OutputRecord.model_validate(parse_json_bytes(line, source)))
-        except ValidationError as err:
-            raise BadInputError(f"{source}: invalid output record: {err}") from err
-    return records
+    records = _LEDGERS.get(data)
+    if records is None:
+        records = _parse_ledger(data)
+        _LEDGERS.put(data, records)
+    return list(records)
 
 
 def latest_records(run: RunDir) -> dict[str, OutputRecord]:
@@ -324,13 +343,79 @@ class FetchedFileRef(BaseModel):
     redirects: tuple[str, ...] = ()  # every redirect hop of those items (M5-06), sorted
 
 
-def recorded_fetch_results(run: RunDir) -> list[tuple[OutputRecord, FetchResult]]:
-    """Every recorded `irr.fetch/1` output of this run (latest ledger line per path, current
-    bytes, this run's ID, a result that validates), with its parsed result, in path order.
-    Outputs that do not meet this are skipped: they list nothing."""
+@dataclass(frozen=True, slots=True)
+class ListedItem:
+    """What the board's rules read of one `fetch_model.FetchItem`, in a form nobody can change
+    (its lists are tuples or counts). The fields mean what the item's fields mean."""
+
+    requested_url: str
+    final_url: str | None
+    outcome: str
+    kind: str | None
+    requested_as: str | None
+    page_origin_basis: str | None
+    body: FetchedFile | None
+    text: FetchedFile | None
+    candidate: CandidateRef | None
+    redirects: tuple[str, ...]
+    review_count: int  # of `claim_reviews`
+
+
+@dataclass(frozen=True, slots=True)
+class FetchOutput:
+    """An envelope whose result validates as `FetchResult`: its schema, its run and its items.
+    It says how the bytes parse; whether the run's ledger records them is the caller's check."""
+
+    schema: str
+    run_id: str | None
+    items: tuple[ListedItem, ...]
+
+
+# The fetch outputs parsed last (M11-04), up to 64 MiB of files.
+_FETCH_OUTPUTS: ParseMemory[FetchOutput] = ParseMemory(64 * 1024 * 1024)
+
+
+def parse_fetch_output(data: bytes, source: str) -> FetchOutput:
+    """The envelope `data` with a result that validates as `FetchResult`; `source` names the
+    bytes in errors. Raises BadInputError for no valid envelope and pydantic's ValidationError
+    for another result. The schema and run ID are returned, not checked. The same bytes are
+    parsed once per process."""
+    known = _FETCH_OUTPUTS.get(data)
+    if known is not None:
+        return known
     from irr_common.fetch_model import FetchResult  # pydantic only; kept out of every script
 
-    found: list[tuple[OutputRecord, FetchResult]] = []
+    doc = parse_any_envelope(data, source)
+    result = FetchResult.model_validate(doc["result"])
+    output = FetchOutput(
+        schema=doc["schema"],
+        run_id=doc["run_id"],
+        items=tuple(
+            ListedItem(
+                requested_url=item.requested_url,
+                final_url=item.final_url,
+                outcome=item.outcome,
+                kind=item.kind,
+                requested_as=item.requested_as,
+                page_origin_basis=item.page_origin_basis,
+                body=item.body,
+                text=item.text,
+                candidate=item.candidate,
+                redirects=tuple(item.redirects),
+                review_count=len(item.claim_reviews),
+            )
+            for item in result.items
+        ),
+    )
+    _FETCH_OUTPUTS.put(data, output)
+    return output
+
+
+def recorded_fetch_results(run: RunDir) -> list[tuple[OutputRecord, FetchOutput]]:
+    """Every recorded `irr.fetch/1` output of this run (latest ledger line per path, current
+    bytes, this run's ID, a result that validates), with its items, in path order.
+    Outputs that do not meet this are skipped: they list nothing."""
+    found: list[tuple[OutputRecord, FetchOutput]] = []
     for record in sorted(latest_records(run).values(), key=lambda r: r.path):
         if record.schema_ != FETCH_SCHEMA:
             continue
@@ -338,13 +423,12 @@ def recorded_fetch_results(run: RunDir) -> list[tuple[OutputRecord, FetchResult]
         if data is None or sha256_bytes(data) != record.sha256:
             continue
         try:
-            doc = parse_any_envelope(data, record.path)
-            result = FetchResult.model_validate(doc["result"])
+            output = parse_fetch_output(data, record.path)
         except BadInputError, ValidationError:
             continue
-        if doc["schema"] != FETCH_SCHEMA or doc["run_id"] != run.run_id:
+        if output.schema != FETCH_SCHEMA or output.run_id != run.run_id:
             continue
-        found.append((record, result))
+        found.append((record, output))
     return found
 
 
@@ -373,7 +457,7 @@ def fetched_file(run: RunDir, path: str, sha256: str) -> FetchedFileRef | None:
                             pointer=f"/result/items/{index}",
                             final_url=item.final_url,
                             requested_urls=(item.requested_url,),
-                            redirects=tuple(item.redirects),
+                            redirects=item.redirects,
                         )
                     )
     if len({m.final_url for m in matches}) > 1:
@@ -398,8 +482,6 @@ def _required_fetch_output(run: RunDir, record: OutputRecord) -> bool:
     (missing, reached through a link out of the run, changed since recorded, malformed): what
     it held is then unknown, so it fails closed. An intact output of another run is never
     required (`match.py` refuses to compare it)."""
-    from irr_common.fetch_model import FetchResult  # pydantic only; kept out of every script
-
     try:
         path = run.resolve_inside(record.path)
         data = path.read_bytes() if path.is_file() else None
@@ -408,15 +490,14 @@ def _required_fetch_output(run: RunDir, record: OutputRecord) -> bool:
     if data is None or sha256_bytes(data) != record.sha256:
         return True
     try:
-        doc = parse_any_envelope(data, record.path)
-        result = FetchResult.model_validate(doc["result"])
+        output = parse_fetch_output(data, record.path)
     except BadInputError, ValidationError:
         return True
-    if doc["run_id"] != run.run_id:
+    if output.run_id != run.run_id:
         return False
     return any(
         item.kind == "image" and item.outcome == "fetched" and item.body is not None
-        for item in result.items
+        for item in output.items
     )
 
 

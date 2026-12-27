@@ -784,7 +784,7 @@ def _review_page(
         if record.path != canonical or record.sha256 != sha256:
             continue
         item = result.items[int(index)] if int(index) < len(result.items) else None
-        if item is None or item.final_url is None or int(number) >= len(item.claim_reviews):
+        if item is None or item.final_url is None or int(number) >= item.review_count:
             return None
         return FetchedFileRef(
             fetch_path=canonical,
@@ -792,7 +792,7 @@ def _review_page(
             pointer=f"/result/items/{index}",
             final_url=item.final_url,
             requested_urls=(item.requested_url,),
-            redirects=tuple(item.redirects),
+            redirects=item.redirects,
         )
     return None
 
