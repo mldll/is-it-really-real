@@ -1224,7 +1224,8 @@ def claims_counts(
     """What `derive_claims_verdict` counts on the same inputs, without a status or verdict. Pure.
     With violations in `check` the inputs are incomplete (a changed file gives no tag and no
     rating), so the counts then say only what the unchanged files give. An item in
-    `predicate_errors` counts for nothing here, and `undecided` says so for its claim."""
+    `predicate_errors` satisfies no gate, though its strength still counts in the score;
+    `undecided` then says that its tags are unknown."""
     merged, view, rules = _read_board(board, tags, facts)
     weightless = _weightless(view, rules)
     weighed = _weighed(merged, view, rules)

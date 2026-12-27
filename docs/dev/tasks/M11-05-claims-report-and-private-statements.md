@@ -72,9 +72,10 @@ Removing a claim; withholding words in `board.json`; the open answer's format.
 - **Strict runs only.** The new line is not in the `answer.md` of an open run (its format is out of scope); `report.json` holds the
   reason in both. The line for an office's figure is M11-01's, unchanged, and stays in both.
 - **Which addresses are links.** `page_link` is stricter than `autolink`: visible ASCII without `[`, `]` and `*`, and no HTML
-  entity (GitHub decodes one inside a link). In an address shown as text, `www.` and `@` are kept from becoming links of their
-  own. `_`, `(` and `)` stay, since ordinary addresses hold them. An invisible character or a space is shown as U+FFFD, not
-  dropped, since the address without it is another one.
+  entity (GitHub decodes one inside a link). An address with a quote mark, an apostrophe or `|` is text too, as `autolink` has
+  it. In an address shown as text, `www.` and `@` are kept from becoming links of their own and `~` from striking text through.
+  `_`, `(` and `)` stay, since ordinary addresses hold them. An invisible character or a space is shown as U+FFFD, not dropped,
+  since the address without it is another one.
 - **Withdrawn items** keep their address in the report, marked as the withdrawn item's; `SKILL.md` leaves them out of the answer.
 - **A page only.** An item that cites a fetched picture has no page address.
 
