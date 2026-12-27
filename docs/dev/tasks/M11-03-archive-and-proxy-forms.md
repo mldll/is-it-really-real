@@ -97,3 +97,5 @@ fetching through any of these services.
 - An open redirect through an archive.today short link on archive.today's own host merges two sites (audit) - by: M11-99
 - Addresses that stay a service's own by the spec, if they serve copies: the UK archive with a stamp of fewer than 14 digits,
   without `/ukgwa` or without a stamp; `wikiwix.com/cache/`; `eu.r.jina.ai` - by: M11-99
+- `urlforms.ascii_url` raises instead of returning None for an internationalised host with an invalid port
+  (`https://bücher.de:99999/x`) and for a lone surrogate character (audit; called by `fetch.py` and the board's `--url`) - by: M11-99
