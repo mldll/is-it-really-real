@@ -241,8 +241,7 @@ def normalize_family(raw: str) -> str:
 
 
 def _is_link(path: Path) -> bool:
-    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
-    return path.is_symlink() or bool(isjunction is not None and isjunction(path))
+    return path.is_symlink() or os.path.isjunction(path)
 
 
 def resolve_cited_file(run: RunDir, rel: str, *, flag: str = "--file") -> tuple[Path, str]:

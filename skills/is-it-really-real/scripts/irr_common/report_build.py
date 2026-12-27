@@ -16,7 +16,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
@@ -165,8 +165,6 @@ _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
 # Notes that quote a review page's markup (B-208, ADR-0030 section 3).
 QUOTING_KINDS = frozenset({"factcheck_match", "factcheck_ai", "factcheck_edit", "factcheck_rated"})
 
-ModelT = TypeVar("ModelT", bound=BaseModel)
-
 
 _LINE_BREAKS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
 
@@ -221,7 +219,9 @@ class RecordReader:
     read: dict[str, InputRef] = field(default_factory=dict)
     latest: dict[str, outputs.OutputRecord] = field(default_factory=dict)
 
-    def cited(self, ref: InputRef, model: type[ModelT], named_by: str) -> Envelope[ModelT]:
+    def cited[ModelT: BaseModel](
+        self, ref: InputRef, model: type[ModelT], named_by: str
+    ) -> Envelope[ModelT]:
         """A file the board cites, with the sha256 `check` verified (BadInputError, exit 2, if
         it changed since: `check` hashed it moments ago)."""
         path = self.run.resolve_inside(ref.path)
@@ -259,13 +259,15 @@ class RecordReader:
             found.append((ref, data))
         return found
 
-    def recorded_models(self, schema: str, model: type[ModelT]) -> list[tuple[InputRef, ModelT]]:
+    def recorded_models[ModelT: BaseModel](
+        self, schema: str, model: type[ModelT]
+    ) -> list[tuple[InputRef, ModelT]]:
         return [
             (ref, self._parse(data, ref.path, model).result) for ref, data in self.recorded(schema)
         ]
 
     @staticmethod
-    def _parse(data: bytes, name: str, model: type[ModelT]) -> Envelope[ModelT]:
+    def _parse[ModelT: BaseModel](data: bytes, name: str, model: type[ModelT]) -> Envelope[ModelT]:
         try:
             # mypy cannot parametrise a generic with a type variable's class object
             return Envelope[model].model_validate(parse_json_bytes(data, name))  # type: ignore[valid-type]

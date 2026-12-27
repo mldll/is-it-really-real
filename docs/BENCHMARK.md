@@ -102,7 +102,7 @@ item:
 | `pass_also` | the verdict is listed in the item's `also_correct` | yes |
 | `miss` | the verdict is `UNVERIFIED`: the evidence the run found did not decide | yes |
 | `wrong` | any other decided verdict | yes |
-| `invalid` | the run's verdict is missing, cannot be read, or is not current (the board or a cited file changed after the verdict was written: the check `report.py` makes), or the item has two runs | no |
+| `invalid` | the run's verdict is missing, cannot be read, or is not current (the board or a cited file changed after the verdict was written: the check `report.py` makes), the item has two runs, or a claims run checked another text than its item's | no |
 | `not_run` | no run of the item was made; never counted as a miss | no |
 
 `wrong` is the number that matters most: the target is none, and every `wrong` result leads to a
@@ -178,6 +178,10 @@ An item can also be a text (claims mode, [ADR-0036](decisions/0036-claims-mode.m
   `wrong` for the opposite verdict. An open run is scored twice, the agent's own label (such as
   `MISLEADING`) by its nearest verdict.
 - **A run must be of its item's mode.** A media run of a claims item, or the reverse, is `invalid`.
+- **A run must check its item's text** (M11-06). A run whose input holds other words than the post's
+  text (another item's text, a text cut short, a whole fetched page) is `invalid`. Case, spacing,
+  punctuation and emoji do not count, nor does the placeholder `[account]`, and the words of the
+  prompt may stand around the text, since a run starts from the prompt.
 - **Never added together.** A set may list items of both modes, and one call scores them. The output
   is then `irr.benchmark/3`: as `irr.benchmark/2`, with each row's `mode` and `sources`, and the
   totals and misses of each mode apart. `disagreements` and `spread` are per item and cover both. A

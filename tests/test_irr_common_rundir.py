@@ -9,8 +9,9 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+import crop
 import pytest
-from irr_common import envelope
+from irr_common import board_evidence, envelope, outputs
 from irr_common.cli import BadInputError, ExitCode, RefusedError
 from irr_common.rundir import RUN_ID_RE, PathOutsideRunError, RunDir
 
@@ -466,3 +467,35 @@ def test_spelled_first_survives_a_link_loop(run: RunDir) -> None:
     """A prefix that cannot be resolved (a loop) is not the run; nothing is raised."""
     (run.path / "loop").symlink_to(run.path / "loop", target_is_directory=True)
     assert run.spelled_first("loop/x/e.json") == "loop"
+
+
+# --- M11-06: a junction inside the run is a link to every reader of run files -------------------
+
+
+def assert_a_link_everywhere(run: RunDir) -> None:
+    """`pages/x.json` lies behind the junction `pages`: neither a cited file, nor an envelope,
+    nor a picture to crop may be reached through it."""
+    with pytest.raises(BadInputError, match="link"):
+        board_evidence.resolve_cited_file(run, "pages/x.json")
+    assert outputs._read_envelope_bytes(run, "pages/x.json") is None
+    assert crop._through_link(run, "pages/x.json")
+
+
+@windows_only
+def test_a_junction_inside_the_run_is_found(run: RunDir) -> None:
+    target = run.subdir("search")
+    (target / "x.json").write_bytes(b"{}")
+    make_junction(run.path / "pages", target)
+    assert_a_link_everywhere(run)
+
+
+def test_what_windows_calls_a_junction_is_refused(
+    run: RunDir, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same on every platform: only the answer of `os.path.isjunction` stands in."""
+    (run.subdir("pages") / "x.json").write_bytes(b"{}")
+    assert board_evidence.resolve_cited_file(run, "pages/x.json")[1] == "pages/x.json"
+    assert outputs._read_envelope_bytes(run, "pages/x.json") == b"{}"
+    assert not crop._through_link(run, "pages/x.json")
+    monkeypatch.setattr(os.path, "isjunction", lambda path: Path(path).name == "pages")
+    assert_a_link_everywhere(run)

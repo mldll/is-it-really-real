@@ -1,9 +1,9 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "numpy>=1.26",
-#     "pillow>=10.3",
-#     "pydantic>=2.7",
+#     "numpy>=2.3.2",
+#     "pillow>=12.0",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///
@@ -68,7 +68,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import irr_common
 from irr_common import envelope, evidence_draw, media, outputs
@@ -153,8 +153,6 @@ _CANDIDATE = re.compile(r"/result/candidates/(0|[1-9][0-9]*)(?:/.*)?")
 _METHOD = re.compile(r"/result/pictures/(0|[1-9][0-9]*)/methods/([a-z_]+)(?:/.*)?")
 _EARLIEST = "/result/earliest"
 
-ModelT = TypeVar("ModelT", bound=BaseModel)
-
 
 # --- reading the cited files -----------------------------------------------------------------
 
@@ -181,7 +179,9 @@ def verified(run: RunDir, ref: InputRef, named_by: str) -> Path:
     return path
 
 
-def load(run: RunDir, ref: InputRef, model: type[ModelT], named_by: str) -> Envelope[ModelT]:
+def load[ModelT: BaseModel](
+    run: RunDir, ref: InputRef, model: type[ModelT], named_by: str
+) -> Envelope[ModelT]:
     return read_envelope(verified(run, ref, named_by), model)
 
 

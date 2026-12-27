@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.14.*"
-# dependencies = ["pydantic>=2.7", "tldextract==5.4.0"]
+# dependencies = ["pydantic>=2.12.2", "tldextract==5.4.0"]
 # ///
 """The evidence board of a run: subject and claimed context (media mode), or an input text
 (claims mode, ADR-0036), claims and evidence.

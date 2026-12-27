@@ -542,19 +542,14 @@ def test_the_inputs_own_origin_does_not_supply_the_score_of_supported(
     assert verdict(run, capsys).claims["C1"] == "UNVERIFIED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated limit, backlog B-382 (M9-06, textmatch.py): a text under 40 words is in no "
-    "pair, so a page that holds a short input is not found to be the input's origin; a page "
-    "holding an input of 40 words or more is (tests/test_board_claims_textmatch.py, AC4)",
-)
-def test_a_page_holding_the_input_text_does_not_support_it(
+def test_a_page_holding_a_short_input_text_supports_it_a_stated_limit(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """ADR-0036 section 4 rule 2 ("or of a page that holds the input text"): a fetched page on
-    another site that holds the whole input text is the input's origin. M9-06 finds such a
-    page by text comparison, but this input has 27 words: `textmatch.py` records it
-    `too_short` and pairs it with nothing, so the page supports the input's claims."""
+    """A stated limit (ADR-0039 section 4, `docs/LIMITATIONS.md`). A page that holds the whole
+    input is the input's origin (ADR-0036 section 4 rule 2), and text comparison finds it for an
+    input of 40 words or more (tests/test_board_claims_textmatch.py, AC4). This input has 27:
+    `textmatch.py` records it `too_short` and pairs it with nothing, so the repost supports the
+    input's claims. This pins the present result; the method tells the agent not to cite reposts."""
     run = claims_run_with_claim(tmp_path, capsys, "--url", RIVERTON)
     text = (run.path / "input" / "text.txt").read_text(encoding="utf-8")
     rel, fetch_rel = record_fetch(run, "https://repost.org/flood", f"Reposted.\n{text}")
@@ -566,7 +561,7 @@ def test_a_page_holding_the_input_text_does_not_support_it(
     gate_item(run, capsys, ["SOURCE_QUOTED"], origin="domain:a.org")
     code, _, err = cli(["--run", str(run.path), "--fetch", fetch_rel], capsys, textmatch.main)
     assert code == 0, err
-    assert verdict(run, capsys).claims["C1"] == "UNVERIFIED"
+    assert verdict(run, capsys).claims["C1"] == "SUPPORTED"
 
 
 def test_the_verdict_json_lists_no_network_source_for_an_unlisted_page(

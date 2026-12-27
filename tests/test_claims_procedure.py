@@ -295,6 +295,11 @@ def test_the_judgement_question_is_the_only_one_of_a_claims_run() -> None:
     assert "`settings:claims.judgement` with source `default`" in flat
     assert "`settings:claims conflict`" in flat
     assert "A claims run uploads nothing" in flat
+    start = _flat(_section(_text(SKILL_MD), "Before you start"))
+    assert (
+        "`settings:judgement` (for a text: `settings:claims.judgement`) with source `default`"
+    ) in start
+    assert "`settings conflict` (for a text: `settings:claims conflict`)" in start
     step = _flat(_section(_text(METHOD), "Step 0: questions"))
     assert "`settings:claims.judgement` with source `default`" in step
     assert "there is no upload question" in step
@@ -316,12 +321,17 @@ def test_the_hard_rules_of_a_text() -> None:
     [
         ("Step 2: neutral claims", ["No question", "no premise", "names who said what",
                                     "names the figure, what it counts and its period",
+                                    '"The bridge opened on 12 September 2026" is one `event` '
+                                    "claim, its date included; a `time` claim is for a text whose "
+                                    "point is the date itself",
                                     "choose a span without the person's name"]),
         ("Running the commands", ["No `$`, backtick or double quote inside a double-quoted",
                                   "In `--text`, `--why`, `--query` and `--verdict-sentence`",
                                   '"85 million US dollars"', "In `--span` and `--quote`",
                                   "start after the `$` or stop before it",
-                                  "Single quotes keep a `$`, but end at an apostrophe",
+                                  "Single quotes keep a `$` too, but end at an apostrophe",
+                                  "Write a quote that holds a double quote in single quotes, and "
+                                  "do not stop it before the double quote",
                                   "A file (`--text <draft.md>`, the text itself) is not affected"]),
         ("Step 4: lateral search", ["(SIFT)", "Investigate the source", "Find better coverage",
                                     "Trace to the original",
@@ -374,6 +384,9 @@ def test_the_hard_rules_of_a_text() -> None:
                               "one quote of that office's page, at its strength (10), is enough",
                               "It compares digits, not meaning", "the **period**", "the **unit**",
                               "the **place**", "the **definition**",
+                              "states the figure with a limit that the text does not give "
+                              '("in cities", "provisional"), cite it at a lower strength than '
+                              "its row, and name the limit in `--why` and in the answer",
                               "So search for the other side as for every claim"]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
@@ -393,6 +406,23 @@ def test_the_method_holds_what_the_spec_places(section: str, phrases: list[str])
     flat = _flat(_section(_text(METHOD), section))
     for phrase in phrases:
         assert phrase in flat, (section, phrase)
+
+
+def test_no_quote_is_stopped_before_a_double_quote() -> None:
+    """M11-06: the advice it replaces cut the quote short; single quotes keep it whole."""
+    flat = _flat(_section(_text(METHOD), "Running the commands"))
+    assert "Do the same around a double quote" not in flat
+    (example,) = re.findall(r"`(--quote '[^`]+)`", flat)
+    assert shlex.split(example)[1].count('"') == 2
+
+
+def test_the_limitations_state_the_repost_of_a_short_text() -> None:
+    """ADR-0039 section 4."""
+    flat = _flat(_text(REPO_ROOT / "docs" / "LIMITATIONS.md"))
+    assert (
+        "a text under 40 words (often a whole social media post) is not compared. A page that "
+        "reposts such a text is therefore not found to be its copy"
+    ) in flat
 
 
 def test_the_rating_classes_the_method_names_are_the_boards() -> None:

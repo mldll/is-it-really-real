@@ -2,9 +2,9 @@
 # requires-python = "==3.14.*"
 # dependencies = [
 #     "c2pa-python==0.38.0",
-#     "numpy>=1.26",
-#     "pillow>=10.3",
-#     "pydantic>=2.7",
+#     "numpy>=2.3.2",
+#     "pillow>=12.0",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///

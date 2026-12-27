@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,8 @@ REPO_PATH_RE = re.compile(
 )
 # uv's words when the cache cannot satisfy a script's dependencies offline.
 COLD_CACHE_RE = re.compile(r"network (connectivity )?(was|is) disabled", re.IGNORECASE)
+# uv's words when Windows refuses it a file, before the script starts (B-397).
+ACCESS_DENIED = "Access is denied. (os error 5)"
 TIMEOUT_S = 600
 
 
@@ -380,13 +383,21 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
 
 
 def run_script(
-    installed: dict[str, Path], folder: Path, script: str, *args: str
+    installed: dict[str, Path],
+    folder: Path,
+    script: str,
+    *args: str,
+    uv: Sequence[str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Run `uv run --offline --script <folder>/scripts/<script>.py <args>` from the project
     folder, with nothing of the repository in the environment; return the process and the
-    repository paths it opened or listed."""
+    repository paths it opened or listed. `uv` is the command in place of the machine's uv (a
+    stand-in, in the tests of this function).
+
+    A call in which uv fails before the script starts (no audit log) fails the test with uv's
+    exit code and message; the one that says `ACCESS_DENIED` is repeated once first. A script
+    that started and failed is returned as it is: its exit code is the caller's to judge."""
     log = installed["hook"] / f"audit-{script}-{folder.parent.parent.name}.log"
-    log.unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items()
            if k not in {"VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT",
                         "PYTHONSTARTUP"} and not k.startswith("PYTEST")}  # fmt: skip
@@ -399,14 +410,20 @@ def run_script(
     env.update(PYTHONPATH=str(installed["hook"]), IRR_AUDIT_ROOT=str(REPO_ROOT),
                IRR_AUDIT_LOG=str(log), IRR_OFFLINE="1",
                PYTHONPYCACHEPREFIX=str(installed["hook"] / "pycache"))  # fmt: skip
-    uv = shutil.which("uv")
-    assert uv is not None
-    proc = subprocess.run(  # noqa: S603 - fixed argument list
-        [uv, "run", "--offline", "--quiet", "--script", str(folder / "scripts" / f"{script}.py"),
-         *args],
-        cwd=installed["project"], env=env, capture_output=True, text=True, encoding="utf-8",
-        timeout=TIMEOUT_S,
-    )  # fmt: skip
+    if uv is None:
+        found = shutil.which("uv")
+        assert found is not None
+        uv = [found]
+    for last in (False, True):
+        log.unlink(missing_ok=True)
+        proc = subprocess.run(  # noqa: S603 - fixed argument list
+            [*uv, "run", "--offline", "--quiet", "--script",
+             str(folder / "scripts" / f"{script}.py"), *args],
+            cwd=installed["project"], env=env, capture_output=True, text=True, encoding="utf-8",
+            timeout=TIMEOUT_S,
+        )  # fmt: skip
+        if last or proc.returncode == 0 or log.is_file() or ACCESS_DENIED not in proc.stderr:
+            break
     if proc.returncode != 0 and COLD_CACHE_RE.search(proc.stderr):
         message = (
             f"the uv cache cannot run {script}.py offline; warm it once online with "
@@ -416,9 +433,70 @@ def run_script(
         if os.environ.get(REQUIRE_TOOLS_ENV) == "1":
             pytest.fail(message)
         pytest.skip(message)
+    if proc.returncode != 0 and not log.is_file():
+        pytest.fail(f"uv exited {proc.returncode} before {script}.py ran: {proc.stderr[-2000:]}")
     assert log.is_file(), f"the audit hook did not run for {script}.py"
     seen = log.read_text(encoding="utf-8").splitlines()
     return proc, seen
+
+
+# A stand-in for uv: takes the next line of its plan ("<exit code> <message>"), writes the
+# message to stderr, and writes the audit log only when the plan says the script started ("ran").
+STAND_IN_UV = """\
+import os, sys
+from pathlib import Path
+plan = Path(sys.argv[1])
+line, _, rest = plan.read_text(encoding="utf-8").partition("\\n")
+plan.write_text(rest, encoding="utf-8")
+code, _, message = line.partition(" ")
+if message.startswith("ran"):
+    Path(os.environ["IRR_AUDIT_LOG"]).write_text("", encoding="utf-8")
+print(message, file=sys.stderr)
+raise SystemExit(int(code))
+"""
+
+
+def stand_in(tmp_path: Path, *plan: str) -> Callable[[], subprocess.CompletedProcess[str]]:
+    """`run_script` with a uv that answers its calls with the lines of `plan`, in order; the
+    lines it did not use stay in `tmp_path/plan.txt`."""
+    (tmp_path / "uv.py").write_text(STAND_IN_UV, encoding="utf-8")
+    (tmp_path / "plan.txt").write_text("".join(f"{p}\n" for p in plan), encoding="utf-8")
+    uv = [sys.executable, str(tmp_path / "uv.py"), str(tmp_path / "plan.txt")]
+    folders = {"hook": tmp_path, "project": tmp_path}
+    folder = tmp_path / "a" / "b" / SKILL_NAME
+    return lambda: run_script(folders, folder, "doctor", uv=uv)[0]
+
+
+def test_a_failure_of_uv_is_shown_with_its_exit_code_and_message(tmp_path: Path) -> None:
+    call = stand_in(tmp_path, "2 error: no such option", "0 ran")
+    with pytest.raises(pytest.fail.Exception) as failed:
+        call()
+    assert "uv exited 2 before doctor.py ran: error: no such option" in str(failed.value)
+    assert "audit hook" not in str(failed.value)
+    assert (tmp_path / "plan.txt").read_text("utf-8") == "0 ran\n", "only the one is repeated"
+
+
+def test_one_access_denied_from_uv_is_repeated(tmp_path: Path) -> None:
+    proc = stand_in(tmp_path, f"2 error: {ACCESS_DENIED}", "0 ran")()
+    assert (proc.returncode, proc.stderr.strip()) == (0, "ran")
+
+
+def test_a_second_access_denied_from_uv_is_reported(tmp_path: Path) -> None:
+    call = stand_in(tmp_path, f"2 error: {ACCESS_DENIED}", f"2 again: {ACCESS_DENIED}", "0 ran")
+    with pytest.raises(pytest.fail.Exception, match=r"uv exited 2 before doctor\.py ran: again"):
+        call()
+    assert (tmp_path / "plan.txt").read_text("utf-8") == "0 ran\n"
+
+
+def test_a_script_that_started_and_failed_is_not_repeated(tmp_path: Path) -> None:
+    """`doctor.py` exits 1 for a missing tool, and a script's own refusal is no failure of uv."""
+    proc = stand_in(tmp_path, f"1 ran {ACCESS_DENIED}", "0 ran")()
+    assert proc.returncode == 1
+
+
+def test_a_script_without_the_audit_hook_is_still_reported(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="the audit hook did not run"):
+        stand_in(tmp_path, "0 quiet")()
 
 
 VARIANTS = ["copy", "symlink"]

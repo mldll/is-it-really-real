@@ -1,7 +1,7 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "pydantic>=2.7",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///

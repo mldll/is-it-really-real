@@ -46,6 +46,10 @@ SOURCE = {
 OPEN_FLAGS = ["--verdict", "SUPPORTED", "--confidence", "medium",
               "--verdict-sentence", "Two independent reports give the day."]  # fmt: skip
 Change = Callable[[dict[str, Any]], object]
+CASES = REPO_ROOT / "cases"
+# What the runs below checked: an item of such a run holds the same text.
+TAP_WATER, BRIDGE = ((CASES / name / "post.txt").read_text("utf-8")
+                     for name in ("claims-0001", "claims-0002"))  # fmt: skip
 
 
 def claims_item(
@@ -54,12 +58,19 @@ def claims_item(
     *,
     primary: bool = False,
     limits: list[str] | None = None,
+    text: str | None = None,
 ) -> dict[str, Any]:
+    """The example item; `text` (default: what a run of its expected verdict checked) is its
+    post's text, and its prompt quotes it."""
     data: dict[str, Any] = copy.deepcopy(json.loads(EXAMPLE.read_text("utf-8")))
     data["id"] = item_id
     data["split"] = item_id.split("-")[1]
     data["expected"]["verdict"] = expected
     data["known_limits"] = limits or []
+    if text is None:
+        text = BRIDGE if expected == "SUPPORTED" else TAP_WATER
+    data["post"]["text"] = text
+    data["prompt"] = f'Is this true? It was posted on social.example.net on 2 June 2026: "{text}"'
     if primary:
         data.update(kind="primary_source", factchecks=[], sources=[SOURCE])
     return data
@@ -178,7 +189,7 @@ def pilot(
         claims_item("bench-held-0101", "CONTRADICTED"),
         claims_item("bench-held-0102", "SUPPORTED", primary=True),
         claims_item("bench-held-0103", "SUPPORTED", primary=True, limits=["single-primary-source"]),
-        claims_item("bench-held-0104", "CONTRADICTED"),
+        claims_item("bench-held-0104", "CONTRADICTED", text=BRIDGE),
     ])  # fmt: skip
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
@@ -321,6 +332,87 @@ def test_a_run_of_the_other_mode_is_invalid(
     assert "claims-mode run" in picture.reason
     assert text.reason is not None
     assert "media-mode run" in text.reason
+
+
+# --- The run's text is its item's (M11-06) -----------------------------------------------------
+
+
+@pytest.mark.slow
+def test_a_run_of_another_text_is_an_error_of_its_item(
+    tmp_path: Path, claims_runs: dict[str, Path]
+) -> None:
+    """The bridge message under the tap-water item, by the rules and as an open run: neither a
+    `wrong` nor a `pass`."""
+    set_path = build_set(tmp_path / "cases", [
+        claims_item("bench-held-0101"), claims_item("bench-held-0102", text=TAP_WATER),
+        claims_item("bench-held-0103"),
+    ])  # fmt: skip
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    place(claims_runs["supported"], runs, "bench-held-0101")
+    place(claims_runs["open"], runs, "bench-held-0102")
+    place(claims_runs["contradicted"], runs, "bench-held-0103")
+    res = v3(labelled(set_path, (None, runs)))
+    other, own, right = res.items
+    assert (other.outcome, own.outcome, own.agent_outcome) == ("invalid",) * 3
+    assert other.reason == own.reason == "the run checked another text than the item's"
+    assert (other.verdict, own.verdict, right.outcome) == (None, None, "pass")
+    held = res.totals["run"]["claims"]["held"].rules.all
+    assert (held.scored, held.counts["invalid"], held.counts["wrong"]) == (1, 2, 0)
+
+
+POST_TEXT = (
+    "[account] 🚨Report: the “old” bridge\nreopened — 1,410,905 cars, 3.7% more than in 2025."
+)
+
+
+def checks(text: str, post: str = POST_TEXT) -> bool:
+    data = claims_item(text=post)
+    data["prompt"] = f'Is this true? It was posted on X on 5 May 2026: "{post}"'
+    return score_benchmark.checks_the_items_text(BenchItem.model_validate(data), text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        POST_TEXT,
+        POST_TEXT.replace("[account] ", ""),
+        'Report: the "old" bridge reopened - 1,410,905 cars, 3.7% more than in 2025\n',
+        f'"{POST_TEXT}"',
+        f'It was posted on X on 5 May 2026: "{POST_TEXT}"',
+        f'Is this true? It was posted on X on 5 May 2026: "{POST_TEXT}"',
+    ],
+    ids=["same", "no-placeholder", "plain-marks", "quoted", "with-the-date", "whole-prompt"],
+)
+def test_the_items_text_is_found_however_it_was_typed(text: str) -> None:
+    assert checks(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        POST_TEXT.replace("reopened", "closed"),
+        POST_TEXT.replace("3.7%", "37%"),
+        POST_TEXT.replace(" more than in 2025", ""),
+        POST_TEXT + " Share this!",
+        f"A page about it. {POST_TEXT}",
+        "Is this true? It was posted on X on 5 May 2026",
+        TAP_WATER,
+        "🚨",
+    ],
+    ids=["a-word", "a-figure", "cut-short", "longer", "a-page", "the-question", "other", "no-word"],
+)
+def test_another_text_is_not_the_items(text: str) -> None:
+    assert not checks(text)
+
+
+@pytest.mark.parametrize("name", [f"bench-dev-{n:04}" for n in range(10, 20)])
+def test_every_published_claims_item_is_found_in_its_text_and_its_prompt(name: str) -> None:
+    """The runs of the published pilot started from these prompts: an input copied from one is
+    still its item's text, so no published result changes."""
+    found = BenchItem.model_validate_json((CASES / name / "case.json").read_bytes())
+    assert score_benchmark.checks_the_items_text(found, found.post.text)
+    assert score_benchmark.checks_the_items_text(found, found.prompt)
 
 
 @pytest.mark.slow

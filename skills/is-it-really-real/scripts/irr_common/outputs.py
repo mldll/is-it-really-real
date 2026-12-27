@@ -222,8 +222,7 @@ def recorded_output(run: RunDir, path: str, sha256: str, schema: str) -> OutputR
 
 
 def _is_link(path: Path) -> bool:
-    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
-    return path.is_symlink() or bool(isjunction is not None and isjunction(path))
+    return path.is_symlink() or os.path.isjunction(path)
 
 
 def _read_envelope_bytes(run: RunDir, path: str) -> bytes | None:

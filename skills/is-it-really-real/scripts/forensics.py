@@ -1,10 +1,10 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "numpy>=1.26",
+#     "numpy>=2.3.2",
 #     "opencv-python-headless==4.14.0.94",
-#     "pillow>=10.3",
-#     "pydantic>=2.7",
+#     "pillow>=12.0",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///
@@ -568,13 +568,7 @@ def reusable(
 
 def available_cpus() -> int:
     """CPUs this process may use (the affinity mask where the platform has one)."""
-    counter = getattr(os, "process_cpu_count", None)  # Python 3.13+
-    if counter is not None:
-        return int(counter() or 1)
-    affinity = getattr(os, "sched_getaffinity", None)  # not on Windows or macOS
-    if affinity is not None:
-        return len(affinity(0))
-    return os.cpu_count() or 1
+    return os.process_cpu_count() or 1
 
 
 def default_jobs() -> int:

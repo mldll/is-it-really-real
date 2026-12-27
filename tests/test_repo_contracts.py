@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -423,3 +424,39 @@ def test_no_current_document_names_python_3_11() -> None:
             if re.search(r"(?<![\d.])3\.11(?![\d])", line)
         ]
     assert found == []
+
+
+# --- No code for a Python before 3.14, and tested lower bounds (M11-06) -------------------------
+
+
+def test_no_fallback_for_an_older_python_is_left() -> None:
+    """ADR-0037: type parameters are written as PEP 695 has them (ruff's UP046 and UP047 are on),
+    and what 3.14 always has is called directly."""
+    lint = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))["tool"]["ruff"]["lint"]
+    assert not {"UP046", "UP047"} & set(lint.get("ignore", []))
+    fallback = re.compile(
+        r"\bTypeVar\b|\bGeneric\[|getattr\([^)]*(?:is_?junction|process_cpu_count)"
+    )
+    for folder in (SKILL_DIR / "scripts", REPO_ROOT / "scripts" / "dev"):
+        for path in sorted(folder.rglob("*.py")):
+            assert not fallback.search(path.read_text("utf-8")), path.name
+
+
+def test_every_script_header_has_the_project_s_lower_bounds() -> None:
+    """`uv sync --resolution lowest-direct` tests the bounds of `pyproject.toml`
+    (`docs/TESTING.md`, "Dependency versions"); a header must not promise less."""
+    project = set(
+        tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))["project"]["dependencies"]
+    )
+    scripts = sorted((SKILL_DIR / "scripts").glob("*.py"))
+    assert scripts
+    for script in scripts:
+        head = script.read_text("utf-8").split("# /// script\n", 1)[1].split("# ///\n", 1)[0]
+        header = tomllib.loads("".join(ln[2:] for ln in head.splitlines(keepends=True)))
+        assert set(header["dependencies"]) <= project, script.name
+
+
+def test_the_testing_document_names_the_lowest_versions_command() -> None:
+    assert "uv sync --resolution lowest-direct" in (REPO_ROOT / "docs" / "TESTING.md").read_text(
+        "utf-8"
+    )

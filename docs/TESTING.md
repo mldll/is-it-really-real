@@ -354,9 +354,10 @@ The script runs need each script's dependencies in the uv cache: `verify.sh` (fu
 Python version; every script header pins Python 3.14 (`requires-python = "==3.14.*"`,
 [ADR 0037](decisions/0037-one-python-version.md)), so uv picks 3.14 outside the repository too
 and one warm-up covers the offline runs.
-Offline with a cold cache the tests skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command. The same file checks the
-frontmatter against the Agent Skills specification (parsed with PyYAML, a dev dependency), the
-`metadata.internal` flag of the development skills, the commands in `SKILL.md` and
+Offline with a cold cache the tests skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command.
+Any other failure of uv before the script starts fails the test with uv's exit code and message. The
+same file checks the frontmatter against the Agent Skills specification (parsed with PyYAML, a dev
+dependency), the `metadata.internal` flag of the development skills, the commands in `SKILL.md` and
 `references/`, the files the CLI would leave out, and `docs/INSTALL.md`.
 
 ## Windows
@@ -375,17 +376,30 @@ The skill's scripts must run on native Windows
   Run time on the maintainer's machine (M9-02, 2026-12-19): 589 s with `-n auto` (12 workers),
   against 3479 s in one process a few commits earlier (M8-98); the longest single test takes
   about 2 minutes. The workflow's Chocolatey install takes about 35 s (M2-09).
-  An installed-folder test can fail there with "the audit hook did not run": the
-  script never started, probably because uv could not remove a file it had just written
-  (`Access is denied. (os error 5)`). In M10-90 one such test failed in three of four runs with
-  `-n auto`, each time for another script; uv's message was logged in two of them. Run the test
-  alone before reading it as a defect.
+  In an installed-folder test uv can fail there before the script starts, with `Access is denied.
+  (os error 5)`, probably because it could not remove a file it had just written (M10-90: about one
+  call in fifty under `-n auto`, each time for another script). `run_script` repeats such a call
+  once and reports a second failure.
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on
   Windows: fix the code.
 - Windows-only behaviour gets Windows-only tests (for example directory junctions in
   `tests/test_irr_common_rundir.py`), which run in the `windows` workflow.
+
+## Dependency versions
+
+The locked versions (`uv.lock`) are what `verify.sh` tests. The lower bounds in `pyproject.toml` and
+the script headers are versions the suite passes with too (M11-06: Python 3.14 needs newer ones than
+the first releases had). To check them after changing a bound, use a clone of its own, since the
+command rewrites `uv.lock` and the environment:
+
+```bash
+uv sync --resolution lowest-direct && uv run --no-sync pytest -q -n auto
+```
+
+The command takes the lowest versions of the development tools too; `ruff` and `mypy` are run in
+their locked versions only.
 
 ## Coverage targets
 
@@ -425,8 +439,9 @@ pipeline command, a case may place copies of `recorded/` files in the run before
 --mode claims` with the case's `input` text, claims with their spans, `skip add`, then the claims
 scripts, the evidence and the report as above (`cases/README.md`, "Claims cases"). `record_case.py`
 takes a claims run without `--fixture` and copies its cleaned text to `input.txt`; a run whose text
-came from a fetched page (`board.py input set`) is refused. `tests/test_claims_cases.py` checks what
-the two cases show, and that each recorded answer is, byte for byte, a page of the case's
+came from a fetched page (`board.py input set`) gets the page's address, the fetch output and the
+pointer instead, and the replay sets the text from the recorded page. `tests/test_claims_cases.py`
+checks what the two cases show, and that each recorded answer is, byte for byte, a page of the case's
 generator, so no third-party text is stored.
 
 **Recorded agent sessions (M6-04).** With `IRR_COMMAND_LOG=<file>` set, `irr_common.cli.run_main`

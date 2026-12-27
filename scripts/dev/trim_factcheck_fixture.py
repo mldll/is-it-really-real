@@ -1043,8 +1043,7 @@ def _identity() -> tuple[tuple[str, str], ...]:
     if os.environ.get("CI"):
         return ()
     values: list[tuple[str, str]] = []
-    # getuser raises OSError (3.13+), or KeyError or ImportError before, when no name is set
-    with contextlib.suppress(OSError, KeyError, ImportError):
+    with contextlib.suppress(OSError):  # getuser: no user name is set
         values.append(("local user name", getpass.getuser()))
     for name, kind in (("user.email", "git user.email"),):
         try:

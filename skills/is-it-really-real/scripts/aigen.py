@@ -1,10 +1,10 @@
 # /// script
 # requires-python = "==3.14.*"
 # dependencies = [
-#     "numpy>=1.26",
+#     "numpy>=2.3.2",
 #     "opencv-python-headless==4.14.0.94",
-#     "pillow>=10.3",
-#     "pydantic>=2.7",
+#     "pillow>=12.0",
+#     "pydantic>=2.12.2",
 #     "tldextract==5.4.0",
 # ]
 # ///

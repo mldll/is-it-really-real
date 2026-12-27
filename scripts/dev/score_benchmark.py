@@ -41,7 +41,9 @@ One unlabelled `--runs` holding no open run writes `irr.benchmark/1` exactly as 
 stays reproducible); any other input writes `irr.benchmark/2`.
 
 **Claims items** (task M9-10, ADR-0036 section 9). A set may list items of both modes; a run must
-be of its item's mode, else it is `invalid`. A claims run has the same outcomes on its three
+be of its item's mode, else it is `invalid`; so is a claims run that checked another text than its
+item's (M11-06): the run's input holds other words than the post's text, alone or with the words of
+the prompt around it (`checks_the_items_text`). A claims run has the same outcomes on its three
 verdicts, by the rules and, when open, by the agent (its nearest). A set that lists a claims item
 writes `irr.benchmark/3`: as `/2`, with each row's `mode` and `sources`, and the totals and misses
 of each mode apart, since a score on pictures and one on texts measure different things and are
@@ -67,6 +69,7 @@ import argparse
 import math
 import re
 import sys
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -93,6 +96,7 @@ from bench_case import (  # noqa: E402 - after the sys.path setup
     check_set,
 )
 from irr_common import outputs  # noqa: E402 - after the sys.path setup
+from irr_common.board_evidence import read_input_text  # noqa: E402 - after the sys.path setup
 from irr_common.board_store import (  # noqa: E402 - after the sys.path setup
     BOARD_FILE,
     load_board_snapshot,
@@ -134,6 +138,7 @@ COMMIT_TXT = "skill-commit.txt"
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 Z95 = 1.959963984540054  # the 97.5th percentile of the standard normal distribution
 DIGITS = 4
+ACCOUNT = "[account]"  # stands for a handle or a private name in an item's text
 
 Outcome = Literal["pass", "pass_also", "miss", "wrong", "invalid", "not_run"]
 OUTCOMES: tuple[Outcome, ...] = ("pass", "pass_also", "miss", "wrong", "invalid", "not_run")
@@ -502,6 +507,30 @@ def _posix_after(reason: str, name: str) -> str:
     return pattern.sub(lambda m: m.group(0).replace("\\", "/"), reason)
 
 
+def _words(text: str) -> list[str]:
+    """The letters and digits of `text`, word by word, without case, spacing, punctuation,
+    pictographs and the placeholder `[account]`: an agent copies a text with other quotation
+    marks, line breaks or without an emoji, and it stays the same text."""
+    plain = unicodedata.normalize("NFKC", text.replace(ACCOUNT, " ")).casefold()
+    return re.findall(r"\w+", plain)
+
+
+def _holds(words: Sequence[str], part: Sequence[str]) -> bool:
+    size = len(part)
+    return any(words[i : i + size] == part for i in range(len(words) - size + 1))
+
+
+def checks_the_items_text(item: BenchItem, text: str) -> bool:
+    """Whether `text`, a claims run's input, is the text of `item`: the same words in the same
+    order as its `post.text`, alone or with words of the item's `prompt` around them (a run
+    starts from the prompt, and an agent may save it whole). A text cut short, a changed word or
+    figure, and another item's text are not. It compares words, never what they mean."""
+    given, wanted = _words(text), _words(item.post.text)
+    if given == wanted:
+        return True
+    return _holds(given, wanted) and _holds(_words(item.prompt), given)
+
+
 def score_item(
     item: BenchItem, entries: Sequence[RunEntry]
 ) -> tuple[ItemOutcome, CurrentVerdict | None, list[str]]:
@@ -520,6 +549,10 @@ def score_item(
             refuse_claims_mode(current.board, "the item is a picture or a video")
         elif current.board.mode != "claims":
             raise ValueError("this is a media-mode run, and the item is a text (claims mode)")
+        else:
+            data = read_input_text(current.board, open_run(entry.path))
+            if not checks_the_items_text(item, data.decode("utf-8")):
+                raise ValueError("the run checked another text than the item's")
     except (IrrError, OSError, ValueError) as err:
         reason = str(err)
         # the longer form first: a relative path is a substring of the absolute one
