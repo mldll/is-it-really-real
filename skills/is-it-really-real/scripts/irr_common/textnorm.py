@@ -35,6 +35,7 @@ __all__ = [
     "quote_in_file",
     "quote_letters",
     "quote_places",
+    "spans_overlap",
     "text_words",
     "url_words",
 ]
@@ -158,6 +159,25 @@ def quote_places(text: str, quote: str) -> tuple[str, tuple[tuple[int, int], ...
     pieces = (normalize_text(piece) for piece in _BREAK_RE.sub("\n", text).split("\n"))
     marked = "\n".join(piece for piece in pieces if piece)
     return marked, tuple(_word_places(marked.replace("\n", " "), normalize_text(quote)))
+
+
+def spans_overlap(text: str, a: str, b: str) -> bool:
+    """Whether some occurrence of `a` in `text` shares a character with some occurrence of `b`,
+    each found as a quote is (`quote_in_bytes`: normalised, whole words). Words that only stand
+    next to each other share none. False when one of them does not occur; it compares places, not
+    what the words mean."""
+    haystack = normalize_text(text)
+    first = list(_word_places(haystack, normalize_text(a)))
+    second = list(_word_places(haystack, normalize_text(b)))
+    i = j = 0  # each list is in order, and its places have one length
+    while i < len(first) and j < len(second):
+        if first[i][0] < second[j][1] and second[j][0] < first[i][1]:
+            return True
+        if first[i][1] <= second[j][1]:
+            i += 1
+        else:
+            j += 1
+    return False
 
 
 # ADR-0025 section 3: route segments after which a path carries the requester's search words

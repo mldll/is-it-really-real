@@ -18,7 +18,7 @@ is left is the agent's Markdown; it is shown under the board's header, never as 
 import posixpath
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 from irr_common.evidence_model import HINT as EVIDENCE_HINT
 from irr_common.report_model import (
@@ -62,6 +62,7 @@ __all__ = [
     "evidence_lines",
     "missing_lines",
     "note_lines",
+    "page_link",
     "quotes_of",
     "render",
     "render_answer",
@@ -105,6 +106,26 @@ def autolink(url: str) -> str:
     if _CLEAN_URL.fullmatch(url) and not url.endswith("…"):  # a cut URL leads elsewhere
         return f"<{url}>"
     return escape(url)
+
+
+# Visible ASCII, as `fetch.py` records addresses, without the characters of a Markdown link or of
+# emphasis by stars. `_` stays: many ordinary addresses hold it, and an autolink shows it as it is.
+_PAGE_URL = re.compile(r"https?://[!-)+-Z\\^-~]+")
+_WWW = re.compile(r"(?i)(?<![a-z0-9])(www)\.")
+
+
+def page_link(url: str) -> str:
+    """A recorded page address as an autolink when it is plain (`_CLEAN_URL` and `_PAGE_URL`), else
+    as escaped text (M11-05). An address with an entity (`&#47;`) is not plain: GitHub decodes it
+    inside an autolink, so the link would lead to another address than the recorded one.
+
+    The text holds no part that GitHub links by itself either: a `www.` after `_`, which `escape`
+    leaves alone, is escaped, and `@` is set as code, since GitHub links a mail address also when
+    its `@` is escaped. `~` is escaped too, since a pair of them strikes the text through."""
+    if _CLEAN_URL.fullmatch(url) and _PAGE_URL.fullmatch(url) and not _ENTITY.search(url):
+        return f"<{url}>"
+    text = _WWW.sub(r"\1\\.", escape(url)).replace("~", "\\~")
+    return re.sub("@+", r"`\g<0>`", text)
 
 
 def _file_link(path: str, base: str) -> str:
@@ -391,13 +412,15 @@ def _tags(e: EvidenceRow) -> str:
 
 
 def evidence_lines(
-    rows: list[EvidenceRow],
+    rows: Sequence[EvidenceRow],
     base: str,
     heading: str = "6. Evidence",
     withdrawn: str = WITHDRAWN_SENTENCE,
+    pages: Mapping[str, str] | None = None,
 ) -> list[str]:
     """The evidence section of either mode: the table, each item's reason, quote and cited row,
-    and the withdrawn items under the sentence `withdrawn`."""
+    and the withdrawn items under the sentence `withdrawn`. `pages` (claims mode, M11-05) gives the
+    address of an item's page by its ID, shown under the quote."""
     lines = [f"## {heading}", ""]
     if not rows:
         return [*lines, "No evidence item is on the board."]
@@ -417,6 +440,10 @@ def evidence_lines(
         lines += [f"{e.id}, why (the agent's words): {escape(e.why.text)}", ""]
         if e.quote is not None:
             lines += [f"{e.id}, quote (untrusted page text):", "", _quote(e.quote.text), ""]
+        address = (pages or {}).get(e.id)
+        if address is not None:
+            of = "page" if e.withdrawn is None else "page of the withdrawn item"
+            lines += [f"{e.id}, {of} (untrusted address): {page_link(address)}", ""]
         if e.match is not None:
             m = e.match
             line = f"{e.id}, cited row {m.candidate}: class {m.match_class}"

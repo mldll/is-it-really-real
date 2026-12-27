@@ -65,6 +65,7 @@ __all__ = [
     "TimelineCopy",
     "TimelineError",
     "UncitedTag",
+    "UndecidedReason",
     "UntimedCopy",
     "Verdict",
     "VerdictReport",
@@ -454,6 +455,15 @@ def order_scores(scores: Mapping[str, TargetScore]) -> RankResult:
 
 IntegrityStatus = Literal["CONFLICT", "AI_GENERATED", "MANIPULATED", "AUTHENTIC_CAPTURE", "UNKNOWN"]
 ClaimStatus = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
+# Which condition keeps a claims-mode claim `UNVERIFIED` (`board_rules_claims.Undecided`, M11-05).
+UndecidedReason = Literal[
+    "unknown_tags",  # a predicate error: what an item shows is unknown (11.6, step 0 of 8.3)
+    "no_source",  # nothing the rules count stands for the claim or against it
+    "weight",  # the score does not reach T, or -T
+    "one_source",  # one canonical origin where two are needed
+    "no_comparison",  # no readable text comparison holds every page counted (`comparison_gap`)
+    "against",  # without the gate items against the claim it would be `SUPPORTED`
+]
 Verdict = Literal["AUTHENTIC", "OUT_OF_CONTEXT", "MANIPULATED", "AI_GENERATED", "UNVERIFIED"]
 # The verdicts of claims mode (ADR-0036 section 3, EVIDENCE-RULES 11.6).
 ClaimsVerdict = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
@@ -819,6 +829,8 @@ class _Check:
     holds: bool
     uses: tuple[GateUse, ...] = ()
     missing: tuple[str, ...] = ()
+    # Claims mode: the condition each entry of `missing` is about (`board_rules_claims.Condition`).
+    failed: tuple[str, ...] = ()
 
 
 def _ids(items: Iterable[Evidence]) -> list[str]:

@@ -686,8 +686,11 @@ def test_m10_06_the_strict_answer_of_a_text() -> None:
     for phrase in (
         "In a strict run the only addition to `report/answer.md` is the link of each source the "
         "report cites: the page of each item listed for a claim, withdrawn items left out",
-        "`final_url` in the fetch record",
-        'no line "Outside this check"',
+        'Take its address from `report/report.md`, "Evidence" (`page` in `report.json`); where it '
+        "is no link there, name the site instead",
+        "Keep the line that says why a claim is undecided, or that it rests on an office; it "
+        "counts as one line with its claim",
+        'No line "Outside this check"',
         "eight lines, or two per claim when there are more than four claims",
     ):
         assert phrase in answer, phrase

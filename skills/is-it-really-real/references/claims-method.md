@@ -143,6 +143,12 @@ search for a private person to find out more. The report prints the words you sk
 `private`: there it gives only the entry's ID. `board.json` keeps the words, so still choose a
 span without the person's name ("emptied the pharmacy, I saw him").
 
+**Private words are never a claim too.** `claim add` refuses a span that shares words with a
+`private` entry, and `skip add --reason private` one that shares words with a claim (exit 2). A claim
+cannot be removed, so record the private statements first; if a claim already covers one, start a
+new run without that claim. The board compares the places of the words, not their meaning: do not
+make the claim in other words.
+
 Go on when every statement of the text is a claim or is skipped. A bare exclamation ("BREAKING",
 "share this") states nothing and needs neither. The board does not check that you missed none.
 

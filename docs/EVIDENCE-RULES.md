@@ -1436,12 +1436,23 @@ words of the input, at most 500 characters, found in `input/text.txt` as a `read
 span is not in the input"). A claim the text implies cites the sentence that implies it. Media
 mode refuses `--span`.
 
+A claim whose span overlaps that of a not-checked entry with the reason `private` (11.3) is refused
+(exit 2; ADR-0039 section 5, M11-05). Two spans **overlap** when some occurrence of one in
+`input/text.txt` shares a character with some occurrence of the other, both found as above; spans
+that only stand side by side do not. The message names the entry by its ID and repeats none of its
+words.
+
 ### 11.3 Not checked
 
 Opinions, predictions, claims about a private person and other statements the run does not check
 are recorded with `board.py skip add --span SPAN --reason opinion|prediction|private|other` as
 `not_checked` entries `N1`, `N2`, ...; the span rule of 11.2 applies. They are listed by `show`
 and `rank` and decide nothing.
+
+A `private` entry whose span overlaps (11.2) a claim's is refused too (exit 2; ADR-0039 section 5,
+M11-05): a claim cannot be removed, so a new run without that claim is needed. Entries with another
+reason may overlap a claim. Both refusals apply when a claim or an entry is added: `check` reports no
+overlap, and a board that already holds one is read as before.
 
 ### 11.4 Targets and items
 

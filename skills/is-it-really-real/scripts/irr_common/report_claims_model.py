@@ -23,7 +23,7 @@ from pydantic import (
 )
 
 from irr_common.board_model import Direction, NotCheckedReason
-from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Confidence
+from irr_common.board_rules import ClaimStatus, ClaimsVerdict, Confidence, UndecidedReason
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.networks_model import NetworkSource
 from irr_common.report_model import (
@@ -40,6 +40,7 @@ __all__ = [
     "ClaimItem",
     "ClaimsAgentVerdict",
     "ClaimsClaimRow",
+    "ClaimsEvidenceRow",
     "ClaimsReportResult",
     "ClaimsVerdictSection",
     "InputSection",
@@ -47,6 +48,7 @@ __all__ = [
     "NetworkRow",
     "NotCheckedRow",
     "TextSearchRow",
+    "UndecidedBy",
 ]
 
 
@@ -125,13 +127,24 @@ class ClaimItem(BaseModel):
     withdrawn: bool
 
 
+class UndecidedBy(BaseModel):
+    """The first condition of the rules that an `UNVERIFIED` claim fails, for the status its
+    evidence leans to (`board_rules_claims.Undecided`, M11-05)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    reason: UndecidedReason
+    direction: Direction
+
+
 class ClaimsClaimRow(BaseModel):
     """One claim: its words (the agent's), its span of the checked text (untrusted), its status by
     the rules, the origins that count for and against it (independent sources after merges, less
     those the rules leave out; a status needs two, or one fact-checker's rating against it) and
     the items that cite it. `office_alone`: the statistics offices' records without which the
     rules do not support the claim (EVIDENCE-RULES 11.6, M11-01), and `office_sole`, whether they
-    are its only evidence with weight, from one office; both absent when there is none."""
+    are its only evidence with weight, from one office; both absent when there is none.
+    `undecided`: why an `UNVERIFIED` claim is so, absent for any other (M11-05)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -145,15 +158,28 @@ class ClaimsClaimRow(BaseModel):
     items: list[ClaimItem]
     office_alone: list[str] = Field(default_factory=list)
     office_sole: bool = False
+    undecided: UndecidedBy | None = None
 
     @model_serializer(mode="wrap")
-    def _without_no_office(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """A claim that rests on no office alone reads as it did before the field existed."""
+    def _without_absent_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A decided claim that rests on no office alone reads as it did before the fields
+        existed."""
         data: dict[str, Any] = handler(self)
         if not self.office_alone:
             data.pop("office_alone", None)
             data.pop("office_sole", None)
+        if self.undecided is None:
+            data.pop("undecided", None)
         return data
+
+
+class ClaimsEvidenceRow(EvidenceRow):
+    """An evidence item of a claims run, with `page`: the address the page it quotes or cites was
+    fetched from (`final_url` of the fetch record; untrusted, cut like other addresses), None for
+    an item that cites no fetched page (M11-05). A withdrawn item keeps it here; an answer leaves
+    it out. It says where the words were read, not that they are true."""
+
+    page: UntrustedText | None = None
 
 
 class NotCheckedRow(BaseModel):
@@ -244,7 +270,7 @@ class ClaimsReportResult(BaseModel):
     not_checked: list[NotCheckedRow]
     network_sources: list[NetworkRow]
     network_origins: list[NetworkOriginRow]
-    evidence: list[EvidenceRow]
+    evidence: list[ClaimsEvidenceRow]
     text_searches: list[TextSearchRow]
     why: WhySection
     missing: list[MissingRow]

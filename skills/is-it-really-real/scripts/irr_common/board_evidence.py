@@ -76,6 +76,7 @@ from irr_common.board_model import (
     Evidence,
     EvidenceKind,
     GateTag,
+    NotCheckedReason,
     OriginMerge,
     clamp_text,
     format_validation_error,
@@ -122,6 +123,7 @@ from irr_common.textnorm import (
     quote_echoes_url,
     quote_in_bytes,
     quote_letters,
+    spans_overlap,
 )
 from irr_common.urlforms import plain_host
 
@@ -149,6 +151,7 @@ __all__ = [
     "check_merge_source",
     "check_one_family",
     "check_pointer",
+    "check_private_overlap",
     "check_quote",
     "check_span",
     "claim_mode_problem",
@@ -1361,6 +1364,38 @@ def check_span(board: Board, run: RunDir, span: str) -> None:
             f"the span is not in the input: {_shown_text(span, 120)}",
             hint="copy the words verbatim from input/text.txt (board.py show)",
         )
+
+
+def check_private_overlap(
+    board: Board, run: RunDir, span: str, *, reason: NotCheckedReason | None = None
+) -> None:
+    """Refuse (BadInputError, exit 2) a statement about a private person that would be a claim at
+    the same time (ADR-0039 section 5, M11-05): the `span` of a new claim (`reason` None) that
+    overlaps a not-checked entry with the reason `private`, or the span of a new `private` entry
+    that overlaps a claim's (`textnorm.spans_overlap`, in the input text). Any other reason passes.
+    The messages name the entries and claims by ID and repeat no word of the statement. It compares
+    the words' places only: a claim that says the same in the words of another sentence passes."""
+    if reason is None:
+        placed = [(n.id, n.span) for n in board.not_checked if n.reason == "private"]
+    elif reason == "private":
+        placed = [(c.id, c.span) for c in board.claims if c.span is not None]
+    else:
+        return
+    if not placed:
+        return
+    text = read_input_text(board, run).decode("utf-8-sig")
+    shared = ", ".join(i for i, other in placed if spans_overlap(text, span, other))
+    if not shared:
+        return
+    if reason is None:
+        raise BadInputError(
+            f"--span overlaps {shared}, not checked as private: such words are never a claim",
+            hint="leave this claim out; a claim about something else cites words outside the entry",
+        )
+    raise BadInputError(
+        f"--span overlaps the span of {shared}: words that are private are never a claim",
+        hint="start a new run without that claim, since a claim cannot be removed",
+    )
 
 
 def _check_strength(strength: float, kind: str) -> tuple[float, float | None, list[str]]:
