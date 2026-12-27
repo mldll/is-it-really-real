@@ -14,7 +14,13 @@ from irr_common.board_evidence import open_redirect, redirect_finals
 from irr_common.factcheck_rules import publisher_for
 from irr_common.http import HttpClient
 from irr_common.offices import office_for
-from irr_common.origin import archived_url, domain_origin, network_of_url
+from irr_common.origin import (
+    archived_url,
+    domain_origin,
+    hidden_service,
+    named_site,
+    network_of_url,
+)
 from irr_common.urlforms import ascii_url
 
 from tests.conftest import record_fetch
@@ -88,6 +94,9 @@ def page_and_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str], page: str,
             id="encoded-m-in-ukgwa",
         ),
         pytest.param(f"{TEXT}{WAYBACK}/web/2026/https://b.org/../../../{A}/{T}", id="dots-in-m"),
+        pytest.param(
+            f"{JINA}{WAYBACK}/web/2026/https://b.org/.%09./.%09./.%09./{A}", id="tabs-in-dots"
+        ),
     ],
 )
 def test_a_copy_does_not_get_another_sites_origin(
@@ -195,6 +204,22 @@ def test_a_redirect_onto_a_copy_that_hides_its_site_still_makes_a_hub(
 def test_a_translated_copy_that_hides_its_site_once_decoded_names_none(tail: str) -> None:
     """ADR-0038 section 5: `_x_tr_hp` says that `anfair.co.uk` is not the whole name."""
     assert domain_origin(f"{JINA}https://anfair-co-uk.translate.goog/{tail}") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{TEXT}https://a.org%EF%BC%8F.b.org/x/{T}",
+        f"{TEXT}https://a.org%E2%84%80.b.org/x/{T}",
+        f"{JINA}https://a.org\uff0f.b.org/x",
+        f"{UKGWA}{WAYBACK}/web/2026/https://a.org\uff1f.b.org/x",
+        f"{JINA}https://[a.org/x",
+    ],
+)
+def test_a_host_no_url_parser_accepts_names_no_site(url: str) -> None:
+    """Fourth audit: such a host crashed `check` and `verdict` of the whole run."""
+    assert domain_origin(url) is None
+    assert named_site(url) == hidden_service(url)
 
 
 # Attacks that held

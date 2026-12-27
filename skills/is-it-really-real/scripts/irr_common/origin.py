@@ -533,7 +533,11 @@ def _reads_one_way(url: str) -> bool:
     in its parameters (Arquivo.pt's extracted text, translate.goog) and percent-decoding it, once
     or more, gives another site or none: an encoded `&m=` or `&_x_tr_hp=` is no parameter as
     written."""
-    if _DOT_SEGMENT_RE.search(_unquoted(urlsplit(url).path)):
+    try:
+        path = _unquoted(urlsplit(url).path)
+    except ValueError:
+        return False  # a character of the host that reads as a delimiter once normalised (U+FF0F)
+    if _DOT_SEGMENT_RE.search(re.sub(r"[\t\r\n]", "", path)):  # a URL parser drops these three
         return False
     found, inner = _archive_host(url), _capture(url)
     if found is None or inner is None or found[0] not in ("arquivo-text", "translate"):
