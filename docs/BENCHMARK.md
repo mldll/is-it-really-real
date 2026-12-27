@@ -180,8 +180,9 @@ An item can also be a text (claims mode, [ADR-0036](decisions/0036-claims-mode.m
 - **A run must be of its item's mode.** A media run of a claims item, or the reverse, is `invalid`.
 - **A run must check its item's text** (M11-06). A run whose input holds other words than the post's
   text (another item's text, a text cut short, a whole fetched page) is `invalid`. Case, spacing,
-  punctuation and emoji do not count, nor does the placeholder `[account]`, and the words of the
-  prompt may stand around the text, since a run starts from the prompt.
+  emoji, the placeholder `[account]` and punctuation do not count, except currency signs, `%`, and
+  the signs before and inside a figure. The words of the prompt may stand around the text, since a
+  run starts from the prompt.
 - **Never added together.** A set may list items of both modes, and one call scores them. The output
   is then `irr.benchmark/3`: as `irr.benchmark/2`, with each row's `mode` and `sources`, and the
   totals and misses of each mode apart. `disagreements` and `spread` are per item and cover both. A

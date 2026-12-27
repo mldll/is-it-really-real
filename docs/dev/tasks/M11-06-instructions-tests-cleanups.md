@@ -56,7 +56,8 @@ The root `README.md`; new rules; other wording of the method.
 ## Decisions
 
 - **What counts as the item's text** (`score_benchmark.checks_the_items_text`). The run's input is compared with the item's
-  `post.text` word by word: case, spacing, punctuation, emoji and the placeholder `[account]` do not count. Words of the item's
+  `post.text` word by word, both cleaned as `board.py` cleans an input: case, spacing, emoji, the placeholder `[account]` and
+  punctuation do not count, except currency signs, `%`, and the signs before and inside a figure. Words of the item's
   prompt may stand around the text, because a run starts from the prompt and the method says to save the text whole. Everything
   else (a changed word or figure, a text cut short, a fetched page, another item's text) is `invalid` with the reason "the run
   checked another text than the item's". `docs/BENCHMARK.md` says so.
@@ -94,3 +95,7 @@ The root `README.md`; new rules; other wording of the method.
   test runs only there).
 - By M11-90: the runs of the claims pilot are on the maintainer's machine. Scoring them again with the new check should
   give the published table; every item's own text and prompt pass it (`tests/test_score_benchmark_claims.py`).
+- By the close of M11: the method's example of a quote in single quotes (`--quote '... "..." ...'`) was not run in Windows
+  PowerShell 5.1, which may drop the inner double quotes (the board then refuses the quote, so no wrong quote is stored).
+- By the close of M11: nothing requires that the prompt of a claims item holds its `post.text` (`bench_case.py`); a run started from
+  a prompt that shortens the text would be `invalid`. A test checks the committed items.

@@ -18,6 +18,7 @@ import pytest
 import run_case
 import score_benchmark
 from bench_case import CLAIMS_KINDS, CLAIMS_KNOWN_LIMITS, BenchItem
+from irr_common.board_input import clean_input_text
 from pydantic import ValidationError
 from score_benchmark import BenchmarkResult3
 
@@ -406,13 +407,64 @@ def test_another_text_is_not_the_items(text: str) -> None:
     assert not checks(text)
 
 
-@pytest.mark.parametrize("name", [f"bench-dev-{n:04}" for n in range(10, 20)])
-def test_every_published_claims_item_is_found_in_its_text_and_its_prompt(name: str) -> None:
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        ("The fine was $5 million.", "The fine was €5 million."),
+        ("Prices fell: -3.7% in May", "Prices fell: +3.7% in May"),
+        ("Prices fell: -3.7% in May", "Prices fell: 3.7% in May"),
+        ("Up 37% in May", "Up 37 in May"),
+        ("It rose 3.7 points", "It rose 3-7 points"),
+        ("राम की किताब", "राम का किताब"),
+    ],
+    ids=["currency", "sign", "no-sign", "per-cent", "decimal", "vowel-sign"],
+)
+def test_a_changed_sign_unit_or_vowel_is_another_text(post: str, text: str) -> None:
+    assert not checks(text, post)
+
+
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        ("Acme™ opens 1\ufe0f\u20e3 shop", "Acme opens shop"),
+        ("Prices fell \u22123.7 % in 2025\u20132026", "Prices fell -3.7% in 2025-2026"),
+    ],
+    ids=["symbols", "dashes"],
+)
+def test_a_symbol_left_out_or_another_dash_is_the_same_text(post: str, text: str) -> None:
+    assert checks(text, post)
+
+
+@pytest.mark.parametrize(
+    "post",
+    ["این می\u200cشود", "impor\u00adtant news", "zero\u200bwidth", "a\u2028new line\tand a tab"],
+    ids=["non-joiner", "soft-hyphen", "zero-width-space", "line-separator"],
+)
+def test_the_text_is_compared_as_the_board_cleans_it(post: str) -> None:
+    """`board.py init` removes invisible characters from the input; the item keeps them."""
+    prompt = f'Is this true? It was posted on X on 5 May 2026: "{post}"'
+    for given in (post, prompt):
+        cleaned = clean_input_text(given.encode("utf-8"), "text.txt").decode("utf-8")
+        assert checks(cleaned, post)
+
+
+CLAIMS_ITEMS = sorted(
+    p for p in CASES.glob("bench-*/case.json") if '"mode": "claims"' in p.read_text("utf-8")
+)
+
+
+def test_the_published_claims_items_are_all_here() -> None:
+    assert len(CLAIMS_ITEMS) >= 10
+
+
+@pytest.mark.parametrize("path", CLAIMS_ITEMS, ids=lambda p: p.parent.name)
+def test_every_published_claims_item_is_found_in_its_text_and_its_prompt(path: Path) -> None:
     """The runs of the published pilot started from these prompts: an input copied from one is
-    still its item's text, so no published result changes."""
-    found = BenchItem.model_validate_json((CASES / name / "case.json").read_bytes())
-    assert score_benchmark.checks_the_items_text(found, found.post.text)
-    assert score_benchmark.checks_the_items_text(found, found.prompt)
+    still its item's text, so the check refuses none of them."""
+    found = BenchItem.model_validate_json(path.read_bytes())
+    for given in (found.post.text, found.prompt):
+        cleaned = clean_input_text(given.encode("utf-8"), "text.txt").decode("utf-8")
+        assert score_benchmark.checks_the_items_text(found, cleaned)
 
 
 @pytest.mark.slow

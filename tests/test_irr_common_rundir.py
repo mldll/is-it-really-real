@@ -274,7 +274,7 @@ def test_resolve_inside_nul_byte_is_bad_input_when_resolve_does_not_raise(
 @needs_symlinks
 def test_resolve_inside_symlink_loop_is_not_an_internal_error(run: RunDir) -> None:
     (run.path / "loop").symlink_to(run.path / "loop")
-    # Python 3.11/3.12 raise on loops (mapped to BadInputError); 3.13+ resolves them silently.
+    # A loop may be resolved silently or refused by the platform; both are fine.
     try:
         resolved = run.resolve_inside("loop/x")
     except BadInputError as err:

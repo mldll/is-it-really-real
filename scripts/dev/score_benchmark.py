@@ -125,6 +125,7 @@ from irr_common.report_model import (  # noqa: E402 - after the sys.path setup
 )
 from irr_common.report_model import SCHEMA as REPORT_SCHEMA  # noqa: E402 - after the sys.path setup
 from irr_common.rundir import RunDir  # noqa: E402 - after the sys.path setup
+from irr_common.untrusted import strip_invisible  # noqa: E402 - after the sys.path setup
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError  # noqa: E402 - after the sys.path setup
 
 SCHEMA = "irr.benchmark/1"
@@ -139,6 +140,8 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 Z95 = 1.959963984540054  # the 97.5th percentile of the standard normal distribution
 DIGITS = 4
 ACCOUNT = "[account]"  # stands for a handle or a private name in an item's text
+KEYCAP_RE = re.compile("[0-9#*]\ufe0f?\u20e3")  # an emoji made of a digit
+DASHES = {0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2212: "-"}
 
 Outcome = Literal["pass", "pass_also", "miss", "wrong", "invalid", "not_run"]
 OUTCOMES: tuple[Outcome, ...] = ("pass", "pass_also", "miss", "wrong", "invalid", "not_run")
@@ -508,11 +511,25 @@ def _posix_after(reason: str, name: str) -> str:
 
 
 def _words(text: str) -> list[str]:
-    """The letters and digits of `text`, word by word, without case, spacing, punctuation,
-    pictographs and the placeholder `[account]`: an agent copies a text with other quotation
-    marks, line breaks or without an emoji, and it stays the same text."""
-    plain = unicodedata.normalize("NFKC", text.replace(ACCOUNT, " ")).casefold()
-    return re.findall(r"\w+", plain)
+    """The words, figures, currency signs and per cent signs of `text`, in order, without case,
+    spacing, other punctuation, pictographs and the placeholder `[account]`: an agent copies a
+    text with other quotation marks, line breaks or without an emoji, and it stays the same text.
+    A sign before a figure and the marks inside one (`-3.7`, `10-12`) count, and so do combining
+    marks (vowel signs). Invisible characters go first, as `board.py` removes them from an input."""
+    plain = strip_invisible(text.replace(ACCOUNT, " "), multiline=True)
+    plain = KEYCAP_RE.sub(" ", plain)
+    plain = "".join(" " if unicodedata.category(ch) == "So" else ch for ch in plain)
+    plain = unicodedata.normalize("NFKC", plain).casefold().translate(DASHES)
+    kinds = ["", *(unicodedata.category(ch) for ch in plain), ""]
+    out: list[str] = []
+    for ch, before, kind, after in zip(plain, kinds, kinds[1:], kinds[2:], strict=False):
+        sign = ch in "+-" and before[:1] not in ("L", "M", "N") and after in ("Nd", "Sc")
+        inside = ch in ".,:/-" and before == after == "Nd"
+        if kind[:1] in ("L", "M", "N") or sign or inside:
+            out.append(ch)
+        else:
+            out.append(f" {ch} " if kind == "Sc" or ch == "%" else " ")
+    return "".join(out).split()
 
 
 def _holds(words: Sequence[str], part: Sequence[str]) -> bool:
