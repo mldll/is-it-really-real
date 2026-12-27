@@ -115,16 +115,17 @@ _WWW = re.compile(r"(?i)(?<![a-z0-9])(www)\.")
 
 
 def page_link(url: str) -> str:
-    """A recorded page address as an autolink when it is plain (`autolink`, and `_PAGE_URL`), else
+    """A recorded page address as an autolink when it is plain (`_CLEAN_URL` and `_PAGE_URL`), else
     as escaped text (M11-05). An address with an entity (`&#47;`) is not plain: GitHub decodes it
     inside an autolink, so the link would lead to another address than the recorded one.
 
     The text holds no part that GitHub links by itself either: a `www.` after `_`, which `escape`
     leaves alone, is escaped, and `@` is set as code, since GitHub links a mail address also when
-    its `@` is escaped."""
-    if _PAGE_URL.fullmatch(url) and not _ENTITY.search(url):
-        return autolink(url)
-    return _WWW.sub(r"\1\\.", escape(url)).replace("@", "`@`")
+    its `@` is escaped. `~` is escaped too, since a pair of them strikes the text through."""
+    if _CLEAN_URL.fullmatch(url) and _PAGE_URL.fullmatch(url) and not _ENTITY.search(url):
+        return f"<{url}>"
+    text = _WWW.sub(r"\1\\.", escape(url)).replace("~", "\\~")
+    return re.sub("@+", r"`\g<0>`", text)
 
 
 def _file_link(path: str, base: str) -> str:

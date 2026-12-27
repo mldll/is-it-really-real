@@ -181,6 +181,9 @@ def test_page_link_text_holds_nothing_github_links_by_itself() -> None:
     the latter also with `\\@`; not `www\\.`, nor an `@` in a code span."""
     shown = page_link("https://a.org/[x]_WWW.evil.example.net/a@evil.example.net")
     assert shown == "https\\://a.org/\\[x\\]\\_WWW\\.evil.example.net/a`@`evil.example.net"
+    # Also where a character that `autolink` refuses, not one of Markdown, makes it text.
+    assert page_link("https://a.org/it's_www.b.org") == "https\\://a.org/it's\\_www\\.b.org"
+    assert page_link("https://a.org/o'b@@b.org/~x~") == "https\\://a.org/o'b`@@`b.org/\\~x\\~"
 
 
 def test_a_withdrawn_items_address_is_marked_and_not_in_the_answer(

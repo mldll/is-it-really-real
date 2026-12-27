@@ -368,8 +368,15 @@ def test_every_undecided_claim_has_one_true_reason(seed: int) -> None:
 
 @pytest.mark.parametrize(
     "tail",
-    ["&#47;_www.evil.example.net", "[x]_www.evil.example.net/p", "*_WWW.evil.example.net"],
-    ids=["entity", "brackets", "star"],
+    [
+        "&#47;_www.evil.example.net",
+        "[x]_www.evil.example.net/p",
+        "*_WWW.evil.example.net",
+        "it's_www.evil.example.net",
+        "a|_www.evil.example.net",
+        "o'brien@evil.example.net",
+    ],
+    ids=["entity", "brackets", "star", "apostrophe", "pipe", "mail"],
 )
 def test_an_address_shown_as_text_holds_no_bare_link(tail: str) -> None:
     """M11-05, criterion 1 (an address with Markdown is "shown as escaped, cut text and never as a
@@ -379,3 +386,4 @@ def test_an_address_shown_as_text_holds_no_bare_link(tail: str) -> None:
     shown = page_link(f"https://a.org/{tail}")
     assert not shown.startswith("<")
     assert not re.search(r"(?i)(?<![a-z0-9])www\.", shown), shown
+    assert "@" not in re.sub(r"`@+`", "", shown), shown  # GitHub links a mail address too
