@@ -520,8 +520,8 @@ def _words(text: str) -> list[str]:
     Invisible characters go first, as `board.py` removes them from an input."""
     plain = strip_invisible(text.replace(ACCOUNT, " "), multiline=True)
     plain = KEYCAP_RE.sub(" ", plain)
-    # Pictographs, and accents typed alone (an acute accent for an apostrophe), which NFKC would turn
-    # into combining marks.
+    # Pictographs, and accents typed alone (an acute accent for an apostrophe), which NFKC would
+    # turn into combining marks.
     plain = "".join(" " if unicodedata.category(ch) in ("So", "Sk") else ch for ch in plain)
     plain = unicodedata.normalize("NFKC", plain).casefold().translate(DASHES)
     kinds = ["", *(unicodedata.category(ch) for ch in plain), ""]
