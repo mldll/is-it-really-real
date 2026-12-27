@@ -449,10 +449,12 @@ value.
      documented, also without the last `/`; ADR-0039 section 3, M11-03); an address of the UK
      Government Web Archive's captures, of Arquivo.pt's extracted text or of Jina Reader whose
      inner address cannot be read or that names two (`m=` repeated, in any letter case) (M11-03).
-     On these three only a plainly written address is read: with `http`, `https` or no scheme, a
-     dotted host without user info, `\` or percent-encoding, no `.` or `..` segment in the
-     service's own path (the client resolves it before it asks), and, for the UK archive and Jina
-     Reader, the same origin once percent-decoded; and
+     On these three only a plainly written address is read, since the service gets it as text: at
+     every level inside, `http`, `https` or no scheme and a dotted host without user info, `\` or
+     percent-encoding; no `.` or `..` segment in the service's own path (which holds the inner
+     address on the UK archive and Jina Reader; the client resolves it before it asks); and an
+     innermost address that is not another page of a listed archive or of `google.com`, which could
+     be a copy in another spelling; and
      a capture nested more than 8 levels deep, whose archived site is not reached. The agent cites
      the long form or a Wayback capture
      instead. The Wayback Machine's own pages stay `domain:archive.org`, those of Arquivo.pt and
@@ -510,8 +512,8 @@ value.
   (`a-org.translate.goog/out?url=https://b-org.translate.goog/story`; M9-05). A translate.goog
   copy that gives no origin because its host is not the whole name (step 3) is read here, and by
   the hub rule above, as the site its host spells, and a copy without an origin on a service
-  that M11-03 added as that service's own site, also for a step that starts on that service (it
-  was that service's origin before): for these two checks only. Hops
+  that M11-03 added as that service's own site (its origin until then), also for a step that
+  starts on that service: for these two checks only. Hops
   already on the site stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
   site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated

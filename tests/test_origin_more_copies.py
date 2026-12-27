@@ -213,6 +213,10 @@ def test_an_address_that_cannot_be_read_gets_no_origin(url: str) -> None:
         (JINA + f"https://web.archive.org/web/2026/{TEXT.replace('?', '%3F')}{PAGE}/{STAMP}", None),
         (UKGWA + f"https://archive.wikiwix.com/cache%3Furl={PAGE}", None),
         (UKGWA + "https://b.org/riverton-news.org", "domain:b.org"),
+        (
+            JINA + "https://web.archive.org/about",
+            None,
+        ),  # an archive's own page, read through another
     ],
 )
 def test_nested_copies_and_look_alikes(url: str, origin: str | None) -> None:

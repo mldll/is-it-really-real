@@ -39,6 +39,8 @@ UKGWA = f"{UK}/ukgwa/{T}/"
 JINA = "https://r.jina.ai/"
 TEXT = "https://arquivo.pt/textextracted?m="
 WIKIWIX = "https://archive.wikiwix.com/cache/"
+WAYBACK = "https://web.archive.org"
+TRANSLATED_JINA = "https://r-jina-ai.translate.goog/"
 
 
 def recorded(url: str) -> str:
@@ -71,6 +73,10 @@ def page_and_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str], page: str,
         pytest.param(JINA + "https://a.org%2F@b.org/x", id="jina-encoded-slash"),
         # an address without its scheme, whose host is read as a scheme
         pytest.param(JINA + "a.org://b.org/x", id="jina-host-as-scheme"),
+        # the same one level deeper, inside an older form
+        pytest.param(f"{JINA}{WAYBACK}/web/2026/a.org://b.org/x", id="wayback-host-as-scheme"),
+        pytest.param(f"{JINA}{WAYBACK}/web/2026/https://a.org%5C@b.org/x", id="wayback-userinfo"),
+        pytest.param(f"{TEXT}{WAYBACK}/web/2026/https://a.org%255C@b.org/x/{T}", id="in-arquivo"),
     ],
 )
 def test_a_copy_does_not_get_another_sites_origin(
@@ -92,7 +98,22 @@ def test_a_copy_does_not_get_another_sites_origin(
         pytest.param(f"{JINA}https://arquivo.pt/textextracted%3Fm={A}/{T}", id="arquivo-in-jina"),
         pytest.param(f"{JINA}https://archive.wikiwix.com/cache%3Furl={A}", id="wikiwix-in-jina"),
         # an older form whose separators are encoded, inside Jina Reader
-        pytest.param(f"{JINA}https://web.archive.org/web%2F2026%2F{A}", id="wayback-in-jina"),
+        pytest.param(f"{JINA}{WAYBACK}/web%2F2026%2F{A}", id="wayback-in-jina"),
+        # second audit and review: a backslash, a tab or a line break the service may clean away, an
+        # address encoded twice in two services, dot segments the client and the server each resolve
+        pytest.param(f"{JINA}{WAYBACK}/web\\2026\\{A}", id="wayback-backslash-in-jina"),
+        pytest.param(f"{UKGWA}{WAYBACK}/web\\2026\\{A}", id="wayback-backslash-in-ukgwa"),
+        pytest.param(f"{JINA}https://arquivo.pt/\\textextracted?m={A}/{T}", id="arquivo-backslash"),
+        pytest.param(f"{JINA}{UK}/ukgwa\\{T}\\{A}", id="ukgwa-backslash-in-jina"),
+        pytest.param(f"{JINA}https://archive.wikiwix.com/\\cache/?url={A}", id="wikiwix-backslash"),
+        pytest.param(f"{JINA}{WAYBACK}/we%09b/2026/{A}", id="wayback-tab-in-jina"),
+        pytest.param(f"{JINA}https://arquivo.pt/text%0Aextracted?m={A}/{T}", id="arquivo-newline"),
+        pytest.param(f"{JINA}{JINA}{WAYBACK}/web%252F2026%252F{A}", id="wayback-in-two"),
+        pytest.param(f"{UKGWA}{JINA}{WAYBACK}/web%252F2026%252F{A}", id="wayback-in-two-others"),
+        pytest.param(f"{JINA}https://www.google.com/%61mp/s/a.org/x", id="viewer-in-jina"),
+        pytest.param(f"{UK}/%2e/a%2Fb/../ukgwa/{T}/{A}", id="ukgwa-two-dots"),
+        pytest.param(f"https://arquivo.pt/%2e/a%2Fb/../textextracted?m={A}/{T}", id="arquivo-two"),
+        pytest.param(f"https://archive.wikiwix.com/%2e/a%2Fb/../cache/?url={A}", id="wikiwix-two"),
     ],
 )
 def test_a_copy_does_not_get_the_services_own_origin(
@@ -131,7 +152,7 @@ def test_the_credited_page_is_the_one_requested(url: str, tmp_path: Path) -> Non
     assert domain_origin(recorded(final)) in ("domain:b.org", None)
 
 
-@pytest.mark.parametrize("service", [JINA, UKGWA])
+@pytest.mark.parametrize("service", [JINA, UKGWA, TRANSLATED_JINA])
 def test_an_open_redirect_through_an_unread_copy_on_the_same_service_merges_nothing(
     service: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -145,6 +166,18 @@ def test_an_open_redirect_through_an_unread_copy_on_the_same_service_merges_noth
         requested_url=f"{service}https://a-site.org/go?u={hop}", redirects=[hop],
     )  # fmt: skip
     refused(merge_argv(run.path, file, "domain:a-site.org", "domain:b-site.org"), capsys)
+
+
+def test_a_redirect_onto_a_copy_that_hides_its_site_still_makes_a_hub(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-0023 section 1.7: the copy spells the requested site, but says the name is incomplete."""
+    run = claims_run_with_claim(tmp_path, capsys)
+    hidden = f"{JINA}https://a-org.translate.goog/x?_x_tr_hp=zz-"
+    _, file = record_fetch(run, "https://b.org/s", "B.\n", requested_url="https://a.org/r/0")
+    record_fetch(run, hidden, "Hidden.\n", requested_url="https://a.org/r/1")
+    err = refused(merge_argv(run.path, file, "domain:a.org", "domain:b.org"), capsys)
+    assert "hub" in err
 
 
 # Attacks that held

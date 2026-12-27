@@ -1014,8 +1014,10 @@ def redirect_finals(run: RunDir, requested_domain: str) -> frozenset[str]:
             if named_site(item.requested_url) != requested_domain:
                 continue
             final = named_site(item.final_url)
-            if final is not None and final != requested_domain:
-                finals.add(final)
+            # A copy that hides its site is one more, whatever site its address spells.
+            for site in (final, hidden_service(item.final_url)):
+                if site is not None and site != requested_domain:
+                    finals.add(site)
     return frozenset(finals)
 
 
@@ -1171,11 +1173,13 @@ def _names_copy_host(current: str, following: str) -> bool:
     copy's own host, which is not its own host (M9-05 audit): a proxy such as translate.goog writes
     the site in its host label (`b-org.translate.goog`), where `url_names_domain` does not find
     `b.org`, and the proxy's registrable domain is the requesting URL's own, so only the literal
-    host names the target."""
-    if archived_url(following) is None and hidden_copy_url(following) is None:
+    host names the target. A copy on a service of M11-03 that names no site counts on the same host
+    too, as in `open_redirect`."""
+    hidden = hidden_service(following) is not None
+    if archived_url(following) is None and hidden_copy_url(following) is None and not hidden:
         return False
     host, own = _literal_host(following), _literal_host(current)
-    return host is not None and host != own and url_names_domain(current, host)
+    return host is not None and (host != own or hidden) and url_names_domain(current, host)
 
 
 def _literal_host(url: str) -> str | None:

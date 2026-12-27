@@ -34,7 +34,7 @@ from pydantic import ValidationError
 
 from irr_common.cli import BadInputError
 from irr_common.networks_model import Citation, InfluenceNetworks, Network, NetworkSource
-from irr_common.urlforms import KEPT_LETTERS, ascii_host, plain_host, plain_sigmas
+from irr_common.urlforms import KEPT_LETTERS, ascii_host, plain_host, plain_sigmas, web_host
 
 __all__ = [
     "ARCHIVE_TODAY_DOMAINS",
@@ -274,7 +274,7 @@ _TRANSLATE_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # digits>, read by `_extracted_text_url`), Jina Reader (r.jina.ai/<URL>) and Wikiwix's cache, whose
 # address form is not documented, so it names no site. `_archive_host` finds these forms however
 # the path is spelled (`_path_spellings`), and only a plain address inside one is read
-# (`_PLAIN_ADDRESS_RE`, `_reads_alike`): any other gives no origin. On the hosts' other paths (Jina
+# (`_PLAIN_ADDRESS_RE`, `_plainly_read`): any other gives no origin. On the hosts' other paths (Jina
 # Reader has none) the page is the service's own.
 _UKGWA_HOST = "webarchive.nationalarchives.gov.uk"
 _UKGWA_FORM_RE = re.compile(r"^/+ukgwa/+[0-9]{14}[a-z_]*/", re.IGNORECASE | re.ASCII)
@@ -294,12 +294,23 @@ _PLAIN_ADDRESS_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _DOT_SEGMENT_RE = re.compile(r"(?:^|[/\\])\.{1,2}(?:[/\\]|$)")
+# The listed services with pages of their own, by host: an address there may be a copy or not.
+_COPY_HOSTS = (
+    _ARQUIVO_HOSTS | _GOOGLE_AMP_HOSTS | {_WAYBACK_HOST, _LOC_HOST, _UKGWA_HOST, _WIKIWIX_HOST}
+)
 _M11_FORMS = frozenset({"ukgwa", "arquivo-text", "jina", "wikiwix"})
 # The forms whose other paths name no site (no origin); on the other archives' and Google's
 # other paths the page is the archive's or Google's own.
 _HIDING = _M11_FORMS | {"archive-today", "archive-it", "hidden", "amp-cache", "translate"}
 _MAX_NESTING = 8
 _SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+
+
+def _unquoted(text: str) -> str:
+    """`text` percent-decoded until it no longer changes (at most `_MAX_DECODES` times)."""
+    for _ in range(_MAX_DECODES):
+        text = unquote(text)
+    return text
 
 
 def _resolved(path: str) -> str:
@@ -314,10 +325,11 @@ def _resolved(path: str) -> str:
 
 
 def _path_spellings(path: str) -> tuple[str, ...]:
-    """The paths a server may read in `path`: decoded, and with its dot segments resolved before or
-    after that. The record keeps the address as it was typed."""
-    decoded = unquote(path)
-    return decoded, _resolved(decoded), unquote(_resolved(path))
+    """The paths a server may read in `path`, which the record keeps as typed: decoded by the
+    server as typed or as the client sends it (dot segments resolved), and with the dot segments
+    resolved that were percent-encoded until then."""
+    typed, sent = unquote(path), unquote(_resolved(path))
+    return typed, _resolved(typed), sent, _resolved(sent)
 
 
 def _has_form(form: re.Pattern[str], path: str) -> bool:
@@ -454,7 +466,7 @@ def _capture(url: str) -> str | None:
         archived is None
         or not _PLAIN_ADDRESS_RE.fullmatch(archived)
         # The page asked for is not the one the address shows.
-        or _DOT_SEGMENT_RE.search(unquote(rest.partition("?")[0]))
+        or _DOT_SEGMENT_RE.search(_unquoted(rest.partition("?")[0]))
     ):
         return None
     # A `\` in the archived URL is read as `/`, as the URL Standard reads it in an http(s) URL
@@ -516,33 +528,21 @@ def hides_archived_url(url: str) -> bool:
     return found is not None and found[0] in _HIDING and _capture(url) is None
 
 
-def _origin_as_written(url: str) -> str | None:
-    """`domain_origin` of `url` as it stands (`_reads_alike` is the other half)."""
-    archived = archived_url(url)
-    source = archived if archived is not None else url
-    if hides_archived_url(source) or _too_deep(url):
-        return None  # no archived site is named: never the archive's own domain
-    try:
-        return f"domain:{_registrable_domain(source)}"
-    except ValueError:
-        return None
-
-
-def _reads_alike(url: str, origin: str) -> bool:
-    """False when `url`, whose origin as written is `origin`, is a copy on Jina Reader or the UK
-    Government Web Archive (inside other copies too) of an address that names another origin, or
-    none, once it is percent-decoded: such a service may decode what stands in its path, and an
-    archive's address inside it then becomes a capture (`/web%2F2026%2Fhttps://...`)."""
+def _plainly_read(url: str) -> bool:
+    """False when `url` is a copy on one of the readable services of M11-03 and an address inside
+    it, at any depth, is not plainly written, or the innermost one is on a listed service
+    (`_COPY_HOSTS`) without being a copy this module reads. The service gets the whole address as
+    text and may decode or clean it, so such an address may well be a copy of some site's page
+    there (`web.archive.org/web%2F2026%2Fhttps://...`)."""
+    inside = False
     for _ in range(_MAX_NESTING + 1):
-        found = _archive_host(url)
-        inner = _capture(url)
+        found, inner = _archive_host(url), _capture(url)
+        if inside and not _PLAIN_ADDRESS_RE.fullmatch(url):
+            return False
         if found is None or inner is None:
-            return True
+            return not (inside and web_host(url) in _COPY_HOSTS)
+        inside = inside or found[0] in _M11_FORMS
         url = inner if _SCHEME_RE.match(inner) else f"https://{inner}"
-        if found[0] in ("jina", "ukgwa"):
-            decoded = re.sub(r"\s", "%20", unquote(url))
-            if decoded != url and _origin_as_written(decoded) != origin:
-                return False
     return True
 
 
@@ -560,8 +560,14 @@ def domain_origin(url: object) -> str | None:
     """
     if not isinstance(url, str) or not url:
         return None
-    origin = _origin_as_written(url)
-    return origin if origin is None or _reads_alike(url, origin) else None
+    archived = archived_url(url)
+    source = archived if archived is not None else url
+    if hides_archived_url(source) or _too_deep(url) or not _plainly_read(url):
+        return None  # no archived site is named: never the archive's own domain
+    try:
+        return f"domain:{_registrable_domain(source)}"
+    except ValueError:
+        return None
 
 
 def hidden_copy_url(url: object) -> str | None:
@@ -584,7 +590,7 @@ def hidden_copy_url(url: object) -> str | None:
 def hidden_service(url: object) -> str | None:
     """`domain:` of the service whose copy `url` is, when the copy has no origin and is on one of
     the forms of M11-03 (an older archive's copy of it too; of two such services the outer one):
-    the origin it had before. None for every other URL. Only for `named_site`'s checks."""
+    the origin it had before. None for every other URL. Only for the checks that refuse a merge."""
     if not isinstance(url, str) or domain_origin(url) is not None:
         return None
     for _ in range(_MAX_NESTING + 1):
