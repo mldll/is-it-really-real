@@ -1,6 +1,6 @@
 # M11-06: Instructions, tests, clean-ups
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-01, M11-05
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 4, `SKILL.md` ("Before you start"),
@@ -55,6 +55,42 @@ The root `README.md`; new rules; other wording of the method.
 
 ## Decisions
 
+- **What counts as the item's text** (`score_benchmark.checks_the_items_text`). The run's input is compared with the item's
+  `post.text` word by word: case, spacing, punctuation, emoji and the placeholder `[account]` do not count. Words of the item's
+  prompt may stand around the text, because a run starts from the prompt and the method says to save the text whole. Everything
+  else (a changed word or figure, a text cut short, a fetched page, another item's text) is `invalid` with the reason "the run
+  checked another text than the item's". `docs/BENCHMARK.md` says so.
+- **A case whose text comes from a page** has no text file: `input` holds `url`, `fetch` (the fetch output) and `pointer`. The runner
+  runs the pipeline up to the command that writes that output, then `board.py input set`, then the claims (`cases/README.md`).
+- **Lower bounds**, each the lowest release that passes on Python 3.14: `httpcore` 1.0.8 and `pydantic` 2.12.2 (earlier ones do not
+  import, or fail on the project's models), `httpx` 0.28 (0.27 writes a JSON body in another form than the recordings hold).
+  `numpy` 2.3.2 and `pillow` 12.0 are the first releases with wheels for 3.14; earlier ones were not tried. The development bound of
+  `ruff` rose to 0.12, the first tried one that knows Python 3.14, since the command lowers the development tools too.
+- **Other fallbacks for an older Python:** `crop.py` (`is_junction`), `forensics.available_cpus` (`process_cpu_count`, which reads
+  the affinity mask itself) and `trim_factcheck_fixture.py` (`getuser` raises `OSError` alone).
+- **The junction check** gives the same result as before on Python 3.14, where `os.path.isjunction` always exists, so no board rule
+  changes and the `evidence-auditor` was not asked. A test makes a real junction on Windows; another replaces only the answer of
+  `os.path.isjunction` and runs everywhere.
+- **Only uv's own failure is repeated.** `run_script` repeats a call when the script never started (no audit log). A script that
+  started and failed is not repeated, so a defect on Windows is not hidden.
+- **The former `xfail`** is now `test_a_page_holding_a_short_input_text_supports_it_a_stated_limit`: the old name said the
+  opposite of what it pins.
+- **A passage with an apostrophe and a double quote** cannot stand in single quotes: the method says to choose words that hold
+  only one of them.
+
 ## Outcome
 
+- `SKILL.md` and `references/claims-method.md` hold the four changes of the table; `docs/LIMITATIONS.md` states the limit of a
+  repost of a text under 40 words.
+- `tests/test_skill_package.py` (`run_script`) shows uv's exit code and message, and repeats one `Access is denied.` call.
+- PEP 695 type parameters, no fallback for an older Python, lower bounds that the suite passes with (`docs/TESTING.md`,
+  "Dependency versions"), all pinned by `tests/test_repo_contracts.py`.
+- `score_benchmark.py` checks the text of a claims run; `record_case.py` and `run_case.py` take a run that started from a link.
+- Not checked here: the `windows` workflow (criterion 5), which only the maintainer starts.
+
 ## Follow-ups
+
+- By M11-90: the `windows` workflow, or the Windows suite of the release checks, on the merged commit (criterion 5; the junction
+  test runs only there).
+- By M11-90: the runs of the claims pilot are on the maintainer's machine. Scoring them again with the new check should
+  give the published table; every item's own text and prompt pass it (`tests/test_score_benchmark_claims.py`).
