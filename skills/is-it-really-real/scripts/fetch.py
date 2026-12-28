@@ -821,7 +821,9 @@ class Fetcher:
             notes.append("pdf_page_limit")
         if read.cut:
             notes.append(TEXT_CUT_NOTE)
-        if not read.text:
+        if read.unread_pages:
+            notes.append("pdf_letters_unknown")
+        elif not read.text:
             notes.append("pdf_no_visible_text")
         title = " ".join(strip_invisible(read.title or "", multiline=True).split())
         return fields | {
@@ -1391,6 +1393,9 @@ PDF_TOLD: dict[FetchNote, str] = {
     "pdf_no_visible_text": "no visible text (a scan?)",
     "pdf_unreadable": "PDF not readable",
 }
+# `pdf_letters_unknown`, without and with text left:
+LETTERS_TOLD = "letters not readable (its fonts do not name them)"
+PAGES_LEFT_OUT_TOLD = "some pages left out: letters not readable"
 
 
 ROBOTS_UNREAD_TOLD = "robots.txt could not be read: page not requested"
@@ -1408,6 +1413,8 @@ def page_gave(item: FetchItem) -> str:
         return ""
     gave = [f"text {item.text.path}"] if item.text is not None and item.text.bytes else []
     gave += [told for note, told in PDF_TOLD.items() if note in item.notes]
+    if "pdf_letters_unknown" in item.notes:
+        gave.append(LETTERS_TOLD if item.text is None else PAGES_LEFT_OUT_TOLD)
     if count := len(item.claim_reviews):
         gave.append(f"{count} review{'s' if count > 1 else ''}")
     return f" {', '.join(gave)}" if gave else ""
@@ -1471,7 +1478,8 @@ def build_parser() -> argparse.ArgumentParser:
             "matched. A picture named only by a page's ClaimReview markup (named_by "
             "claim_review) is one the page may not show: the markup names the file, which says "
             "nothing about whether the review is about the subject. A PDF without visible "
-            "text is often a scan, whose words are not read. Exit codes: 2 bad "
+            "text is often a scan, whose words are not read; letters that its fonts do not name "
+            "are stored as U+FFFD, and a page made mostly of them is left out. Exit codes: 2 bad "
             "arguments, --page-pictures outside 0-8, or a "
             "candidates file that is not a recorded irr.revsearch/1, irr.factcheck/1 or "
             "irr.search/1 output, or is a search record of links only; 3 "

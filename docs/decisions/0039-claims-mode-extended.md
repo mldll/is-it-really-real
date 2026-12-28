@@ -3,8 +3,9 @@
 - Status: accepted
 - Date: 2026-12-26
 - Task: M11-00; implemented by M11-01 (section 1), M11-02 (section 2), M11-03 (section 3), M11-05 (section 5), M11-06
-  (section 4); section 1 amended by M11-07
-- Decided by the maintainer on 2026-12-26: every section below; on 2026-12-27 and 28: figures compared as numbers (section 1)
+  (section 4); section 1 amended by M11-07, sections 1 and 2 by M11-10
+- Decided by the maintainer on 2026-12-26: every section below; on 2026-12-27 and 28: figures compared as numbers (section 1); on
+  2026-12-28: letters that a PDF does not name (section 2)
 - Amends: ADR-0036 sections 2, 4 and 5 (not-checked entries, origins, gates), ADR-0025 section 4 (the closed list of archives
   and proxies)
 
@@ -52,6 +53,19 @@ numbers, not meaning, so a quote with the right number for another period passes
 `fetch.py` reads a PDF's text with `pypdfium2`, pinned to one version, in a child process with a time limit. Text that a reader
 cannot see (invisible or transparent, tiny, outside the page) is dropped, as on web pages (rule 6). Scans whose recognised text is
 stored as invisible text therefore give none. Media runs keep refusing PDFs.
+
+A font can draw a glyph without saying which letter it is, and PDFium then gives the glyph's code as if it were a character: two of
+three older papers were stored as `!#"$$&%`, and a sign read as a digit. Decided by the maintainer on 2026-12-28 (M11-10):
+
+- PDFium's own flag tells such a glyph, not a guess at words: no list of languages, and tables of figures stay readable.
+- A page with more than two thirds of its visible characters unnamed gives no text, and the note `pdf_letters_unknown` says so. In
+  31 files the readable ones had at most 44 % on a page, the unreadable ones 92.5 % or more on every page.
+- On any other page each unnamed character is stored as `�`, so the text shows the gap instead of a wrong digit or letter.
+- A figure beside `�` is not whole and carries no office's record (section 1); this can only withhold.
+
+The flag has gaps, which the implementation closes: a drawn glyph of code 0, for which PDFium sets no flag, is unnamed as well, and
+so is one whose code is that of white space, unless it draws nothing. A font that names its glyphs wrongly is not found out, and the
+letters are not recognised from their shapes.
 
 ### 3. More copies are credited to their site
 

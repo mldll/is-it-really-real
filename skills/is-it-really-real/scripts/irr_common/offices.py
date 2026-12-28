@@ -178,6 +178,8 @@ _DIGITS_RE = re.compile(r"[0-9]+")
 # What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
 REDACTED_VALUE = "redacted"
 _RUN_RE = re.compile(rf"([{_DECIMAL_MARKS}])?([0-9]+)")
+# What `fetch.py` stores for a glyph that a PDF does not name, and a decoder for broken bytes.
+_UNKNOWN = "\ufffd"
 _PLAIN_YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
 
 type _Key = Decimal | tuple[str, ...]
@@ -334,16 +336,19 @@ def _figure_places(text: str) -> list[tuple[int, int, str]]:
 
 
 def _marked(text: str, place: tuple[int, int, str]) -> bool:
+    """Whether a fraction, a raised digit or U+FFFD, a character that nobody can name, stands beside
+    the figure at `place`: directly, or after it behind one space."""
     after = text[place[1] : place[1] + 2]
     beside = text[max(place[0] - 1, 0) : place[0]] + after.removeprefix(" ")[:1]
-    return any(unicodedata.category(char) == "No" for char in beside)
+    return any(char == _UNKNOWN or unicodedata.category(char) == "No" for char in beside)
 
 
 def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str]], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
     text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
-    or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, so its digits count as
-    cut, and so do those behind a mark that nobody can read (`,5`; `_lead`)."""
+    or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, and beside U+FFFD
+    nobody can tell which one it is (`7\ufffd2`, M11-10), so its digits count as cut, and so do
+    those behind a mark that nobody can read (`,5`; `_lead`)."""
     marked, places = quote_places(text, words)
     if not places:
         return []

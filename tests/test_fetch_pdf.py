@@ -1,4 +1,5 @@
-"""Tests for the PDFs `fetch.py` reads in a claims run (task M11-02, ADR-0039 section 2), by
+"""Tests for the PDFs `fetch.py` reads in a claims run (tasks M11-02 and M11-10, ADR-0039
+section 2), by
 acceptance criterion. Which characters of a PDF count as visible, and the child process that reads
 them, are tested in `tests/test_irr_common_pdf_text.py`.
 
@@ -25,7 +26,14 @@ from irr_common.rundir import RunDir
 from tests.fixtures.pdf_fixtures import Page, line, pdf
 from tests.test_board_claims import claim, claims_run, cli, media_run
 from tests.test_fetch import Site, do_fetch, item_for
-from tests.test_irr_common_pdf_text import GOOD, HIDDEN, STATES, UNREADABLE, stand_in
+from tests.test_irr_common_pdf_text import (
+    GOOD,
+    HIDDEN,
+    STATES,
+    UNREADABLE,
+    every,
+    stand_in,
+)
 
 Capsys = pytest.CaptureFixture[str]
 URL = "https://office.example.org/release.pdf"
@@ -285,6 +293,58 @@ def test_ac6_the_same_file_gives_the_same_text_twice(tmp_path: Path, capsys: Cap
     second = fetched(run, tmp_path / "b", release())
     assert second == first
     assert (run.path / first.text.path).read_bytes() == before
+
+
+# M11-10: letters that the file does not name
+
+
+def told(run: RunDir, tmp_path: Path, data: bytes) -> tuple[FetchItem, str]:
+    """The item of `data` and its line of the summary."""
+    client = Site({URL: answer(data)}).client(tmp_path)
+    doc, path = fetch.run_fetch(
+        run, [fetch.Request(url=URL)], client=client, inputs=[], params={}, out=None
+    )
+    (item,) = doc.result.items
+    (summary,) = [ln for ln in fetch.summary_lines(doc, run.relative(path)) if URL in ln]
+    return item, summary
+
+
+def test_m11_10_ac1_a_font_without_names_gives_no_text_and_says_so(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    run = claims_run(tmp_path, capsys)
+    data = pdf([Page([line(STORY[0])])], unnamed=every(STORY[0]), title="Flood release")
+    item, summary = told(run, tmp_path, data)
+    assert (item.outcome, item.kind, item.text) == ("fetched", "page", None)
+    assert item.notes == ["pdf_letters_unknown"]
+    assert item.title is not None
+    assert list((run.path / "pages").glob("*.txt")) == []
+    assert summary.endswith(f"{URL} letters not readable (its fonts do not name them)")
+
+
+def test_m11_10_ac2_the_text_of_the_other_page_is_stored(tmp_path: Path, capsys: Capsys) -> None:
+    run = claims_run(tmp_path, capsys)
+    data = pdf([Page([line("XQXQ")]), Page([line(STORY[0], size=6)])], unnamed={"X": 48, "Q": 49})
+    item, summary = told(run, tmp_path, data)
+    assert item.notes == ["pdf_letters_unknown"]
+    assert item.text is not None
+    assert text_of(run, item) == STORY[0] + "\n"
+    assert summary.endswith(f"text {item.text.path}, some pages left out: letters not readable")
+
+
+def test_m11_10_a_scan_beside_an_unread_page_is_told_by_its_letters(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    data = pdf([Page([HIDDEN["render mode 3"]]), Page([line("XX")])], unnamed={"X": 48})
+    item, summary = told(claims_run(tmp_path, capsys), tmp_path, data)
+    assert (item.text, item.notes) == (None, ["pdf_letters_unknown"])
+    assert summary.endswith("letters not readable (its fonts do not name them)")
+
+
+def test_m11_10_a_single_unnamed_glyph_needs_no_note(tmp_path: Path, capsys: Capsys) -> None:
+    run = claims_run(tmp_path, capsys)
+    item = fetched(run, tmp_path, pdf([Page([line("It rose by 7,2 %.")])], unnamed={",": 48}))
+    assert (item.notes, text_of(run, item)) == ([], "It rose by 7\ufffd2 %.\n")
 
 
 # Limits

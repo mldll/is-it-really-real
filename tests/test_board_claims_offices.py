@@ -1,6 +1,7 @@
-"""Tests for `OFFICE_RECORD` and its path to `SUPPORTED` (tasks M11-01 and M11-07; ADR-0039 section
-1, EVIDENCE-RULES 11.5, 11.6 and I33), by acceptance criterion. The list and its lookup are in
-`tests/test_offices.py`, the auditor's attacks in `tests/adversarial/test_board_m11_01_attacks.py`.
+"""Tests for `OFFICE_RECORD` and its path to `SUPPORTED` (tasks M11-01, M11-07 and M11-10;
+ADR-0039 section 1, EVIDENCE-RULES 11.5, 11.6 and I33), by acceptance criterion. The list and its
+lookup are in `tests/test_offices.py`, the auditor's attacks in
+`tests/adversarial/test_board_m11_01_attacks.py`.
 
 Pages are fetched by `fetch.py` from a scripted site (no network); every text on them is invented.
 """
@@ -27,6 +28,7 @@ from irr_common.report_text import (
 )
 from irr_common.rundir import RunDir
 
+from tests.fixtures.pdf_fixtures import Page, line, pdf
 from tests.test_board_claims import (
     cli,
     edit_board,
@@ -264,6 +266,35 @@ def test_the_figure_is_compared_as_a_number(
     run.quote(body=f"{RECORD} In the same period {quote} on average.", quote=quote)
     assert run.tags() == [tags]
     assert outcome(run.verdict()) == expected
+
+
+@pytest.mark.parametrize(
+    ("printed", "said", "held"),
+    [
+        ("7\ufffd2 %", "2 %", False),
+        ("7\ufffd2 %", "7 %", False),
+        ("7\ufffd2 %", "72 %", False),
+        ("7,2 % \ufffd", "7,2 %", True),
+    ],
+)
+def test_m11_10_ac6_a_figure_beside_an_unknown_letter_is_no_record(
+    tmp_path: Path, capsys: Capsys, printed: str, said: str, held: bool
+) -> None:
+    """The page is a PDF whose font does not name one glyph (it prints `7,2 %` first), and is read
+    by `fetch.py`."""
+    text = tmp_path / "said.txt"
+    span = f"prices in Riverton rose by {said}"
+    text.write_text(f"The register says {span} within a year.", encoding="utf-8")
+    run = Run(tmp_path, capsys, "--text", str(text), span=span)
+    drawn = f"prices in Riverton rose by {printed.replace('\ufffd', '~')} on average"
+    lines = [RECORD[i : i + 90].strip() for i in range(0, len(RECORD), 90)]
+    sheet = Page([line(t, y=700 - 16 * n, size=8) for n, t in enumerate([*lines, drawn])])
+    data = pdf([sheet], unnamed={"~": 48})
+    record, stored = fetch_url(run.run, tmp_path, f"{OFFICE}.pdf", data)
+    run.fetches.append(record)
+    ok(read_argv(run.run, stored, f"prices in Riverton rose by {printed} on average"), capsys)
+    assert run.tags() == [BOTH if held else ONE]
+    assert outcome(run.verdict()) == (("SUPPORTED", "medium") if held else ("UNVERIFIED", "none"))
 
 
 def test_ac2_a_score_below_the_threshold(tmp_path: Path, capsys: Capsys) -> None:

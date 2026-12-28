@@ -1,5 +1,6 @@
 """Tests for `irr_common.pdf_text`: what of a PDF counts as visible text, its limits, and the child
-process (task M11-02, ADR-0039 section 2). The files come from `tests/fixtures/pdf_fixtures.py`.
+process (tasks M11-02 and M11-10, ADR-0039 section 2). The files come from
+`tests/fixtures/pdf_fixtures.py`.
 
 `extract` is what the child runs; most tests call it here, in the test's own process, because each
 file is well-formed. `read_pdf` (the child) is tested on the damaged ones.
@@ -183,6 +184,111 @@ def test_flat_text_in_a_type_3_font_is_dropped() -> None:
     assert words(pdf([Page([flat, line(VISIBLE)])], type3=0.001)) == VISIBLE
 
 
+# Letters that the file does not name (M11-10)
+
+
+def every(words: str) -> dict[str, int]:
+    """A code for every character of `words`: with it the font names none of them."""
+    return {char: 40 + i for i, char in enumerate(sorted(set(words) - {" "}))} | {" ": 32}
+
+
+def test_m11_10_ac1_a_font_that_names_no_glyph_gives_no_text() -> None:
+    data = pdf([Page([line(VISIBLE)])], unnamed=every(VISIBLE))
+    read = extract(data, 300, 1000)
+    assert (clean_lines(read.text), read.unread_pages, read.cut) == ("", 1, False)
+
+
+def test_m11_10_ac2_the_other_pages_are_read() -> None:
+    pages = [Page([line("XQXQ")]), Page([line(VISIBLE)]), Page([line("QX")])]
+    read = extract(pdf(pages, unnamed={"X": 48, "Q": 49}), 300, 1000)
+    assert (clean_lines(read.text), read.unread_pages, read.pages) == (VISIBLE, 2, 3)
+
+
+# The codes that PDFium or Python would read as something else are among them: 0 (for which PDFium
+# reports no missing name), 2 (its mark for a hyphen at a line end), and those of white space.
+CODES = [0, 1, 2, 9, 10, 11, 12, 13, 28, 31, 32, 44, 45, 48, 65, 127, 133, 160, 173, 255]
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_m11_10_ac3_an_unnamed_glyph_is_never_stored_as_its_code(code: int) -> None:
+    data = pdf([Page([line("Up7,2%")])], unnamed={",": code})
+    read = extract(data, 300, 1000)
+    assert (clean_lines(read.text), read.unread_pages) == ("Up7\ufffd2%", 0)
+
+
+@pytest.mark.parametrize("code", [0, 9, 32, 160])
+def test_m11_10_an_unnamed_glyph_that_draws_nothing_is_a_gap_or_nothing(code: int) -> None:
+    """A font without names has a space too; one of code 0 was dropped before."""
+    data = pdf([Page([line("The bridge is open.")])], unnamed={" ": code})
+    expected = VISIBLE if code else VISIBLE.replace(" ", "")
+    assert (words(data), extract(data, 300, 1000).unread_pages) == (expected, 0)
+
+
+@pytest.mark.parametrize(("scale", "size"), [(0.02, 0.7), (0.0001, 90), (0.001, 1.5)])
+@pytest.mark.parametrize("turned", ["", "0 1 -1 0 400 0 cm"])
+def test_m11_10_an_empty_glyph_is_told_at_every_size(
+    scale: float, size: float, turned: str
+) -> None:
+    text = line("AB BA,", x=100, y=100, size=size, before=turned)
+    data = pdf([Page([text])], type3=scale, unnamed={" ": 32, ",": 9})
+    assert words(data) == "AB BA\ufffd"
+
+
+def test_m11_10_a_hyphen_at_a_line_end_still_joins_beside_unnamed_glyphs() -> None:
+    texts = [line("This is an exam-", y=700), line("ple of a ~ report.", y=686)]
+    assert words(pdf([Page(texts)], unnamed={"~": 2})) == "This is an example of a \ufffd report."
+
+
+@pytest.mark.parametrize(("unnamed", "read"), [(20, True), (21, False)])
+def test_m11_10_ac4_a_page_is_read_up_to_two_thirds(unnamed: int, read: bool) -> None:
+    texts = [line("abcdefghij"), line("X" * unnamed, y=600)]
+    found = extract(pdf([Page(texts)], unnamed={"X": 48}), 300, 1000)
+    expected = "abcdefghij\n" + "\ufffd" * unnamed if read else ""
+    assert (clean_lines(found.text), found.unread_pages) == (expected, int(not read))
+
+
+@pytest.mark.parametrize(
+    "uncounted",
+    [
+        line("XXXXXXXXXX", y=500, render=3),
+        line("abcdefghij", y=500, render=3),
+        line("XXXXXXXXXX", y=-40),
+        line("abcdefghij", y=-40),
+        line("a  b  c", y=500, render=3),
+        Text("     ", "BT /F1 12 Tf 72 500 Td {} Tj ET"),
+    ],
+)
+def test_m11_10_ac5_what_nobody_sees_counts_on_neither_side(uncounted: Text) -> None:
+    """The first page is at the limit and the second one over it, with and without it."""
+    at = Page([line("a b", y=700), line("X X X X", y=600), uncounted])
+    over = Page([line("a b", y=700), line("X X X X X", y=600), uncounted])
+    read = extract(pdf([at, over], unnamed={"X": 48}), 300, 1000)
+    assert clean_lines(read.text) == "a b\n\ufffd \ufffd \ufffd \ufffd"
+    assert read.unread_pages == 1
+
+
+def test_m11_10_the_character_limit_counts_what_is_stored() -> None:
+    pages = [Page([line("X" * 50)]), Page([line("Page 2.")]), Page([line("XX")])]
+    data = pdf(pages, unnamed={"X": 48})
+    whole = extract(data, 300, 7)
+    assert (clean_lines(whole.text), whole.cut, whole.unread_pages) == ("Page 2.", False, 2)
+    cut = extract(data, 300, 4)
+    assert (clean_lines(cut.text), cut.cut, cut.unread_pages) == ("Page", True, 1)
+
+
+def test_m11_10_the_share_is_that_of_the_whole_page_also_past_the_limit() -> None:
+    texts = [line("abcdefghij"), line("X" * 21, y=600)]
+    read = extract(pdf([Page(texts)], unnamed={"X": 48}), 300, 5)
+    assert (clean_lines(read.text), read.cut, read.unread_pages) == ("", False, 1)
+
+
+def test_m11_10_the_child_tells_the_pages_left_out(tmp_path: Path) -> None:
+    pages = [Page([line("XX")]), Page([line("7X2 %")])]
+    read = read_pdf(written(tmp_path, pdf(pages, unnamed={"X": 0})), max_chars=1000)
+    assert read is not None
+    assert (read.text, read.unread_pages, read.pages) == ("7\ufffd2 %", 1, 2)
+
+
 # Limits
 
 
@@ -241,7 +347,7 @@ def test_a_file_the_child_cannot_read_gives_none(tmp_path: Path, data: bytes) ->
     [
         "import os; os.abort()",
         "print('not json')",
-        """print('{"text": 5, "title": null, "pages": 1, "cut": false}')""",
+        """print('{"text": 5, "title": null, "pages": 1, "cut": false, "unread_pages": 0}')""",
         "import sys; sys.stdout.write('x' * 100_000)",
     ],
     ids=["crash", "malformed", "wrong type", "too much output"],

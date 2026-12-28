@@ -224,7 +224,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/search.py links --run <run> --query "<query>"
 
 - A search result or snippet is a lead, not evidence. Only a fetched page can be quoted. A PDF is
   read too, for its visible text: "no visible text (a scan?)" means that it cannot be quoted, so
-  look for the same record as a web page.
+  look for the same record as a web page. "letters not readable" means the same: the page shows text
+  that the file does not name. A `�` in the text stands for one such letter; choose a quote without
+  it.
 - A query that brings nothing new needs no record: name it in the report's "What was checked".
 - Leave out pages that only repeat the text's own words (one that tells the same in words of its
   own: step 5), or say "a reader tells us": they are neither a second source nor evidence against.

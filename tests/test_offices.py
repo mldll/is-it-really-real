@@ -399,6 +399,33 @@ def test_a_fraction_beside_a_number_makes_it_another(gap: str) -> None:
     assert not holds_figures(f"{quote} of all.", quote, said, said, [])
 
 
+@pytest.mark.parametrize(
+    ("page", "claimed", "held"),
+    [
+        ("7\ufffd2 %", "2 %", False),
+        ("7\ufffd2 %", "7 %", False),
+        ("7\ufffd2 %", "72 %", False),
+        ("7\ufffd2 %", "7,2 %", False),
+        ("\ufffd5 %", "5 %", False),  # an unnamed minus, perhaps
+        ("5\ufffd", "5 %", False),
+        ("5 \ufffd", "5 %", False),  # as a fraction behind a space
+        ("7,2 % \ufffd", "7,2 %", True),
+        ("\ufffd 7,2 %", "7,2 %", True),
+        ("7\ufffd2 % and 85 homes", "85 homes", True),
+    ],
+)
+def test_m11_10_ac6_a_figure_beside_an_unknown_letter_is_not_whole(
+    page: str, claimed: str, held: bool
+) -> None:
+    said, quote = f"They say {claimed} in all.", f"It was {page} in May"
+    assert holds_figures(f"{quote}.", quote, said, f"say {claimed} in all", []) is held
+
+
+def test_m11_10_the_figures_of_a_span_beside_an_unknown_letter_are_not_whole() -> None:
+    said = "They say 7\ufffd2 % in all"
+    assert not holds_figures("It was 7 or 2 % in May.", "It was 7 or 2 % in May", said, said, [])
+
+
 @pytest.mark.parametrize("gap", ["\n", "\r\n", "\t", "  ", " \n ", "\u2028", "\u00a0\u00a0"])
 def test_a_wider_gap_joins_no_digits(gap: str) -> None:
     page = f"Region 1{gap}200 persons"

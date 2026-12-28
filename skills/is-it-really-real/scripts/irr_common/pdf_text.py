@@ -1,4 +1,4 @@
-"""The text a reader of a PDF sees (M11-02, ADR-0039 section 2), read in a child process.
+"""The text a reader of a PDF sees (M11-02, M11-10, ADR-0039 section 2), read in a child process.
 
 `read_pdf` is the caller: it starts Python with the same interpreter in isolated mode (`-I`)
 through `tools.run_tool`, gives it the file's path and takes UTF-8 JSON back. The child
@@ -13,13 +13,20 @@ box has its centre outside the page's crop box. A scan's recognised text is stor
 a scan gives no text. PDFium marks a hyphen at a line end with U+0002 and joins the two halves:
 the mark is removed, so "exam-/ple" reads "example" and "Covid-/19" reads "Covid19".
 
+A font can draw a glyph without saying which letter it is (older TeX files, mostly). PDFium then
+gives the glyph's code as if it were a character, so a sign can read as a digit; its own flag tells
+such a glyph (`_unnamed`), with no guess at words or languages. It is stored as U+FFFD, and a page
+with more than MAX_UNNAMED of its characters unnamed adds no text and is counted (`unread_pages`).
+
 Known limits (the text is untrusted data either way): text in the colour of its background or
 under a picture is kept, since the background is not known; so is text cut away by a clipping path
 or a mask, and the text of a layer (optional content) that viewers do not show. The text is what
 the file says its glyphs mean (the font's Unicode map, `ActualText`), which can differ from the
-shapes drawn. Notes and form fields laid over the page are not read, tables lose their columns,
-and a page's `UserUnit` is not counted in the size. One page that cannot be loaded makes the whole
-file unreadable, so a text is never missing a page without saying so.
+shapes drawn. An unnamed glyph with the code of a hyphen (45, 173) at a line end after a letter
+is taken for that hyphen, since PDFium then says nothing of the missing name. Notes and form fields
+laid over the page are not read, tables lose their columns, and a page's `UserUnit` is not counted
+in the size. One page that cannot be loaded makes the whole file unreadable, so a text is never
+missing a page without saying so.
 
 The result is what the page shows, not what is true, and an empty one says only that there was no
 visible text to read.
@@ -32,6 +39,7 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +53,8 @@ MARKER_WINDOW = 1024  # the marker lies within the first bytes, as PDF readers a
 MAX_PAGES = 300
 MIN_SIZE_PT = 1.0
 MIN_GLYPH_PT = MIN_SIZE_PT / 2  # a letter is about half as high as its font size, or higher
+EMPTY_GLYPH = 0.002  # of the size: PDFium gives a glyph that draws nothing a box 0.001 high
+MAX_UNNAMED = Fraction(2, 3)  # of a page's characters; measured: readable 44 %, unreadable 92.5 %
 MAX_MEMORY = 2 * 1024**3  # bytes of address space the child may take (POSIX)
 TIMEOUT_S = 30.0
 MAX_TITLE_CHARS = 1000  # read by the child; fetch.py cuts further
@@ -57,12 +67,14 @@ _CHILD = (
 _FILLED = frozenset({0, 2, 4, 6})  # text render modes that fill the glyphs
 _STROKED = frozenset({1, 2, 5, 6})  # and those that stroke them; 3 and 7 paint nothing
 _HYPHEN = "\x02"  # PDFium's mark for a hyphen at a line end, joined with the next line
+_UNKNOWN = "\ufffd"  # stands for a glyph that the file does not name
 
 
 class PdfText(BaseModel):
     """What the child read: the visible text (raw from the child, cleaned by `read_pdf`), the
-    metadata title as written, the number of pages of the file, and whether the text was cut at
-    the character limit. Every string is untrusted data from the file."""
+    metadata title as written, the number of pages of the file, whether the text was cut at the
+    character limit, and how many of the pages read were left out because the file does not name
+    their letters (they show text all the same). Every string is untrusted data from the file."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -70,6 +82,7 @@ class PdfText(BaseModel):
     title: str | None
     pages: int
     cut: bool
+    unread_pages: int
 
 
 def read_pdf(path: Path, *, max_chars: int) -> PdfText | None:
@@ -146,10 +159,18 @@ def extract(data: bytes, max_pages: int, max_chars: int) -> PdfText:
     document = pypdfium2.PdfDocument(data)
     count = len(document)
     found = _Text(max_chars)
+    unread = 0
     for number in range(min(count, max_pages)):
         page = document[number]
-        _read_page(raw, page, found)
+        chars = _page_chars(raw, page)
         page.close()
+        if chars is None:
+            unread += 1
+            continue
+        for char in chars:
+            found.add(char)
+            if found.cut:
+                break
         if found.cut:
             break
         found.add("\n")
@@ -160,6 +181,7 @@ def extract(data: bytes, max_pages: int, max_chars: int) -> PdfText:
         title=_title(raw, document),
         pages=count,
         cut=found.cut,
+        unread_pages=unread,
     )
 
 
@@ -173,8 +195,9 @@ def _title(raw: Any, document: Any) -> str | None:
     return title[:MAX_TITLE_CHARS]
 
 
-def _read_page(raw: Any, page: Any, found: _Text) -> None:
-    """Add the page's visible characters to `found`.
+def _page_chars(raw: Any, page: Any) -> list[str] | None:
+    """The page's visible characters and its white space, with U+FFFD for each one that the file
+    does not name; None when these are more than MAX_UNNAMED of the visible ones.
 
     Hidden text objects are switched off before the text is read, so PDFium itself puts the space
     where they stood ("12", hidden "XXX", "000" never reads "12000"), and a visible line drawn over
@@ -188,27 +211,52 @@ def _read_page(raw: Any, page: Any, found: _Text) -> None:
         _switch_off(raw, small)
         textpage.close()
         textpage = page.get_textpage()
+    chars: list[str] = []
+    kept = unnamed = 0
     left_out = False  # characters outside the page since the last one kept
     for index in range(raw.FPDFText_CountChars(textpage)):
-        if found.cut:
-            break
         char = chr(raw.FPDFText_GetUnicode(textpage, index))
-        if char == _HYPHEN:
+        drawn = not raw.FPDFText_IsGenerated(textpage, index) and bool(
+            raw.FPDFText_GetTextObject(textpage, index)
+        )
+        if drawn and _unnamed(raw, textpage, index, char):
+            char = _UNKNOWN
+            nameless = True
+        elif char in (_HYPHEN, "\0"):
             continue
-        if char.isspace():
-            found.add(char)
-        elif raw.FPDFText_IsGenerated(textpage, index) or not raw.FPDFText_GetTextObject(
-            textpage, index
-        ):
+        elif char.isspace():
+            chars.append(char)
+            continue
+        elif not drawn:
             continue  # nothing says how it is drawn
-        elif _inside(raw, textpage, index, box):
+        else:
+            nameless = False
+        if _inside(raw, textpage, index, box):
             if left_out:
-                found.add(" ")  # the line left the page and came back
+                chars.append(" ")  # the line left the page and came back
             left_out = False
-            found.add(char)
+            chars.append(char)
+            kept += 1
+            unnamed += nameless
         else:
             left_out = True
     textpage.close()
+    return None if unnamed > MAX_UNNAMED * kept else chars
+
+
+def _unnamed(raw: Any, textpage: Any, index: int, char: str) -> bool:
+    """Whether the file does not say which character the drawn glyph at `index` is, so that `char`
+    is only its code. PDFium has a flag for it, but does not set it for the code 0, which it gives
+    as U+0000. Where `char` is white space or U+0000, a glyph that draws nothing is not counted as
+    unnamed: it is the space of a font without names, or nothing at all."""
+    if char != "\0" and not raw.FPDFText_HasUnicodeMapError(textpage, index):
+        return False
+    if char != "\0" and not char.isspace():
+        return True
+    box = _box(raw, textpage, index)
+    if box is None:
+        return False
+    return min(box[1] - box[0], box[3] - box[2]) > EMPTY_GLYPH * _size(raw, textpage, index)[1]
 
 
 def _switch_off(raw: Any, handles: list[Any]) -> None:
