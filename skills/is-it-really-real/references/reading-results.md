@@ -60,12 +60,17 @@ showed images for a text query of its own label, not visual matches, on each of 
 ## Fetch records
 
 `pages/fetch-<sha8>.json` (`irr.fetch/1`): one item per URL, with its outcome (`fetched`,
-refused by `robots.txt`, an HTTP error, a size limit), final URL, redirect hops, the page's
-visible text (`pages/<sha256>-<url8>.txt`, the file `read` items quote), stated dates, credits
-and AI statements, ClaimReview markup and lead pictures, and the page pictures fetched for a
-page-only candidate (`page_image_index`; `named_by: claim_review` for a picture only the
+`robots_disallowed`, `robots_unreadable`, an HTTP error, a size limit), final URL, redirect hops,
+the page's visible text (`pages/<sha256>-<url8>.txt`, the file `read` items quote), stated
+dates, credits and AI statements, ClaimReview markup and lead pictures, and the page pictures
+fetched for a page-only candidate (`page_image_index`; `named_by: claim_review` for a picture only the
 page's ClaimReview names). A page's date is what the page claims; an item not fetched is not
 evidence that the page does not exist.
+
+`robots_disallowed`: the site's rules do not let automated tools fetch this page.
+`robots_unreadable`: the site did not give its rules (it is down, slow, or answered with an
+error), so the page was not requested. This says nothing about what the site allows: report that
+the site could not be reached, never that it blocks or refuses.
 
 ## Match classes
 

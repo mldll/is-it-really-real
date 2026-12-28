@@ -45,9 +45,11 @@ claim_review` and the naming review's `claim_review_index` (ADR-0028 Q13).
 Meaning: a fetched page states things; nothing here checks them. The final URL says where this
 copy came from, not who made the picture; a date is what the page claims; a rule match is text
 that is there, not its meaning. An item that was not fetched (robots, errors, limits) is not
-evidence that the page does not exist. A page picture is a picture the page names; it says this
-page carries the file, not that it is the picture the engine matched, nor that it shows the
-subject (`match.py` decides that by pixels).
+evidence that the page does not exist. `robots_disallowed` is a rule of the site that was read;
+`robots_unreadable` says that the site's `robots.txt` gave no usable answer (the site is down, slow
+or answered with an error), so the page was not requested: not that the site refuses (M11-09). A
+page picture is a picture the page names; it says this page carries the file, not that it is the
+picture the engine matched, nor that it shows the subject (`match.py` decides that by pixels).
 
 A recorded fetch output is never replaced: a call repeated with the same URL list writes
 `pages/fetch-<sha8>-2.json` (then `-3`, ...), so what an earlier call fetched stays in the run for
@@ -694,7 +696,8 @@ class Fetcher:
             if not self.robots.known(url):
                 self.throttle.wait(url)  # the robots.txt request counts for the host too
             if not self.robots.allowed(url):
-                return "robots_disallowed", {}
+                unreadable = self.robots.rules_for(url).unreadable
+                return ("robots_unreadable" if unreadable else "robots_disallowed"), {}
             self.throttle.wait(url)
             response = self.client.get(url)
         except OfflineMissError:
@@ -1390,11 +1393,17 @@ PDF_TOLD: dict[FetchNote, str] = {
 }
 
 
+ROBOTS_UNREAD_TOLD = "robots.txt could not be read: page not requested"
+
+
 def page_gave(item: FetchItem) -> str:
-    """What a fetched page's summary line adds: the path of its visible text, as `board.py
-    evidence add --file` takes it, its number of ClaimReviews, and why a PDF gave no text or not
-    all of it; empty for any other item and for a web page without visible text (a page of
-    pictures, or one a script would fill)."""
+    """What an item's summary line adds. For a fetched page: the path of its visible text, as
+    `board.py evidence add --file` takes it, its number of ClaimReviews, and why a PDF gave no text
+    or not all of it (nothing for a web page without visible text: a page of pictures, or one a
+    script would fill). For a page not requested because `robots.txt` could not be read: that
+    reason. Empty for any other item."""
+    if item.outcome == "robots_unreadable":
+        return f" {ROBOTS_UNREAD_TOLD}"
     if item.outcome != "fetched" or item.kind != "page":
         return ""
     gave = [f"text {item.text.path}"] if item.text is not None and item.text.bytes else []

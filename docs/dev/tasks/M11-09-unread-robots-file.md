@@ -1,6 +1,6 @@
 # M11-09: A site that is down is not reported as one that refuses
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-06
 - Read first: `irr_common/robots.py`, `fetch.py` (`Fetcher.fetch`, `summary_lines`, `page_gave`), `irr_common/fetch_model.py`
@@ -80,6 +80,23 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
   first, and a note could be passed over in the same way. The alternative, `unavailable`, is also what an offline run gives, so it
   would not say that `robots.txt` was the reason.
 
+Noted during the implementation:
+
+- **A final 3xx answer is cached, so criterion 4 holds for every unreadable answer but that one** (a 304, a 300, a 301 without an
+  address). The client caches each answer below 400 for 24 hours, and the spec keeps what is cached. Such a site stays
+  `robots_unreadable` for a day in that cache, also when it is fetched once more. 5xx answers, network failures, too large files and
+  refused encodings are asked for again by the next call.
+- **A `robots.txt` that redirects to an address the client does not request** (from https to http, for example) still makes the page
+  `refused`, as before: "an address the client does not request is `refused`".
+
 ## Outcome
 
+`RobotsRules.unreadable` (was `disallow_all`) marks a `robots.txt` without a usable answer, and `fetch.py` records the pages of that
+host as `robots_unreadable`, with the reason at the end of the summary line. `robots_disallowed` is left for a rule that was read.
+`reading-results.md`, `claims-method.md` (step 6) and `docs/DATA-SOURCES.md` say what each outcome means; the docstrings of
+`fetch.py` and `irr_common/robots.py` hold it for contributors. No request, cache entry or old record changes.
+
 ## Follow-ups
+
+- A final 3xx answer to `robots.txt` (a 304, a 300, a 301 without an address) is cached for 24 hours; do not cache it, so that the
+  next call asks again - by: any
