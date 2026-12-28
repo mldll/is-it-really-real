@@ -1512,7 +1512,7 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     before a note mark (`7.2 %.5`, `5.2 billion €.5`, `aged 65 and +.5`) or stand in a number torn
     apart (`7 .2`). A comma or a middle dot at the start of a text, after a gap or an opening
     bracket, or after a sign that stands there, can be a decimal mark, a bullet or a slip (`,5`,
-    `-,5`), so nobody can tell either; elsewhere, also after a currency sign behind its number, it
+    `-,5`), so nobody can tell either; elsewhere, also after a currency sign behind a number, it
     ends what stands before it (`10%,5%`, `10 €,5 €`). Such digits count as cut (2): they show
     nothing, and a span that holds them has no record. Any other mark ends a figure. A figure is
     read as a number (decided by the maintainer on 2026-12-27, M11-07). A *whole number* is digits
@@ -1546,10 +1546,11 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     M11-07, when a middle dot joined no digits and `20.26` was a year (2026-12-28). A figure that
     can be either is looked for as the whole number only. Nor does any figure count when such a part
     holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and
-    takes no decimal away (`20.26`); a span's `1,950` is a number there, its `1950` a year (a stated
-    gap). Another path segment is not read, the stated gap of the echo rule, and a number that the
-    page prints in another form than the address (`1200` as "1.2 thousand", or `72` behind a year,
-    "2026 72") is not recognised.
+    takes no decimal away (`20.26`), unless a zero stands beside it, also one of another parameter
+    (`page=0&year=2026`), which counts as a mark; a span's `1,950` is a number there, its `1950` a
+    year (a stated gap). Another path segment is not read, the stated gap of the echo rule, and a
+    number that the page prints in another form than the address (`1200` as "1.2 thousand", or `72`
+    behind a year, "2026 72") is not recognised.
   - *Its limits.* The comparison can only withhold the tag. `1,234`, `1.234` and `1234` count as
     equal, so a factor of 1,000 can hide there. A mark between two numbers of a list or a date
     (`3,4`, `3·4`, `5.10`) reads as a decimal mark, and so does a point behind a dash or a

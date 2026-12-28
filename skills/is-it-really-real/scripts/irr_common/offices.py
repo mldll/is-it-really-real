@@ -278,11 +278,17 @@ def _gap(text: str, end: int) -> bool:
     return not before or before.isspace() or unicodedata.category(before) == "Ps"
 
 
+def _follows_digit(text: str, end: int) -> bool:
+    """Whether `end` stands after a space that follows a digit."""
+    before = text[max(end - 2, 0) : end]
+    return before.endswith(" ") and before[0].isdigit()
+
+
 def _opens(text: str, end: int) -> bool:
     """Whether a number can begin at `end`: after a gap (`_gap`), but not a space that follows a
     digit (a number torn apart) or a point (leader points)."""
-    before, further = text[max(end - 1, 0) : end], text[max(end - 2, 0) : max(end - 1, 0)]
-    return _gap(text, end) and not (before == " " and (further.isdigit() or further == "."))
+    leader = text[max(end - 2, 0) : end] == ". "
+    return _gap(text, end) and not _follows_digit(text, end) and not leader
 
 
 def _lead(text: str, start: int) -> str:
@@ -297,7 +303,7 @@ def _lead(text: str, start: int) -> str:
     anything else the point can end a sentence before a note mark (`7.2 %.5`), so nobody can tell. A
     comma or a middle dot can be a decimal mark, a bullet or a slip after a gap, also with a sign
     there (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`), also after a currency
-    sign behind its number (`10 \u20ac,5 \u20ac`)."""
+    sign behind a number (`10 \u20ac,5 \u20ac`)."""
     at = start - 1
     if start < 1 or text[at] not in _DECIMAL_MARKS:
         return ""
@@ -305,8 +311,8 @@ def _lead(text: str, start: int) -> str:
     kind = unicodedata.category(before) if before else ""
     signed = kind in ("Pd", "Sc", "Sm")
     if text[at] != ".":
-        begins = _opens if kind == "Sc" else _gap  # a currency sign can follow its number
-        return "," if _gap(text, at) or (signed and begins(text, at - 1)) else ""
+        amount = kind == "Sc" and _follows_digit(text, at - 1)
+        return "," if _gap(text, at) or (signed and not amount and _gap(text, at - 1)) else ""
     if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
         return ""
     behind_words = kind == "Sc" or unicodedata.normalize("NFKC", before) == "+"
@@ -372,8 +378,8 @@ def _requested(
     or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. A figure that
     can only be a decimal (`6.26`, not `6.260`) is also spelled without the zeros at its end
     (`67` spells `67.0`), with `zeros` also with any number of them behind a mark (`6.700`
-    spells `6.70`, `6700` does not). A plain year without a mark spells no decimal: `2026` picks
-    a period, and `20.26` is another number."""
+    spells `6.70`, `6700` does not). A plain year without a mark spells no decimal (`20.26`): it
+    picks a period (decided by the maintainer on 2026-12-28)."""
     digits = _digits(figure)
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0

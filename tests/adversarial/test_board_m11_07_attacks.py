@@ -711,6 +711,27 @@ def test_a_middle_dot_of_the_page_is_looked_for_with_further_zeros() -> None:
         assert not shows("3.7 units", "3\u00b77 units", f"{OFFICE}?q=3.70")
 
 
+@pytest.mark.parametrize("shown", ["The fee fell. \u20ac,5 is due", "Fees etc. $\u00b75 is due"])
+def test_a_comma_behind_a_currency_sign_after_a_full_stop_is_unreadable(shown: str) -> None:
+    """I33 and 11.5 ("The figure"): the sign stands after a gap and behind no number, so the comma
+    can be a decimal mark and nobody can tell, as in the middle of a sentence. The digits-only
+    comparison gave this tag too."""
+    assert not shows(shown.replace(". ", " "), "5 euros")
+    assert not shows(shown, "5 euros")
+    assert shows("10 \u20ac,5 \u20ac", "5 \u20ac")
+
+
+def test_a_comma_behind_a_currency_sign_supports_no_whole_number(
+    tmp_path: Path, capsys: Capsys
+) -> None:
+    """The same from the fetched page to the verdict."""
+    run = run_on(tmp_path, capsys, "the fee in Riverton is 5 euros")
+    said = "The fee in Riverton fell in May. \u20ac,5 is due"
+    run.quote(body=f"{RECORD} {said} now.", quote=said)
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
 # --- time ------------------------------------------------------------------------------------
 
 

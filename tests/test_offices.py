@@ -342,6 +342,8 @@ def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool
         ("in 2026\n.5 per cent", "0.5 per cent", True),  # the next cell of a table
         ("10 \u20ac,5 \u20ac here", "5 \u20ac here", True),
         ("rate \u20ac,5 here", "rate 5 here", False),
+        ("a fee. \u20ac,5 here", "5 here", False),
+        ("etc. $\u00b75 here", "5 here", False),
         ("10%,5% and 2%", "10%, 5% and 2%", True),  # a comma of the list, without its space
         ("10%,5% and 2%", "a rate of 0.5%", False),
         ("3.6\uff05\uff0c2019", "3.6% in 2019", True),  # full-width, as in Japanese
