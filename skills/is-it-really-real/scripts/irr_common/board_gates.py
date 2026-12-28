@@ -1046,7 +1046,7 @@ def _office_record(
     """Whether an item that quotes `data`, the text of the page `fetched`, is a statistics
     office's own record of the figures of its claim (`OFFICE_RECORD`, ADR-0039 section 1): the page
     is a listed office's own and no archived or proxied copy, the claim is a `number` claim, and
-    the quote holds every figure of the claim's words (`offices.holds_figures`). Equal digits do
+    the quote holds every figure of the claim's words (`offices.holds_figures`). Equal numbers do
     not say that the figures mean the same (another period, unit, place or definition): the
     comparison can only withhold the tag."""
     claim = next((c for c in board.claims if c.id == evidence.target), None)

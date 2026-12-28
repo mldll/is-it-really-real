@@ -1,6 +1,6 @@
 # M11-07: An office's figure is compared as a number
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M11-01, M11-06
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 1, `docs/EVIDENCE-RULES.md` section 11.5 ("A statistics
@@ -115,6 +115,23 @@ Decided by the maintainer on 2026-12-27, with the publication of this spec:
 - **A year is a whole number from 1900 to 2099:** `20.26` is no year, `2,026` still is.
 - **The wording of the public limitation** under "Interface".
 
+Made while building it (2026-12-28), each stricter than "Interface":
+
+- **A figure that can be either is compared as the whole number.** `readings` still gives both, but the decimal one alone
+  matches nothing: under "they share a reading" a page's `7,200` would have shown a claim's `7.2`, a wrong tag the old
+  comparison never gave. `1,234`, `1.234` and `1234` stay equal. The cost is a miss: a page's `1.250` does not show `1.25`.
+- **Every decimal mark can stand before the digits:** `,5` and `·5` are 0.5, as `.5` is.
+- **An address spells a decimal with further zeros too:** `?q=6,70` takes the tag from `6.7`, because a page that repeats the
+  search would now show it.
+- **Two figures without a reading** must have the same marks as well as the same digits (a comma and a point are one mark), so
+  `5 6.7` does not show `5.6 7`.
+
 ## Outcome
+
+`irr_common/offices.py` reads a figure as a number (`readings`) and compares numbers (`same_figure`); `holds_figures` uses both,
+with its signature and its three conditions unchanged. `figures` is gone. An office's "7,2 %" no longer gives a text's "72 %"
+the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1, LIMITATIONS, ARCHITECTURE
+and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. Stricter than the spec in the four
+points above.
 
 ## Follow-ups

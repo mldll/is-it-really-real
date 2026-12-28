@@ -323,7 +323,9 @@ each as a whole number of the page, and a year alone is not enough: quote the se
 them (step 2 says what to leave out of the span). A figure that is already in the page's address (a
 search word, a parameter) does not count: open a page of the office that states it.
 
-**It compares digits, not meaning.** Before you cite the page, check that it means the same:
+**It compares numbers, not meaning**, and counts `1,234`, `1.234` and `1234` as equal, since a comma or
+point before three digits can mark thousands or decimals. Before you cite the page, check that it
+means the same:
 
 - the **period** (the month, the quarter, the year; a first estimate or a later revision);
 - the **unit** (persons or households, thousands, per cent or percentage points, adjusted or not);

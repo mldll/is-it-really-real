@@ -658,7 +658,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2 and by ADR-0031 section 2, the same article slug), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only; a rating that would be `altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous` (a denial of the edit; ADR-0030 section 11) | M6 |
 | `SOURCE_QUOTED` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a claims-mode `read` item quoting a fetched page's visible text; the board derives it, no predicate does (ADR-0036 section 5; tracing in 11.5). It says that the page holds the words, not that they are true or that they bear on the claim | M9-07 |
 | `FACTCHECK_RATED` | `irr.fetch/1` (pointer `/result/items/<i>/claim_reviews/<j>`) | claims mode only (section 11): the item is a page whose final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`: registrable domain, or exact host on a shared host), not an archived or proxied copy; the review states what it reviewed (`claimReviewed`); and its rating (`alternateName`, else `name`), not cut at 300 characters (an excluding word could be lost), classes in `data/factcheck-ratings.json` as `false_context`, `altered` or `ai_generated` (read as **false** for a text claim) and holds no word of the table's `denials` ("Claims that this is false are baseless" gives none), or is as a whole one of the closed list of true ratings (`factcheck_rules.TRUE_RATINGS`: "true", "mostly true", "correct", ...), since the words of the table's `true` class also occur in "Not true" and "The correct figure is 85". Any other rating gives none, nor does a review whose `alternateName` and `name` do not agree, nor any review of a page with a rating `fetch.py` could not read. Stated limit: a sentence that denies a false rating without a word of `denials` ("Nothing false here") still reads as false (decided by the maintainer on 2026-12-21). The tag's note names the publisher, the claim reviewed, the rating, its class and the page. It counts against a claim for a false class and for it for `true` (11.5; ADR-0036 section 5) | M9-07 |
-| `OFFICE_RECORD` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a `read` item that carries `SOURCE_QUOTED`, whose page (the fetch item's recorded final URL) is a listed statistics office's own (`data/statistics-offices.json`, `offices.office_for`) and no archived or proxied copy, whose target is a `number` claim, and whose quote holds every figure of the claim's span (`offices.holds_figures`; the comparison in 11.5); the board derives it, no predicate does (ADR-0039 section 1). It says that the office's page shows these digits, not that they are right, nor that they mean what the claim means | M11-01 |
+| `OFFICE_RECORD` | a fetched page's visible text (`.txt`) | claims mode only (section 11): a `read` item that carries `SOURCE_QUOTED`, whose page (the fetch item's recorded final URL) is a listed statistics office's own (`data/statistics-offices.json`, `offices.office_for`) and no archived or proxied copy, whose target is a `number` claim, and whose quote holds every figure of the claim's span (`offices.holds_figures`; the comparison in 11.5); the board derives it, no predicate does (ADR-0039 section 1). It says that the office's page shows these numbers, not that they are right, nor that they mean what the claim means | M11-01, M11-07 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -1501,36 +1501,49 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     host alone, with or without `www.`; with a `path`, the URL's path must be that path or go on
     after it with `/`. The host is read as the origin reads it. A URL with a backslash, and a path
     with a `.` or `..` segment or a percent-encoded `/`, `\` or `.`, is on no office's site.
-  - *The figure.* The figures of a text are its runs of digits, in any script's decimal digits, with
-    single separators between digits removed (`.`, `,`, `'`, `’`, a space, a no-break space, a thin
-    space, a narrow no-break space): `3.7` and `3,7` are both `37`. A figure of exactly four digits
-    from 1900 to 2099 is read as a year, also when it is written `2,026`: it is never enough on its
-    own.
+  - *The figure.* The figures of a text are its runs of digits, in any script's decimal digits,
+    joined by single separators (`.`, `,`, `·`, `'`, `’`, a space, a no-break space, a thin space, a
+    narrow no-break space). A `.`, `,` or `·` directly before the digits is theirs, unless a letter,
+    a digit or another of these marks stands before it: `.5` is 0.5. Any other mark ends a figure. A
+    figure is read as a number (decided by the maintainer on 2026-12-27, M11-07). A *whole number*
+    is digits alone, or groups of three after one to three digits with one kind of mark (`.`, `,`,
+    an apostrophe, a space). A *decimal* is a whole number, then `.`, `,` or `·`, a mark it holds
+    once, and any digits: `3.7` and `3,7` are both 3.7, `1.234.567,89` is 1234567.89. A comma or a
+    point before exactly three digits can be either, so `389,200` is read as 389200 and as 389.200.
+    Some figures are no number (`3.5.2026`, `2026 389,200`, `007`). A figure that can be a whole
+    number from 1900 to 2099 is read as a year, also when it is written `2,026`, but not `20.26`: it
+    is never enough on its own.
   - *The comparison* (its conditions decided by the maintainer on 2026-12-26, after the audits of
-    M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span
-    holds one at least that is no year: with "1,200 people on 3 May" a quote of the date alone
-    gives no tag. (2) Figures are read where the words stand, the quote's in the page's text and
-    the span's in the checked text, and only **whole** ones count: `1,200` cut out of `1,200,000`
-    is no figure of the page, `3` of `3½` or `3 ½` is none either, and a span that cuts a number
-    has no record. A line break, a tab or a wider gap than one space joins no digits, though a
-    quote reads over it. (3) A figure that the page's addresses (requested, redirected, final)
-    hold in a part the echo rule reads (section 4: the query, the fragment, `;` parameters, the
-    path after a search route) is the requester's and does not count, however it is spelled there
-    (`1,200.00`, `0001200`, over two query parameters); nor does any figure when such a part holds
-    a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and takes
-    nothing away; a span's `1,950` is a number there, its `1950` a year (a stated gap). Another
-    path segment is not read, the stated gap of the echo rule, and a number that the page prints
-    in another form than the address (`1200` as "1,200.00" or "1.2 thousand") is not recognised.
-  - *Its limits.* The comparison can only withhold the tag: equal digits are not equal numbers
-    (`1,234` and `12,34`), and a quote with the right digits for another period, unit, place or
-    definition passes the board, so the agent must see it. The span decides which figures are
-    compared: over words without the claim's number it compares what they hold, and the report
-    prints the span beside the claim. `fetch.py` stores every gap inside a line as one space and a
-    raised mark as a digit, so on a fetched page only a line break keeps two numbers apart: "Week
-    1" and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note mark 1 as
-    `1201` (the cells of an ordinary table are lines of their own). A tab of the checked text is
-    stored as a space too. For the same reason the tag is withheld where a year and a number stand
-    one space apart ("2026 389,200" is read as one figure).
+    M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span holds
+    one at least that is no year: with "1,200 people on 3 May" a quote of the date alone gives no
+    tag. It holds a figure when one of its own is the same number and gives at least as many
+    decimals (2026-12-27, M11-07): `7,2` never shows `72`; `67.0` shows `67`, but `67`, perhaps
+    rounded, does not show `67.0`. A figure that can be either is compared as the whole number:
+    `7,200` does not show `7.2`. Two figures that are no number are the same when they are written
+    alike, a comma and a point being one mark. (2) Figures are read where the words stand, the
+    quote's in the page's text and the span's in the checked text, and only **whole** ones count:
+    `1,200` cut out of `1,200,000` is no figure of the page, `3` of `3½` or `3 ½` is none either,
+    and a span that cuts a number has no record. A line break, a tab or a wider gap than one space
+    joins no digits, though a quote reads over it. (3) A figure that the page's addresses
+    (requested, redirected, final) hold in a part the echo rule reads (section 4: the query, the
+    fragment, `;` parameters, the path after a search route) is the requester's and does not count,
+    however it is spelled there (`1,200.00`, `0001200`, over two query parameters). An address is
+    read by its digits alone, a decimal's with or without zeros at its end: `6.7` there takes `67`
+    away too, `67` takes `67.0`, `6,70` takes `6.7`. Nor does any figure count when such a part
+    holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and
+    takes nothing away; a span's `1,950` is a number there, its `1950` a year (a stated gap).
+    Another path segment is not read, the stated gap of the echo rule, and a number that the page
+    prints in another form than the address (`1200` as "1.2 thousand") is not recognised.
+  - *Its limits.* The comparison can only withhold the tag. `1,234`, `1.234` and `1234` count as
+    equal, so a factor of 1,000 can hide there, and a quote with the right number for another
+    period, unit, place or definition passes the board, so the agent must see it. The span decides
+    which figures are compared: over words without the claim's number it compares what they hold,
+    and the report prints the span beside the claim. `fetch.py` stores every gap inside a line as
+    one space and a raised mark as a digit, so on a fetched page only a line break keeps two numbers
+    apart: "Week 1" and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note
+    mark 1 as `1201` (the cells of an ordinary table are lines of their own). A tab of the checked
+    text is stored as a space too. For the same reason the tag is withheld where a year and a number
+    stand one space apart ("2026 389,200" is read as one figure).
   - *Its place.* The tag counts in one place only, the second way to `SUPPORTED` of 11.6. On a
     contradicting item the item counts by its `SOURCE_QUOTED`, as any page's. The tag gets no
     `not counted:` note of its own, since the note on `SOURCE_QUOTED` covers the item.
