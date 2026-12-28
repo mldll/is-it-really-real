@@ -481,6 +481,20 @@ def test_m11_09_a_second_call_asks_again_and_fetches_when_the_site_is_back(
     assert first_path != second_path  # the first record stays as it was
 
 
+@pytest.mark.parametrize("status", [300, 301, 304])
+def test_m11_09_a_final_3xx_robots_answer_stays_in_the_cache(
+    run: RunDir, tmp_path: Path, status: int
+) -> None:
+    """What is cached did not change with M11-09: a 3xx answer that leads nowhere is kept as any
+    answer below 400, so the next call does not ask again (a follow-up of the task)."""
+    page = "https://example.org/a"
+    site = Site({ROBOTS_URL: httpx.Response(status), page: html("<p>Back.</p>")})
+    for _ in range(2):
+        result, _path = do_fetch(run, site.client(tmp_path), [page])
+        assert item_for(result, page).outcome == "robots_unreadable"
+    assert site.requests == [ROBOTS_URL]
+
+
 def test_m11_09_the_summary_tells_the_two_outcomes_apart(run: RunDir, tmp_path: Path) -> None:
     refusing, down = "https://a.example.org/x", "https://c.example.org/y"
     site = Site(

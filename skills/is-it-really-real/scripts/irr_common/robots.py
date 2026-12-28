@@ -12,7 +12,8 @@ for 24 hours by `irr_common.http` and once per host for the life of a checker. E
 is cached (`cache_client_errors=True`), not only 404 and 410 as for other callers: it is a final
 answer here, and a run recorded on one machine must replay on another, where an uncached 403
 would make every URL of that host an offline miss (B-109, M4-09).
-5xx answers and network failures are not cached, so offline they stay unknown.
+5xx answers and network failures are not cached, so offline they stay unknown. A 3xx answer that
+leads nowhere (a 304, a 301 without an address) is cached as every answer below 400 is.
 
 Obeying `robots.txt` is a courtesy the skill keeps; it is not an access permission and does not
 make a page's content reliable.
