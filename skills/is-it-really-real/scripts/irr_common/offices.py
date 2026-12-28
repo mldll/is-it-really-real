@@ -296,7 +296,8 @@ def _lead(text: str, start: int) -> str:
     space: it can stand behind a word (`5.2 billion \u20ac.5`, `aged 65 and +.5`). There and after
     anything else the point can end a sentence before a note mark (`7.2 %.5`), so nobody can tell. A
     comma or a middle dot can be a decimal mark, a bullet or a slip after a gap, also with a sign
-    there (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`)."""
+    there (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`), also after a currency
+    sign behind its number (`10 \u20ac,5 \u20ac`)."""
     at = start - 1
     if start < 1 or text[at] not in _DECIMAL_MARKS:
         return ""
@@ -304,7 +305,8 @@ def _lead(text: str, start: int) -> str:
     kind = unicodedata.category(before) if before else ""
     signed = kind in ("Pd", "Sc", "Sm")
     if text[at] != ".":
-        return "," if _gap(text, at) or (signed and _gap(text, at - 1)) else ""
+        begins = _opens if kind == "Sc" else _gap  # a currency sign can follow its number
+        return "," if _gap(text, at) or (signed and begins(text, at - 1)) else ""
     if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
         return ""
     behind_words = kind == "Sc" or unicodedata.normalize("NFKC", before) == "+"
@@ -366,16 +368,17 @@ def _runs(part: str) -> list[tuple[str, str]]:
 def _requested(
     figure: str, parts: Sequence[Sequence[tuple[str, str]]], *, zeros: bool = False
 ) -> bool:
-    """Whether one of `parts`, each the `_runs` of an address part, spells `figure`: as one run or
-    as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. A figure that can
-    only be a decimal is also spelled without the zeros at its end (`67` spells `67.0`), with
-    `zeros` also with any number of them behind a mark (`6.700` spells `6.70`, `6700` does not)."""
+    """Whether one of `parts`, each the `_runs` of an address part, spells `figure`: as one run
+    or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. A figure that
+    can only be a decimal (`6.26`, not `6.260`) is also spelled without the zeros at its end
+    (`67` spells `67.0`), with `zeros` also with any number of them behind a mark (`6.700`
+    spells `6.70`, `6700` does not). A plain year without a mark spells no decimal: `2026` picks
+    a period, and `20.26` is another number."""
     digits = _digits(figure)
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0
     kept = _bare(digits[:-decimals] + digits[-decimals:].rstrip("0")) if decimals else _bare(digits)
     spellings = {_bare(digits), kept}
-    small = decimals and numbers[0] < 1  # a zero before it can be its own (`0-50`)
     longest = max(map(len, spellings))
     for runs in parts:
         for first, (mark, start) in enumerate(runs):
@@ -383,12 +386,13 @@ def _requested(
                 if "" in spellings:
                     return True
                 continue
-            marked = bool(mark or (small and first and not _bare(runs[first - 1][1])))
+            marked = bool(mark or (first and not _bare(runs[first - 1][1])))  # `.50`, `0-50`
+            period = decimals and not marked and _PLAIN_YEAR_RE.fullmatch(start)
             joined = ""
             for _, run in runs[first:]:
                 marked = marked or bool(joined)
                 joined = _bare(joined + run)
-                if joined in spellings:
+                if joined in spellings and not (period and joined == start):
                     return True
                 further = zeros and decimals and marked and joined.startswith(kept)
                 if further and not joined.removeprefix(kept).strip("0"):
@@ -422,9 +426,9 @@ def holds_figures(
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
       search words or parameters is the requester's, and does not count, however it is spelled
       there, and so is one that the page shows for the span's (`6.70` for `6.7`), also with further
-      zeros (`6.700`) unless the quote holds the span's figures digit for digit; a span's plain year
-      (`2026`, not `1,950`) names the period and is not looked for; with a value that was left out
-      of the record as a secret nobody can tell, so none does.
+      zeros (`6.700`) unless the quote holds the span's figures digit for digit; a plain year in an
+      address (`2026`, not `1,950`) picks the period and does not count as one; with a value that
+      was left out of the record as a secret nobody can tell, so none does.
 
     False for a span without a figure but years. True says that the page shows the same numbers,
     as far as their separators tell, not that they mean the same (`same_figure`)."""

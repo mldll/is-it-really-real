@@ -1512,17 +1512,18 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     before a note mark (`7.2 %.5`, `5.2 billion €.5`, `aged 65 and +.5`) or stand in a number torn
     apart (`7 .2`). A comma or a middle dot at the start of a text, after a gap or an opening
     bracket, or after a sign that stands there, can be a decimal mark, a bullet or a slip (`,5`,
-    `-,5`), so nobody can tell either; elsewhere it ends what stands before it (`10%,5%`). Such
-    digits count as cut (2): they show nothing, and a span that holds them has no record. Any other
-    mark ends a figure. A figure is read as a number (decided by the maintainer on 2026-12-27,
-    M11-07). A *whole number* is digits alone, or groups of three after one to three digits with one
-    kind of mark (`.`, `,`, an apostrophe, a space). A *decimal* is a whole number, then `.`, `,` or
-    `·`, a mark it holds once, and any digits: `3.7` and `3,7` are both 3.7, `1.234.567,89` is
-    1234567.89. A number of more than one digit that begins with 0 is no whole number, and 0 starts
-    no group: `0,123` is only 0.123. A comma or a point before exactly three digits can be either,
-    so `389,200` is read as 389200 and as 389.200. Some figures are no number (`3.5.2026`,
-    `2026 389,200`, `007`). A figure that can be a whole number from 1900 to 2099 is read as a year,
-    also when it is written `2,026` or `.2026`, but not `20.26`: it is never enough on its own.
+    `-,5`), so nobody can tell either; elsewhere, also after a currency sign behind its number, it
+    ends what stands before it (`10%,5%`, `10 €,5 €`). Such digits count as cut (2): they show
+    nothing, and a span that holds them has no record. Any other mark ends a figure. A figure is
+    read as a number (decided by the maintainer on 2026-12-27, M11-07). A *whole number* is digits
+    alone, or groups of three after one to three digits with one kind of mark (`.`, `,`, an
+    apostrophe, a space). A *decimal* is a whole number, then `.`, `,` or `·`, a mark it holds once,
+    and any digits: `3.7` and `3,7` are both 3.7, `1.234.567,89` is 1234567.89. A number of more
+    than one digit that begins with 0 is no whole number, and 0 starts no group: `0,123` is only
+    0.123. A comma or a point before exactly three digits can be either, so `389,200` is read as
+    389200 and as 389.200. Some figures are no number (`3.5.2026`, `2026 389,200`, `007`). A figure
+    that can be a whole number from 1900 to 2099 is read as a year, also when it is written `2,026`
+    or `.2026`, but not `20.26`: it is never enough on its own.
   - *The comparison* (its conditions decided by the maintainer on 2026-12-26, after the audits of
     M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span holds
     one at least that is no year: with "1,200 people on 3 May" a quote of the date alone gives no
@@ -1541,27 +1542,28 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     An address is read by its digits alone, so `6.7` there takes `67` away too. The span's figure is
     looked for, a decimal also without the zeros at its end (`67` takes `67.0`), and so is the
     page's figure that shows it (a page's `6.70` for `6.7`), also with further zeros behind a mark
-    (`6.700`) unless the quote holds the span's figures digit for digit (2026-12-28). Nor does any
-    figure count when such a part holds a value recorded as `REDACTED`. A plain year in an address
-    (`2026`) picks the period: a span's `2026` still counts (so does its `1950`, a stated gap), and
-    only another number with its digits is taken away (`1,950`, `20.26`, but not `20.2` by `2020`).
-    Another path segment is not read, the stated gap of the echo rule, and a number that the page
-    prints in another form than the address (`1200` as "1.2 thousand", or `72` behind a year, "2026
-    72") is not recognised.
+    (`6.700`) unless the quote holds the span's figures digit for digit as they were compared before
+    M11-07, when a middle dot joined no digits and `20.26` was a year (2026-12-28). A figure that
+    can be either is looked for as the whole number only. Nor does any figure count when such a part
+    holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and
+    takes no decimal away (`20.26`); a span's `1,950` is a number there, its `1950` a year (a stated
+    gap). Another path segment is not read, the stated gap of the echo rule, and a number that the
+    page prints in another form than the address (`1200` as "1.2 thousand", or `72` behind a year,
+    "2026 72") is not recognised.
   - *Its limits.* The comparison can only withhold the tag. `1,234`, `1.234` and `1234` count as
     equal, so a factor of 1,000 can hide there. A mark between two numbers of a list or a date
-    (`3,4`, `3·4`, `5.10`) reads as a decimal mark, and so does a point behind a dash that stands
-    for "nil" at the end of a sentence (`shown as –.3`, with the note mark 3). A mark that the list
-    above lacks cuts a number in two, so a page's `7´200` or `7⋅2` also shows 200 or 2. And a quote
-    with the right number for another period, unit, place or definition passes the board, so the
-    agent must see it. The span decides which figures are compared: over words without the claim's
-    number it compares what they hold, and the report prints the span beside the claim. `fetch.py`
-    stores every gap inside a line as one space and a raised mark as a digit, so on a fetched page
-    only a line break keeps two numbers apart: "Week 1" and "200" in one line of a `<pre>` table
-    read as `1200`, and `120` with the note mark 1 as `1201` (the cells of an ordinary table are
-    lines of their own). A tab of the checked text is stored as a space too. For the same reason the
-    tag is withheld where a year and a number stand one space apart ("2026 389,200" is read as one
-    figure).
+    (`3,4`, `3·4`, `5.10`) reads as a decimal mark, and so does a point behind a dash or a
+    mathematical sign that stands for itself at the end of a sentence (`shown as –.3`, `marked ~.3`,
+    with the note mark 3). A mark that the list above lacks cuts a number in two, so a page's
+    `7´200` or `7⋅2` also shows 200 or 2. And a quote with the right number for another period,
+    unit, place or definition passes the board, so the agent must see it. The span decides which
+    figures are compared: over words without the claim's number it compares what they hold, and the
+    report prints the span beside the claim. `fetch.py` stores every gap inside a line as one space
+    and a raised mark as a digit, so on a fetched page only a line break keeps two numbers apart:
+    "Week 1" and "200" in one line of a `<pre>` table read as `1200`, and `120` with the note mark 1
+    as `1201` (the cells of an ordinary table are lines of their own). A tab of the checked text is
+    stored as a space too. For the same reason the tag is withheld where a year and a number stand
+    one space apart ("2026 389,200" is read as one figure).
   - *Its place.* The tag counts in one place only, the second way to `SUPPORTED` of 11.6. On a
     contradicting item the item counts by its `SOURCE_QUOTED`, as any page's. The tag gets no
     `not counted:` note of its own, since the note on `SOURCE_QUOTED` covers the item.

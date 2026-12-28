@@ -123,7 +123,7 @@ Decided by the maintainer on 2026-12-28, during the implementation, each differe
 - **A comma or a middle dot before the digits** (`,5`, `·5`) after a gap or an opening bracket can be a decimal mark, a bullet or
   a slip. Nobody can tell, so the figure shows nothing. After anything else the mark ends what stands before it (`10%,5%`).
 - **An address spells a decimal with further zeros too, behind a mark**, because a page that repeats the search would now show it:
-  `?q=6,70` takes the tag from a text's `6.7`. Narrowed below to a page that prints other digits than the text.
+  `?q=6,70` takes the tag from a text's `6.7`. Narrowed below.
 - **Two figures without a reading** must have the same marks as well as the same digits (a comma and a point are one mark), so
   `5 6.7` does not show `5.6 7`.
 - **A point before the digits is a decimal mark only where a number can begin** (found by the evidence-auditor): at the start,
@@ -131,9 +131,11 @@ Decided by the maintainer on 2026-12-28, during the implementation, each differe
   of a sentence made 0.3 of a note mark: "(Table A-1).³ The number fell" is stored as `.3` and supported a claim of 0.3 points.
   Elsewhere, and behind a digit or a point and a space (`7 .2`), nobody can tell, and the figure shows nothing. After a letter or
   another point the point is not theirs, as in "Interface".
-- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`). Narrowed below for a decimal with its digits.
+- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`, `?year=2026` and `20.26`).
 - **Two stated limits** (EVIDENCE-RULES 11.5): a mark between two numbers of a list or a date reads as a decimal mark, and a mark
   that the list of marks lacks cuts a number in two.
+- **What the rule for a point costs,** stated in 11.5 after the audit: a dash or a mathematical sign that stands for itself at the end
+  of a sentence (`shown as –.³`) opens a decimal too. `-.5` is common in tables.
 
 The maintainer also decided on 2026-12-28 that further small cases are settled during the implementation, as long as the change
 withholds the tag more often or brings back how it worked before this task. Settled that way:
@@ -142,11 +144,10 @@ withholds the tag more often or brings back how it worked before this task. Sett
   whether the point behind it is a decimal mark, and the figure shows nothing. A line break is such a gap: a PDF's text has one
   wherever its lines end.
 - **A comma or a middle dot behind a sign** that stands after a gap (`-,5`, also `7 -,5` in a row) is as unreadable as one without
-  the sign.
+  the sign. Behind a currency sign that follows its number (`10 €,5 €`) it still ends that number.
 - **The page's own figure is looked for in the address too:** a page's `6.70` with `?q=670` or `?q=6,70` gives a text's `6.7`
   nothing. Further zeros behind a mark (`?q=6,700`) count only where the quote does not hold the text's figures digit for digit,
   so only for a match that the old comparison did not give. Where both write `1.2`, `?page=1&size=20` takes nothing, as before.
-- **A plain year in an address takes a decimal with exactly its digits** (`?year=2026` and `20.26`), as before this task.
 - **`.2026` is read as a year**, as `2026` is.
 
 ## Outcome
@@ -155,7 +156,7 @@ withholds the tag more often or brings back how it worked before this task. Sett
 with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no
 longer gives a text's "72 %" the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1,
 LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's
-attacks are in `tests/adversarial/test_board_m11_07_attacks.py`: 188 hold, 12 are strict xfails for limits that 11.5 states.
+attacks are in `tests/adversarial/test_board_m11_07_attacks.py`: 184 hold, 15 are strict xfails for limits that 11.5 states.
 
 ## Follow-ups
 

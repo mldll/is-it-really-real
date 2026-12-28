@@ -351,7 +351,7 @@ ROUND_YEARS = [
 
 @pytest.mark.parametrize(("said", "query"), ROUND_YEARS)
 def test_a_year_in_the_address_takes_no_decimal_away(said: str, query: str) -> None:
-    """11.5 condition (3): a plain year in an address takes only a number with its digits away.
+    """11.5 condition (3): a plain year in an address picks the period and takes no decimal away.
     The zeros that M11-07 allows at a decimal's end are the last digit of 2020, so the period
     parameter of an office's table takes the tag from its true "20.2 %". The digits-only comparison
     kept it. No page that repeats 2020 shows 20.2: only zeros after a mark (`20.20`) can."""
@@ -479,19 +479,14 @@ def test_an_address_with_zeros_still_takes_its_own_figure(
         ("0.2 %", "startPeriod=2000&endPeriod=2026"),
         ("0.02 %", "year=2000"),
         ("20.0 %", "page=0&from=2000"),
+        ("20.26 %", "year=2026"),
     ],
 )
-def test_a_year_in_the_address_takes_no_small_decimal(said: str, query: str) -> None:
+def test_a_year_in_the_address_takes_no_small_or_equal_decimal(said: str, query: str) -> None:
     """11.5 condition (3): a series from 2000 takes nothing from its true "0.2 %", whose digits the
-    year holds with zeros more. The digits-only comparison kept that one."""
+    year holds with zeros more. The digits-only comparison kept that one. The last has just the
+    year's digits and was withheld before (decided by the maintainer on 2026-12-28)."""
     assert shows(said, said, f"{OFFICE}?{query}")
-
-
-@pytest.mark.parametrize("query", ["year=2026", "year=2026&page=0", "page=0&year=2026"])
-@pytest.mark.parametrize("said", ["20.26 %", "202.6 %", "0.2026 %"])
-def test_a_year_in_the_address_takes_a_decimal_with_its_digits(said: str, query: str) -> None:
-    """11.5 condition (3): an address is read by its digits, as before M11-07."""
-    assert not shows(said, said, f"{OFFICE}?{query}")
 
 
 @pytest.mark.xfail(
@@ -660,6 +655,44 @@ def test_a_figure_beside_one_of_other_digits_is_looked_for_with_further_zeros() 
     assert shows(page, said)
     assert not shows(page, said, f"{OFFICE}?q=6.260")
     assert shows(said, said, f"{OFFICE}?q=6.260")  # as before M11-07
+
+
+@pytest.mark.parametrize(
+    ("said", "query"), [("3\u00b77 and 5", "q=3.70"), ("20.26 percent", "q=20.260")]
+)
+def test_figures_written_alike_that_did_not_match_before(said: str, query: str) -> None:
+    """11.5 condition (3): the digits-only comparison read 3 and 7 in 3\u00b77, a year in 20.26."""
+    assert shows(said, said)
+    assert not shows(said, said, f"{OFFICE}?{query}")
+
+
+def test_a_figure_that_can_be_either_is_looked_for_as_the_whole_number() -> None:
+    """11.5 condition (3): 6.260 is compared as 6260, so an address takes it by those digits only,
+    also beside a figure of other digits. No page that repeats 6.2600 prints 6.260."""
+    page, said = "5.00 percent and 6.260 crowns", "5.0 percent and 6.260 crowns"
+    for query in ("q=6.260", "q=6260", "whole=6&rest=.260"):
+        assert not shows(page, said, f"{OFFICE}?{query}")
+    assert shows(page, said, f"{OFFICE}?q=6.2600")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="stated limit (11.5, 'Its limits'): a dash or a mathematical sign that stands for "
+    "itself at the end of a sentence, before a note mark; no tag before M11-07",
+)
+@pytest.mark.parametrize("sign", ["\u2013", "~", "\u00d7"])
+def test_a_sign_that_stands_for_itself(sign: str) -> None:
+    """I33 and 11.5 ("The figure"): behind a gap the point after such a sign is a decimal mark."""
+    assert not shows(f"small cells are marked {sign}.3 The pay", "0.3 percent")
+
+
+def test_a_zero_before_the_digits_marks_a_decimal() -> None:
+    """11.5 condition (3): 0-500 spells 0.500, and nobody can tell a zero of its own from one of
+    another parameter."""
+    assert shows(".50 percent", "0.5 percent", f"{OFFICE}?limit=500")
+    assert not shows(".50 percent", "0.5 percent", f"{OFFICE}?q=0-500")
+    assert not shows("20.26 percent", "20.26 percent", f"{OFFICE}?page=0&year=2026")
 
 
 @pytest.mark.parametrize("shown", ["7 -,5 %", "1,2 -,5 %", "7 \u2212\u00b75 %"])
