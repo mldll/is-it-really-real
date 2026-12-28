@@ -34,6 +34,7 @@ visible text to read.
 
 import contextlib
 import ctypes
+import functools
 import json
 import math
 import subprocess
@@ -46,6 +47,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from irr_common.tools import ToolOutputError, run_tool
+from irr_common.untrusted import strip_invisible
 from irr_common.visible_text import clean_lines
 
 PDF_MARKER = b"%PDF-"
@@ -236,7 +238,7 @@ def _page_chars(raw: Any, page: Any) -> list[str] | None:
                 chars.append(" ")  # the line left the page and came back
             left_out = False
             chars.append(char)
-            kept += 1
+            kept += _counts(char)
             unnamed += nameless
         else:
             left_out = True
@@ -244,23 +246,33 @@ def _page_chars(raw: Any, page: Any) -> list[str] | None:
     return None if unnamed > MAX_UNNAMED * kept else chars
 
 
+@functools.cache
+def _counts(char: str) -> bool:
+    """Whether a kept character counts in the share of unnamed ones: not when the cleaning drops it
+    as invisible. Of the two halves in which Windows gives a character past U+FFFF, one counts."""
+    return "\ud800" <= char <= "\udbff" or bool(strip_invisible(char, multiline=True))
+
+
 def _unnamed(raw: Any, textpage: Any, index: int, char: str) -> bool:
     """Whether the file does not say which character the drawn glyph at `index` is, so that `char`
     is only its code. PDFium has a flag for it, but does not set it for the code 0, which it gives
     as U+0000. Where `char` is white space or U+0000, a glyph that draws nothing is not counted as
-    unnamed: it is the space of a font without names, or nothing at all."""
+    unnamed: it is the space of a font without names, or nothing at all. When nobody can tell
+    (`_draws`), white space stays white space, and U+0000, which would be dropped and join what
+    stands around it, is unnamed."""
     if char != "\0" and raw.FPDFText_HasUnicodeMapError(textpage, index) != 1:
         return False
-    return (char != "\0" and not char.isspace()) or _draws(raw, textpage, index)
+    if char == "\0":
+        return _draws(raw, textpage, index) is not False
+    return not char.isspace() or _draws(raw, textpage, index) is True
 
 
-def _draws(raw: Any, textpage: Any, index: int) -> bool:
+def _draws(raw: Any, textpage: Any, index: int) -> bool | None:
     """Whether the glyph has a height and a width of its own, more than EMPTY_GLYPH of its size.
 
     Its box is parallel to the page, so that of an empty glyph is thick as soon as the text is
     tilted: the glyph's own sides are computed back through the text matrix. For text turned by
-    about 45 degrees every glyph has the same box, so nobody can tell: False, as for an empty one,
-    and a drawn glyph with the code of white space is then read as white space."""
+    about 45 degrees every glyph has the same box, so nobody can tell: None."""
     box, matrix = _box(raw, textpage, index), raw.FS_MATRIX()
     size = abs(raw.FPDFText_GetFontSize(textpage, index))
     if box is None or not size or not raw.FPDFText_GetMatrix(textpage, index, matrix):
@@ -270,7 +282,7 @@ def _draws(raw: Any, textpage: Any, index: int) -> bool:
     # across = width * a + height * c, and up = width * b + height * d
     scale = a * d - b * c
     if abs(scale) <= 0.1 * (a * d + b * c):
-        return False
+        return None
     width, height = (across * d - up * c) / scale, (up * a - across * b) / scale
     return bool(min(width, height) > EMPTY_GLYPH)
 
