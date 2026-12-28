@@ -57,16 +57,19 @@ reaches the script as "The fine was 5 million" (bash) or "The fine was  million"
 changed `--quote` or `--span` is refused, since it is compared with the page or the text; in the
 other arguments nobody notices, and a wrong figure stands in the report. So, in every command:
 
-- No `$`, backtick or double quote inside a double-quoted argument.
+- No `$`, backtick or double quote inside a double-quoted argument. PowerShell takes “ and ” as
+  double quotes too.
 - In `--text`, `--why`, `--query` and `--verdict-sentence` (and `--why-new`) write the currency in
   words: "85 million US dollars" ("85 million dollars" when the text does not say whose).
 - In `--span` and `--quote`, which must match the source, choose words that start after the `$` or
   stop before it: "85 million" of "$85 million".
-- Write a quote that holds a double quote in single quotes, and do not stop it before the double
-  quote: `--quote 'The mayor called it "the worst flood in a century" on Monday'`.
-- Single quotes keep a `$` too, but end at an apostrophe: of a passage that holds an apostrophe and
-  a double quote, choose words that hold only one of them. A file (`--text <draft.md>`, the text
-  itself) is not affected.
+- Put a quote that holds a double quote in single quotes, and write its double quotes as “ and ”:
+  `--quote 'The mayor called it “the worst flood in a century” on Monday'`. The board takes every
+  kind of double quote mark as the same, and Windows PowerShell 5.1 loses a straight one, even in
+  single quotes. Do not stop the quote before it.
+- Single quotes keep a `$` too, but end at an apostrophe, in PowerShell also at a typographic one
+  (’): of a passage that holds an apostrophe and a double quote, choose words that hold only one of
+  them. A file (`--text <draft.md>`, the text itself) is not affected.
 
 ## Step 0: questions
 

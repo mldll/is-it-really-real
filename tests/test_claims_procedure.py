@@ -6,11 +6,15 @@ to M9-08 (criterion 1); `SKILL.md` routes a text to the claims method and nothin
 Pages come from a scripted site (no network) and the text is the synthetic Riverton post. Media
 commands are parsed only, in `tests/test_skill_docs.py`.
 
-Since M9-12 also: pages that pass on one record are one source, and a `$` in an argument."""
+Since M9-12 also: pages that pass on one record are one source, and a `$` in an argument; since
+M11-11 a double quote in one."""
 
+import base64
 import json
 import re
 import shlex
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,6 +29,7 @@ import textmatch
 from irr_common import factcheck_rules
 from irr_common.board_store import load_board
 from irr_common.rundir import RunDir
+from irr_common.textnorm import normalize_text, quote_places
 
 from tests.conftest import REPO_ROOT
 from tests.test_board_claims import cli, init_argv, ok, refused, run_of, text_file, verdict
@@ -330,8 +335,14 @@ def test_the_hard_rules_of_a_text() -> None:
                                   '"85 million US dollars"', "In `--span` and `--quote`",
                                   "start after the `$` or stop before it",
                                   "Single quotes keep a `$` too, but end at an apostrophe",
-                                  "Write a quote that holds a double quote in single quotes, and "
-                                  "do not stop it before the double quote",
+                                  "Put a quote that holds a double quote in single quotes, and "
+                                  "write its double quotes as “ and ”:",
+                                  "The board takes every kind of double quote mark as the same, "
+                                  "and Windows PowerShell 5.1 loses a straight one, even in single "
+                                  "quotes. Do not stop the quote before it.",
+                                  "in PowerShell also at a typographic one (\u2019)",
+                                  "choose words that hold only one of them",
+                                  "PowerShell takes “ and ” as double quotes too",
                                   "A file (`--text <draft.md>`, the text itself) is not affected"]),
         ("Step 4: lateral search", ["(SIFT)", "Investigate the source", "Find better coverage",
                                     "Trace to the original",
@@ -418,12 +429,47 @@ def test_the_method_holds_what_the_spec_places(section: str, phrases: list[str])
         assert phrase in flat, (section, phrase)
 
 
-def test_no_quote_is_stopped_before_a_double_quote() -> None:
-    """M11-06: the advice it replaces cut the quote short; single quotes keep it whole."""
+QUOTED = "The mayor called it “the worst flood in a century” on Monday"
+
+
+def test_the_example_with_double_quotes_is_one_argument_without_a_straight_one() -> None:
+    """M11-11: bash and PowerShell 5.1 hand on “ and ” in single quotes; 5.1 loses a straight `"`.
+    M11-06: the advice that cut the quote short is gone."""
     flat = _flat(_section(_text(METHOD), "Running the commands"))
     assert "Do the same around a double quote" not in flat
     (example,) = re.findall(r"`(--quote '[^`]+)`", flat)
-    assert shlex.split(example)[1].count('"') == 2
+    assert '"' not in example
+    assert shlex.split(example) == ["--quote", QUOTED]
+
+
+@pytest.mark.parametrize(("opening", "closing"), [('"', '"'), ("„", "“"), ("«", "»")])
+def test_the_example_is_found_on_a_page_with_other_double_quotes(
+    opening: str, closing: str
+) -> None:
+    words = QUOTED.replace("“", opening).replace("”", closing)
+    text = f"Riverton, 14 May.\n{words}, a day after the river rose."
+    marked, places = quote_places(text, QUOTED)
+    assert [marked[start:end] for start, end in places] == [normalize_text(QUOTED)]
+    # What the script gets when a shell drops the marks: not on the page.
+    assert quote_places(text, QUOTED.replace("“", "").replace("”", ""))[1] == ()
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="Windows PowerShell 5.1 (powershell.exe) runs only on Windows"
+)
+def test_powershell_hands_the_example_on_as_one_argument(tmp_path: Path) -> None:
+    child = tmp_path / "argv.py"
+    child.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+    python, script = (str(path).replace("'", "''") for path in (sys.executable, child))
+    command = f"& '{python}' '{script}' --quote '{QUOTED}'"
+    encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
+    done = subprocess.run(  # noqa: S603  (fixed arguments)
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],  # noqa: S607  (on PATH)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+        check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["--quote", QUOTED]
 
 
 def test_the_limitations_state_the_repost_of_a_short_text() -> None:

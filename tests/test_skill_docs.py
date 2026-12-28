@@ -268,10 +268,39 @@ def test_no_documented_command_holds_what_the_shell_replaces() -> None:
     assert _shell_unsafe('uv run ${CLAUDE_SKILL_DIR}/scripts/board.py --text "$85 `x`"')
 
 
+def _straight_quotes_in_single(line: str) -> list[str]:
+    """The single-quoted arguments that hold a `"`: Windows PowerShell 5.1 drops it when it starts
+    the script, so the words arrive changed or as several arguments (M11-11)."""
+    return [words for words in re.findall(r"'([^']*)'|\"[^\"]*\"", line) if '"' in words]
+
+
+def _inline_code(path: Path) -> list[str]:
+    """Every inline code span of the file, a wrapped one as one line."""
+    return [
+        child.content
+        for token in MarkdownIt().enable("table").parse(_text(path))
+        for child in token.children or []
+        if child.type == "code_inline"
+    ]
+
+
+def test_no_documented_command_holds_a_straight_double_quote_in_single_quotes() -> None:
+    spans = [(path, span) for path in DOCS for span in _inline_code(path)]
+    assert any(span.startswith("--quote '") for _, span in spans)
+    for path, line in [*ALL_COMMANDS, *spans]:
+        assert not _straight_quotes_in_single(line), (path.name, line)
+    assert _straight_quotes_in_single("""--quote 'called it "the worst" on Monday'""")
+    assert not _straight_quotes_in_single("""--why "the mayor's words" --quote 'on “Monday”'""")
+
+
 def test_skill_md_names_the_shell_rule_where_it_says_how_to_run_the_scripts() -> None:
     intro = _flat(_text(SKILL_MD).split("## Which mode", 1)[0])
     assert "Type no `$`, backtick or double quote inside a double-quoted argument" in intro
     assert "85 million US dollars" in intro
+    assert (
+        "single-quote words that must stay as they are (with “ and ” for double quotes inside "
+        "them). PowerShell takes “ and ” as double quotes too."
+    ) in intro
 
 
 # --- 4. The checklist and the questions at the start ----------------------------------------
