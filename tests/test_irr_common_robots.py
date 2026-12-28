@@ -79,8 +79,35 @@ def test_a_404_allows_everything_and_is_asked_once(tmp_path: Path) -> None:
     assert seen == ["https://example.org/robots.txt"]
 
 
-def test_a_5xx_disallows_everything(tmp_path: Path) -> None:
-    robots, _ = checker(tmp_path, httpx.Response(503))
+@pytest.mark.parametrize("status", [304, 500, 503])
+def test_a_status_without_rules_is_unreadable_and_asked_once(tmp_path: Path, status: int) -> None:
+    """M11-09: no page may be fetched, and no rule was read that says so."""
+    robots, seen = checker(tmp_path, httpx.Response(status))
+    assert not robots.allowed("https://example.org/a")
+    assert not robots.allowed("https://example.org/b")
+    assert robots.rules_for("https://example.org/a").unreadable
+    assert seen == ["https://example.org/robots.txt"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(404),
+        httpx.Response(200, content=b"User-agent: *\nDisallow: /\n"),
+        httpx.Response(200, content=b""),
+    ],
+    ids=["404", "disallow all", "empty"],
+)
+def test_an_answer_that_settles_the_rules_is_not_unreadable(
+    tmp_path: Path, answer: httpx.Response
+) -> None:
+    robots, _ = checker(tmp_path, answer)
+    assert not robots.rules_for("https://example.org/a").unreadable
+
+
+def test_disallow_all_is_a_rule_that_was_read(tmp_path: Path) -> None:
+    robots, _ = checker(tmp_path, httpx.Response(200, content=b"User-agent: *\nDisallow: /\n"))
+    assert not robots.allowed("https://example.org/")
     assert not robots.allowed("https://example.org/a")
 
 
@@ -133,5 +160,7 @@ def test_a_network_error_is_not_cached_and_disallows_everything(tmp_path: Path) 
         sleep=lambda s: None,
         max_retries=0,
     )
-    assert not RobotsChecker(client).allowed("https://example.org/a")
+    robots = RobotsChecker(client)
+    assert not robots.allowed("https://example.org/a")
+    assert robots.rules_for("https://example.org/a").unreadable
     assert not any((tmp_path / "cache").glob("*.json"))

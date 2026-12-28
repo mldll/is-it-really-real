@@ -387,7 +387,13 @@ def test_the_hard_rules_of_a_text() -> None:
                               "states the figure with a limit that the text does not give "
                               '("in cities", "provisional"), cite it at a lower strength than '
                               "its row, and name the limit in `--why` and in the answer",
-                              "So search for the other side as for every claim"]),
+                              "So search for the other side as for every claim",
+                              "A page that was not fetched has a reason, and the report's "
+                              '"Limits" gives that one: `robots_disallowed`, the site does not let '
+                              "automated tools fetch it; `robots_unreadable` or `unavailable`, the "
+                              "site could not be reached (fetch it once more before you write "
+                              "the report); "
+                              "`http_error`, the site answered with that status."]),
         ("Reading a fact-check", ["You decide whether the review rates this claim",
                                   '"Missing context" counts as false', '"Mostly true" counts as '
                                   "true", '"Correct attribution" gives no tag',

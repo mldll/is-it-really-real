@@ -844,6 +844,37 @@ def test_a_record_without_redirects_reads_the_requested_and_final_url(run: RunDi
     assert add(run, file=rel, quote=ECHO).origin == "domain:example.org"
 
 
+def test_a_record_that_calls_a_5xx_robots_answer_disallowed_still_checks(run: RunDir) -> None:
+    """M11-09 AC6: a record made before `robots_unreadable` keeps its value, loads, and its board
+    still checks; the item beside it can still be cited."""
+    from irr_common.outputs import parse_fetch_output
+
+    rel, source = record_fetch(run, "https://news.example.org/a", PAGE)
+    result = json.loads((run.path / source).read_text(encoding="utf-8"))["result"]
+    (page,) = result["items"]
+    down = {
+        **page,
+        "requested_url": "https://office.example.net/b",
+        "final_url": None,
+        "outcome": "robots_disallowed",
+        "status": None,
+        "content_type": None,
+        "kind": None,
+        "text": None,
+    }
+    before = {**result, "items": [page, down]}
+    (run.path / source).unlink()
+    write_test_output(run, source, before, inputs=[], schema="irr.fetch/1")
+    data = (run.path / source).read_bytes()
+    assert [i.outcome for i in parse_fetch_output(data, source).items] == [
+        "fetched",
+        "robots_disallowed",
+    ]
+    add(run, file=rel)
+    result, _ = check_board(load_board(run), run)
+    assert result.violations == []
+
+
 @pytest.mark.parametrize(
     ("url", "origin"),
     [

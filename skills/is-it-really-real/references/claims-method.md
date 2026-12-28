@@ -299,6 +299,11 @@ them for every page: the address
 (`/result/items/<i>/claim_reviews`), in an order of its own, not that of your results file. Read
 the `.txt`, and copy the quote from it.
 
+A page that was not fetched has a reason, and the report's "Limits" gives that one:
+`robots_disallowed`, the site does not let automated tools fetch it; `robots_unreadable` or
+`unavailable`, the site could not be reached (fetch it once more before you write the report);
+`http_error`, the site answered with that status.
+
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 5 --file <page.txt> --quote "<quote>" --why "The town's emergency coordinator gives the figure"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1 --direction contradicts --kind read --strength 10 --file pages/fetch-<sha8>.json --pointer /result/items/0/claim_reviews/0 --quote "<claim reviewed>" --why "A listed fact-checker's review of this claim rates it false"

@@ -379,10 +379,134 @@ def test_robots_disallow_404_and_503(run: RunDir, tmp_path: Path) -> None:
         "https://a.example.org/private/2": "robots_disallowed",
         "https://a.example.org/public": "fetched",
         "https://b.example.org/page": "fetched",
-        "https://c.example.org/page": "robots_disallowed",
+        "https://c.example.org/page": "robots_unreadable",
     }
     assert "https://a.example.org/private/1" not in site.requests
     assert site.requests.count("https://a.example.org/robots.txt") == 1  # cached per host
+
+
+# M11-09: `robots.txt` without a usable answer is not a refusal
+
+
+def no_answer(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("refused", request=request)
+
+
+UNREADABLE: dict[str, Callable[[], Route]] = {
+    "503": lambda: httpx.Response(503),
+    "500": lambda: httpx.Response(500),
+    "304": lambda: httpx.Response(304),
+    "network failure": lambda: no_answer,
+    "too large": lambda: streamed(b"#" * 5000, **{"content-type": "text/plain"}),
+    "refused encoding": lambda: streamed(b"x", **{"content-encoding": "br"}),
+}
+ROBOTS_URL = "https://example.org/robots.txt"
+PAGE_URLS = ["https://example.org/a", "https://example.org/b"]
+
+
+@pytest.mark.parametrize("answer", list(UNREADABLE.values()), ids=list(UNREADABLE))
+def test_m11_09_an_unread_robots_file_is_told_apart_from_a_refusal(
+    run: RunDir, tmp_path: Path, answer: Callable[[], Route]
+) -> None:
+    site = Site({ROBOTS_URL: answer()})  # a request for a page would fail the test
+    result, _ = do_fetch(run, site.client(tmp_path, max_retries=0, max_bytes=1000), PAGE_URLS)
+    assert [item.outcome for item in result.items] == ["robots_unreadable"] * 2
+    assert site.requests == [ROBOTS_URL]
+    for item in result.items:
+        assert (item.final_url, item.status, item.content_type) == (None, None, None)
+        assert (item.kind, item.body, item.text, item.notes) == (None, None, None, [])
+
+
+def test_m11_09_a_robots_file_over_the_time_limit_is_unreadable(
+    run: RunDir, tmp_path: Path
+) -> None:
+    class Clock:
+        now = 0.0
+
+    clock = Clock()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        clock.now += 61
+        return httpx.Response(200, content=b"")
+
+    site = Site({ROBOTS_URL: slow})
+    result, _ = do_fetch(run, site.client(tmp_path, clock=lambda: clock.now), PAGE_URLS)
+    assert [item.outcome for item in result.items] == ["robots_unreadable"] * 2
+    assert site.requests == [ROBOTS_URL]
+
+
+def test_m11_09_disallow_all_stays_a_refusal(run: RunDir, tmp_path: Path) -> None:
+    site = Site({ROBOTS_URL: httpx.Response(200, content=b"User-agent: *\nDisallow: /\n")})
+    result, _ = do_fetch(run, site.client(tmp_path), PAGE_URLS)
+    assert [item.outcome for item in result.items] == ["robots_disallowed"] * 2
+
+
+@pytest.mark.parametrize("status", [403, 404, 429])
+def test_m11_09_a_4xx_robots_answer_still_allows_all(
+    run: RunDir, tmp_path: Path, status: int
+) -> None:
+    pages = {url: html("<p>ok</p>") for url in PAGE_URLS}
+    site = Site({ROBOTS_URL: httpx.Response(status), **pages})
+    result, _ = do_fetch(run, site.client(tmp_path, max_retries=0), PAGE_URLS)
+    assert [item.outcome for item in result.items] == ["fetched"] * 2
+
+
+def test_m11_09_offline_without_a_recorded_robots_file_stays_unavailable(
+    run: RunDir, tmp_path: Path
+) -> None:
+    page = "https://example.org/a"
+    site = Site({page: html("<p>ok</p>")})
+    site.client(tmp_path).get(page)  # the page is in the cache, its robots.txt is not
+    other = "https://other.example.net/b"
+    site.routes[other] = html("<p>ok</p>")
+    do_fetch(run, site.client(tmp_path), [other])
+    result, _ = do_fetch(run, site.client(tmp_path, offline=True), [page, other])
+    assert item_for(result, page).outcome == "unavailable"
+    assert item_for(result, other).outcome == "fetched"
+
+
+@pytest.mark.parametrize("name", ["503", "500", "network failure", "too large", "refused encoding"])
+def test_m11_09_a_second_call_asks_again_and_fetches_when_the_site_is_back(
+    run: RunDir, tmp_path: Path, name: str
+) -> None:
+    page = "https://example.org/a"
+    site = Site({ROBOTS_URL: UNREADABLE[name](), page: html("<p>Back.</p>")})
+    limits = {"max_retries": 0, "max_bytes": 1000}
+    first, first_path = do_fetch(run, site.client(tmp_path, **limits), [page])
+    assert item_for(first, page).outcome == "robots_unreadable"
+    site.routes[ROBOTS_URL] = httpx.Response(404)
+    second, second_path = do_fetch(run, site.client(tmp_path, **limits), [page])
+    assert item_for(second, page).outcome == "fetched"
+    assert site.requests == [ROBOTS_URL, ROBOTS_URL, page]
+    assert first_path != second_path  # the first record stays as it was
+
+
+def test_m11_09_the_summary_tells_the_two_outcomes_apart(run: RunDir, tmp_path: Path) -> None:
+    refusing, down = "https://a.example.org/x", "https://c.example.org/y"
+    site = Site(
+        {
+            "https://a.example.org/robots.txt": httpx.Response(
+                200, content=b"User-agent: *\nDisallow: /\n"
+            ),
+            "https://c.example.org/robots.txt": httpx.Response(503),
+        }
+    )
+    doc, path = fetch.run_fetch(
+        run,
+        [fetch.Request(url=refusing), fetch.Request(url=down)],
+        client=site.client(tmp_path, max_retries=0),
+        inputs=[],
+        params={},
+        out=None,
+        throttle=Throttle(enabled=False),
+    )
+    lines = fetch.summary_lines(doc, run.relative(path))
+    assert lines[0] == "items: 2 (robots_disallowed 1, robots_unreadable 1)"
+    (unread,) = [line for line in lines if down in line]
+    assert unread.startswith("robots_unreadable ")
+    assert unread.endswith(f"{down} robots.txt could not be read: page not requested")
+    (refused,) = [line for line in lines if refusing in line]
+    assert refused.endswith(refusing)
 
 
 # --- AC6: candidates --------------------------------------------------------------------------

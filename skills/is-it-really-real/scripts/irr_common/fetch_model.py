@@ -38,7 +38,8 @@ REVIEW_DATE_RE = (
 Outcome = Literal[
     "fetched",
     "http_error",
-    "robots_disallowed",
+    "robots_disallowed",  # a robots.txt rule that was read; before M11-09 also the next
+    "robots_unreadable",  # robots.txt gave no usable answer: page not requested, not a refusal
     "refused",
     "unavailable",
     "too_large",

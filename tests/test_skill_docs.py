@@ -551,6 +551,15 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("SKILL.md", "cite the PNG named on `crop.py`'s `crop:` line"),
         ("SKILL.md", "on a crop that shows sky, sunlight or shadows"),
     ],
+    "M11-09 a page that was not requested": [
+        (
+            "reading-results.md",
+            "`robots_disallowed`: the site's rules do not let automated tools fetch this page. "
+            "`robots_unreadable`: the site did not give its rules (it is down, slow, or answered "
+            "with an error), so the page was not requested. This says nothing about what the site "
+            "allows: report that the site could not be reached, never that it blocks or refuses.",
+        ),
+    ],
     "M6-04 printed paths": [
         ("SKILL.md", "the `<sha8>` in a name is not always the subject's"),
         ("media-method.md", "a timeline is named after its match record"),
