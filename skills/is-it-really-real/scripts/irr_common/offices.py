@@ -288,9 +288,10 @@ def _follows_digit(text: str, end: int) -> bool:
 
 def _opens(text: str, end: int) -> bool:
     """Whether a number can begin at `end`: after a gap (`_gap`), but not a space that follows a
-    digit (a number torn apart) or a point (leader points)."""
-    leader = text[max(end - 2, 0) : end] == ". "
-    return _gap(text, end) and not _follows_digit(text, end) and not leader
+    digit (a number torn apart), U+FFFD, which can be one (decided by the maintainer on 2026-12-28),
+    or a point (leader points)."""
+    behind = text[max(end - 2, 0) : end] in (". ", f"{_UNKNOWN} ")
+    return _gap(text, end) and not _follows_digit(text, end) and not behind
 
 
 def _lead(text: str, start: int) -> str:
@@ -447,8 +448,12 @@ def holds_figures(
       address (`2026`, not `1,950`) picks the period and does not count as one; with a value that
       was left out of the record as a secret nobody can tell, so none does.
 
-    False for a span without a figure but years. True says that the page shows the same numbers,
-    as far as their separators tell, not that they mean the same (`same_figure`)."""
+    False for a span without a figure but years, and for one that holds U+FFFD: that can be a figure
+    the page lacks (decided by the maintainer on 2026-12-28, M11-10). True says that the page shows
+    the same numbers, as far as their separators tell, not that they mean the same
+    (`same_figure`)."""
+    if _UNKNOWN in span:
+        return False
     # Words that stand in many places mostly hold the same figures there: each set counts once.
     spans = {
         frozenset(figure for _, _, figure in whole)

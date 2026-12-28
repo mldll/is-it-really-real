@@ -1504,8 +1504,8 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
   - *The figure.* The figures of a text are its runs of digits, in any script's decimal digits,
     joined by single separators (`.`, `,`, `·`, `'`, `’`, a space, a no-break space, a thin space, a
     narrow no-break space). A point directly before the digits is a decimal mark where a number can
-    begin: at the start of a text, after an opening bracket or a gap (but not a space behind a digit
-    or a point), or after a dash, a currency or a mathematical sign that stands in such a place (a
+    begin: at the start of a text, after an opening bracket or a gap (but not a space behind a digit,
+    a point or a `�`, which can be a digit, 2026-12-28), or after a dash, a currency or a mathematical sign that stands in such a place (a
     currency sign or a plus not after a gap, where it can stand behind a word). `.5` and `-.5` are
     0.5. After a letter (or a sign on one) or another point it is not theirs: `No.5` holds 5. After
     anything else nobody can tell what number the digits are, since the point can end a sentence
@@ -1537,7 +1537,8 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     `3 ½` is none either, nor is a figure beside a `�`, a character that nobody can name and that
     can be a digit, directly or behind one separator on either side (`7�2`, `�5`, `7,�`, `� 200`;
     decided by the maintainer on 2026-12-28, M11-10), and a span that cuts a number has no
-    record. A line break, a tab or a
+    record, nor has one that holds a `�`, which can be a figure that the page lacks (decided the
+    same day). A line break, a tab or a
     wider gap than one space joins no digits, though a quote reads over it. (3) A figure that the
     page's addresses (requested, redirected, final) hold in a part the echo rule reads (section 4:
     the query, the fragment, `;` parameters, the path after a search route) is the requester's and

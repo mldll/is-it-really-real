@@ -121,8 +121,8 @@ def test_a_line_from_right_to_left_supports_no_other_figure(
 )
 def test_a_drawn_glyph_of_code_0_joins_no_digits(turned: str) -> None:
     """I33 and the spec's rule 2: the page shows `7,2 %`, upright or turned by 45 degrees (a label
-    of a chart). Where the box cannot tell whether the glyph draws anything, one of code 0 is
-    dropped, not read as white space, so its neighbours are stored as 72."""
+    of a chart). Where the box cannot tell whether the glyph draws anything, one of code 0 was
+    dropped, not read as white space, so its neighbours were stored as 72."""
     texts = [line("Up 7~2 % in May", x=0, y=0, before=turned)]
     text = clean_lines(extract(pdf([Page(texts)], unnamed={"~": 0}), 300, 1000).text)
     assert "in May" in text
@@ -178,6 +178,27 @@ def test_a_digit_without_a_name_cuts_the_number_it_belongs_to(
     text = stored(f"In May {drawn} of all", ord(digit))
     assert UNKNOWN in text
     assert not shows(text, claimed)
+
+
+@pytest.mark.parametrize("sign", ["-", "\u2013", "$", "~"])
+def test_a_point_behind_a_sign_after_an_unknown_digit_is_no_decimal(sign: str) -> None:
+    """11.5 ("The figure"): a dash behind a digit and a space opens no decimal (`7 -.5`), and U+FFFD
+    can be a digit (decided on 2026-12-28 after this attack). The 7 was stored before M11-10."""
+    assert not shows(f"change 7 {sign}.5 % end", "0.5 %")
+    assert not shows(f"change \ufffd {sign}.5 % end", "0.5 %")
+    text = stored("change ~ -.5 % end", ord("7"))
+    assert text == "change \ufffd -.5 % end"
+    assert not shows(text, "0.5 %")
+
+
+@pytest.mark.parametrize("missing", ["5", "\ufffd"])
+def test_an_unknown_character_of_the_claim_is_not_passed_over(missing: str) -> None:
+    """11.5 condition (1): the quote holds every figure of the span, and U+FFFD can be one that the
+    page lacks (decided on 2026-12-28 after this attack). A span beside it keeps its record."""
+    page = "Prices rose by 7,2 % in May"
+    said = f"Prices rose by 7,2 % in {missing} regions"
+    assert not holds_figures(page, page, said, said, [])
+    assert holds_figures(page, page, said, "Prices rose by 7,2 % in", [])
 
 
 def test_the_rest_of_a_number_supports_no_claim(tmp_path: Path, capsys: Capsys) -> None:
@@ -262,8 +283,8 @@ def test_a_dash_of_another_encoding_joins_no_digits(charset: str) -> None:
 @pytest.mark.parametrize("char", ["\u200b", "\u00ad", "\u2060", "\u3164"])
 def test_characters_that_nobody_sees_do_not_count_in_the_share(char: str) -> None:
     """The spec's rule 1 and criterion 5 ("hidden text ... count on neither side"): 21 unnamed
-    glyphs and nothing else to read. Named characters that are dropped as invisible count as read
-    ones, so the page is stored as a row of U+FFFD, without the note."""
+    glyphs and nothing else to read. Named characters that are dropped as invisible counted as
+    read ones, so the page was stored as a row of U+FFFD, without the note."""
     texts = [line("~" * 21), line(char * 11, y=600)]
     read = extract(pdf([Page(texts)], unnamed={"~": 48}), 300, 1000)
     assert (clean_lines(read.text), read.unread_pages) == ("", 1)

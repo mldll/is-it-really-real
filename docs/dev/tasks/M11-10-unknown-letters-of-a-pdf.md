@@ -102,12 +102,15 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 - **A figure beside `�` carries no office's record** (amends EVIDENCE-RULES 11.5; it can only withhold).
 - **The sentence of the public limitation** under "Interface".
 
-Decided by the maintainer on 2026-12-28, during the implementation, on two questions of the audit:
+Decided by the maintainer on 2026-12-28, during the implementation, on the questions of the audit:
 
 - **`�` cuts a figure behind one separator too, on either side** (`.`, `,`, `·`, an apostrophe, a space), not only where a fraction
   does. A page's "1 200 people" whose 1 has no name is stored as "� 200 people", and supported "200 people"; before this task the 1 was
   mostly stored right, so the change would have granted a record. The cost: a true figure right behind an unnamed bullet
   (`� 200 people`) has no record either. EVIDENCE-RULES 11.5, ADR-0039 section 2.
+- **`�` counts as a digit before a sign and a point:** `� -.5` opens no decimal, as `7 -.5` does not.
+- **A claim whose words hold a `�` has no office's record:** a figure that the page lacks may stand there. The agent can mark a
+  shorter span.
 - **Three gaps that existed before stay for later**, each with a strict xfail in
   `tests/adversarial/test_board_m11_10_attacks.py` ("Follow-ups"); the one of right-to-left lines is a stated limit.
 
@@ -126,7 +129,8 @@ Noted during the implementation (all in the docstrings of `irr_common/pdf_text.p
 
 `pdf_text.extract` reads a page whole before it decides: unnamed glyphs become `�`, and a page with more than two thirds of them adds
 nothing and is counted in `unread_pages`. `fetch.py` notes it as `pdf_letters_unknown` and says so in the summary line, with and
-without text left. `offices._marked` cuts a figure beside `�`, also behind one separator. The documents named under "Deliverables" are
+without text left. `offices._marked` cuts a figure beside `�`, also behind one separator, and a span that holds
+`�` has no record. The documents named under "Deliverables" are
 changed. The text of all 70 PDFs that the tests built before is byte for byte the same. The fixture draws unnamed glyphs with
 `pdf(..., unnamed={char: code})`. The files behind the table above are still to be read again on the maintainer's machine. Compared
 with "Expected" there, a file can also change at a drawn glyph of code 0 or of a white space code, which PDFium's flag did not count.
@@ -135,7 +139,10 @@ with "Expected" there, a file can also change at a drawn glyph of code 0 or of a
 
 - In a line from right to left (Hebrew, Arabic) PDFium loses the flag for spaces, brackets and other signs between the words, so an
   unnamed glyph there is still stored as its code: a comma of code 40 makes "7,2 %" read "7)2 %". Find a way to tell it, or name it
-  in the public limitation - by: any
+  in the public limitation, which says that `�` is stored for each such letter - by: any
+- A mark that a file draws after its line is stored behind the line, so "7,2" with its comma drawn last reads "72", with or without a
+  name (the stated order of `pdf_text.py`; older than this task; a fourth strict xfail of the audit). Decide whether the public
+  limitation names it - by: any
 - A glyph that a font names by a private-use character is dropped with the invisible ones, so "7,2" can read "72". Decide whether it
   is stored as `�` as well - by: any
 - `fetch.decode_page` reads a page labelled ISO-8859-1 as written, while browsers read it as windows-1252: a dash of byte 0x96 is

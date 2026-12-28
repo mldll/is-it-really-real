@@ -63,12 +63,13 @@ three older papers were stored as `!#"$$&%`, and a sign read as a digit. Decided
 - On any other page each unnamed character is stored as `�`, so the text shows the gap instead of a wrong digit or letter.
 - A figure beside `�` is not whole and carries no office's record (section 1), directly or behind one separator on either side. The
   `�` can be a digit: without the separator a page's "1 200 people" whose 1 has no name supported "200 people". The cost: a true
-  figure right behind an unnamed bullet (`� 200 people`) has no record either.
+  figure right behind an unnamed bullet (`� 200 people`) has no record either. For the same reason a point behind `� -` opens no
+  decimal, and a claim whose words hold a `�` has no record: a figure may be missing there.
 
 The flag has gaps, which the implementation closes: a drawn glyph of code 0, for which PDFium sets no flag, is unnamed as well, and
-so is one whose code is that of white space, unless it draws nothing. One gap stays, a stated limit: in a line from right to left (Hebrew, Arabic) PDFium loses the
-flag for spaces, brackets and most other signs between words, so such a glyph is still stored as its code. A font that names its
-glyphs wrongly is not found out, and the letters are not recognised from their shapes.
+so is one whose code is that of white space, unless it draws nothing. One gap stays, a stated limit: in a line from right to left
+(Hebrew, Arabic) PDFium loses the flag for spaces, brackets and most other signs between words, so such a glyph is still stored as
+its code. A font that names its glyphs wrongly is not found out, and the letters are not recognised from their shapes.
 
 ### 3. More copies are credited to their site
 
