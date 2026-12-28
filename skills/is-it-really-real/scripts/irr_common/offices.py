@@ -272,14 +272,17 @@ def _is_year(figure: str) -> bool:
     return any(not _decimals(number) and 1900 <= number <= 2099 for number in numbers)
 
 
-def _opens(text: str, end: int) -> bool:
-    """Whether a number can begin at `end`: at the start of the text, after an opening bracket or a
-    line break, or after a space that follows no digit (a number torn apart) and no point (leader
-    points)."""
-    before, further = text[max(end - 1, 0) : end], text[max(end - 2, 0) : max(end - 1, 0)]
-    if before == " ":
-        return not further.isdigit() and further != "."
+def _gap(text: str, end: int) -> bool:
+    """Whether `end` is the start of the text or stands after white space or an opening bracket."""
+    before = text[max(end - 1, 0) : end]
     return not before or before.isspace() or unicodedata.category(before) == "Ps"
+
+
+def _opens(text: str, end: int) -> bool:
+    """Whether a number can begin at `end`: after a gap (`_gap`), but not a space that follows a
+    digit (a number torn apart) or a point (leader points)."""
+    before, further = text[max(end - 1, 0) : end], text[max(end - 2, 0) : max(end - 1, 0)]
+    return _gap(text, end) and not (before == " " and (further.isdigit() or further == "."))
 
 
 def _lead(text: str, start: int) -> str:
@@ -289,24 +292,25 @@ def _lead(text: str, start: int) -> str:
 
     A point belongs to what stands before it after a letter or another point (`No.5`, `...5`). It is
     a decimal point where a number can begin (`_opens`), also with a dash, a currency or a
-    mathematical sign there (`-.5`, `$.5`), but not with a currency sign after a space: it can stand
-    behind a word (`5.2 billion \u20ac.5`). There and after anything else the point can end a
-    sentence before a note mark (`7.2 %.5`), so nobody can tell. A comma or a middle dot can be a
-    decimal mark, a bullet or a slip after a gap or an opening bracket, or with a sign where a
-    number can begin (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`)."""
+    mathematical sign there (`-.5`, `($.5)`), but not with a currency sign or a plus after white
+    space: it can stand behind a word (`5.2 billion \u20ac.5`, `aged 65 and +.5`). There and after
+    anything else the point can end a sentence before a note mark (`7.2 %.5`), so nobody can tell. A
+    comma or a middle dot can be a decimal mark, a bullet or a slip after a gap, also with a sign
+    there (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`)."""
     at = start - 1
     if start < 1 or text[at] not in _DECIMAL_MARKS:
         return ""
     before = text[max(at - 1, 0) : at]
     kind = unicodedata.category(before) if before else ""
-    signed = kind in ("Pd", "Sc", "Sm") and _opens(text, at - 1)
+    signed = kind in ("Pd", "Sc", "Sm")
     if text[at] != ".":
-        return "," if not before or before.isspace() or kind == "Ps" or signed else ""
+        return "," if _gap(text, at) or (signed and _gap(text, at - 1)) else ""
     if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
         return ""
-    if kind == "Sc" and text[max(at - 2, 0) : at - 1] == " ":
+    behind_words = kind == "Sc" or unicodedata.normalize("NFKC", before) == "+"
+    if behind_words and text[max(at - 2, 0) : at - 1].isspace():
         return ","
-    return "." if signed or _opens(text, at) else ","
+    return "." if _opens(text, at) or (signed and _opens(text, at - 1)) else ","
 
 
 def _figure_places(text: str) -> list[tuple[int, int, str]]:
@@ -365,13 +369,13 @@ def _requested(
     """Whether one of `parts`, each the `_runs` of an address part, spells `figure`: as one run or
     as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. A figure that can
     only be a decimal is also spelled without the zeros at its end (`67` spells `67.0`), with
-    `zeros` also with any number of them behind a mark (`6.700` spells `6.70`), but by no plain year
-    without a mark: `2026` picks a period, and `20.26` is another number."""
+    `zeros` also with any number of them behind a mark (`6.700` spells `6.70`, `6700` does not)."""
     digits = _digits(figure)
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0
     kept = _bare(digits[:-decimals] + digits[-decimals:].rstrip("0")) if decimals else _bare(digits)
     spellings = {_bare(digits), kept}
+    small = decimals and numbers[0] < 1  # a zero before it can be its own (`0-50`)
     longest = max(map(len, spellings))
     for runs in parts:
         for first, (mark, start) in enumerate(runs):
@@ -379,13 +383,12 @@ def _requested(
                 if "" in spellings:
                     return True
                 continue
-            marked = bool(mark) or (first > 0 and not _bare(runs[first - 1][1]))  # `.50`, `0-50`
-            period = decimals and not marked and _PLAIN_YEAR_RE.fullmatch(start)
+            marked = bool(mark or (small and first and not _bare(runs[first - 1][1])))
             joined = ""
             for _, run in runs[first:]:
                 marked = marked or bool(joined)
                 joined = _bare(joined + run)
-                if joined in spellings and not (period and joined == start):
+                if joined in spellings:
                     return True
                 further = zeros and decimals and marked and joined.startswith(kept)
                 if further and not joined.removeprefix(kept).strip("0"):
@@ -393,6 +396,15 @@ def _requested(
                 if len(joined) > longest:
                     break
     return False
+
+
+def _equal_digits(figures: Iterable[str], theirs: Iterable[str]) -> bool:
+    """Whether a page's figures `theirs` hold the `figures` of a span digit for digit, as M11-01
+    compared them: a middle dot joined no digits, and a decimal such as `20.26` was a year."""
+    ours = {_digits(figure) for figure in figures if "\u00b7" not in figure}
+    if any("\u00b7" in figure for figure in figures) or all(map(_PLAIN_YEAR_RE.fullmatch, ours)):
+        return False
+    return ours <= {_digits(figure) for figure in theirs if "\u00b7" not in figure}
 
 
 def holds_figures(
@@ -409,10 +421,10 @@ def holds_figures(
       digits never join them;
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
       search words or parameters is the requester's, and does not count, however it is spelled
-      there, and so is one that the page shows for the span's (`6.70` for `6.7`), in other digits
-      than the span's also with further zeros (`6.700`); a plain year in an address (`2026`, not
-      `1,950`) picks the period and does not count as one; with a value that was left out of the
-      record as a secret nobody can tell, so none does.
+      there, and so is one that the page shows for the span's (`6.70` for `6.7`), also with further
+      zeros (`6.700`) unless the quote holds the span's figures digit for digit; a span's plain year
+      (`2026`, not `1,950`) names the period and is not looked for; with a value that was left out
+      of the record as a secret nobody can tell, so none does.
 
     False for a span without a figure but years. True says that the page shows the same numbers,
     as far as their separators tell, not that they mean the same (`same_figure`)."""
@@ -440,14 +452,11 @@ def holds_figures(
         ours = {figure for figure in figures if not _PLAIN_YEAR_RE.fullmatch(figure)}
         if any(requested(figure, False) for figure in ours):
             continue
-        keys, written = {_key(figure)[0] for figure in ours}, set(map(_digits, ours))
+        keys = {_key(figure)[0] for figure in ours}
         for theirs, shown in quotes:
-            if all(
-                shown.get(key, -1) >= decimals for key, decimals in map(_key, figures)
-            ) and not any(
-                requested(figure, _digits(figure) not in written)
-                for figure in theirs
-                if _key(figure)[0] in keys
-            ):
+            if not all(shown.get(key, -1) >= decimals for key, decimals in map(_key, figures)):
+                continue
+            zeros = not _equal_digits(figures, theirs)
+            if not any(requested(figure, zeros) for figure in theirs if _key(figure)[0] in keys):
                 return True
     return False

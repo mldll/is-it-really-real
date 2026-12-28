@@ -328,7 +328,8 @@ def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool
         ("rate of 3\u00b77 here", "rate of 3 here", False),
         ("rate (,5) here", "rate 5 here", False),
         ("rate ($.5) here", "rate 0.5 here", True),
-        ("rate\n$.5 here", "rate 0.5 here", True),
+        ("rate\n$.5 here", "rate 0.5 here", False),  # a line of a PDF can end before the sign
+        ("rate +.5 here", "rate 0.5 here", False),  # or a note mark: "aged 65 and +.5"
         ("rate $.5 here", "rate 0.5 here", False),  # or a note mark: "in thousands of $.5"
         ("rate -.5 here", "rate 0.5 here", True),
         ("4 100 \u20ac.5 Here", "0.5 Here", False),  # a note mark again
@@ -454,8 +455,9 @@ def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held:
         ("0.1", "100", True),
         ("0.2", "2000", True),
         ("0.2", ".2000", True),
-        ("0.2026", "0-2026", False),  # behind a zero it is no plain year
-        ("20.26", "2026", True),  # a year
+        ("0.2026", "0-2026", False),
+        ("20.26", "2026", False),
+        ("20.2", "2020", True),  # a plain year
         ("20.26", "20.26", False),
         ("6.7", "671", True),
         ("0.0", "0", False),

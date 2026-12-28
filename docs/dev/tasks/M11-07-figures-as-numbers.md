@@ -131,19 +131,22 @@ Decided by the maintainer on 2026-12-28, during the implementation, each differe
   of a sentence made 0.3 of a note mark: "(Table A-1).³ The number fell" is stored as `.3` and supported a claim of 0.3 points.
   Elsewhere, and behind a digit or a point and a space (`7 .2`), nobody can tell, and the figure shows nothing. After a letter or
   another point the point is not theirs, as in "Interface".
-- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`).
+- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`). Narrowed below for a decimal with its digits.
 - **Two stated limits** (EVIDENCE-RULES 11.5): a mark between two numbers of a list or a date reads as a decimal mark, and a mark
   that the list of marks lacks cuts a number in two.
 
 The maintainer also decided on 2026-12-28 that further small cases are settled during the implementation, as long as the change
 withholds the tag more often or brings back how it worked before this task. Settled that way:
 
-- **A currency sign after a space** can stand behind a word ("5.2 billion €.³"), so the point behind it is no decimal mark, and the
-  figure shows nothing.
-- **A comma or a middle dot behind a sign** where a number can begin (`-,5`) is as unreadable as one without the sign.
+- **A currency sign or a plus after a gap** can stand behind a word ("5.2 billion €.³", "aged 65 and +.³"), so nobody can tell
+  whether the point behind it is a decimal mark, and the figure shows nothing. A line break is such a gap: a PDF's text has one
+  wherever its lines end.
+- **A comma or a middle dot behind a sign** that stands after a gap (`-,5`, also `7 -,5` in a row) is as unreadable as one without
+  the sign.
 - **The page's own figure is looked for in the address too:** a page's `6.70` with `?q=670` or `?q=6,70` gives a text's `6.7`
-  nothing. Further zeros behind a mark (`?q=6,700`) count only for a page that prints other digits than the text. Where both write
-  `1.2`, `?page=1&size=20` takes nothing, as before this task.
+  nothing. Further zeros behind a mark (`?q=6,700`) count only where the quote does not hold the text's figures digit for digit,
+  so only for a match that the old comparison did not give. Where both write `1.2`, `?page=1&size=20` takes nothing, as before.
+- **A plain year in an address takes a decimal with exactly its digits** (`?year=2026` and `20.26`), as before this task.
 - **`.2026` is read as a year**, as `2026` is.
 
 ## Outcome
@@ -152,7 +155,7 @@ withholds the tag more often or brings back how it worked before this task. Sett
 with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no
 longer gives a text's "72 %" the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1,
 LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's attacks are in
-`tests/adversarial/test_board_m11_07_attacks.py`: 165 hold, 12 are strict xfails for limits that 11.5 states.
+`tests/adversarial/test_board_m11_07_attacks.py`: 188 hold, 12 are strict xfails for limits that 11.5 states.
 
 ## Follow-ups
 

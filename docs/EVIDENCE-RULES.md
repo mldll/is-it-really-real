@@ -1506,13 +1506,13 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     narrow no-break space). A point directly before the digits is a decimal mark where a number can
     begin: at the start of a text, after an opening bracket or a gap (but not a space behind a digit
     or a point), or after a dash, a currency or a mathematical sign that stands in such a place (a
-    currency sign not after a space, where it can stand behind a word). `.5` and `-.5` are 0.5.
-    After a letter (or a sign on one) or another point it is not theirs: `No.5` holds 5. After
+    currency sign or a plus not after a gap, where it can stand behind a word). `.5` and `-.5` are
+    0.5. After a letter (or a sign on one) or another point it is not theirs: `No.5` holds 5. After
     anything else nobody can tell what number the digits are, since the point can end a sentence
-    before a note mark (`7.2 %.5`, `5.2 billion €.5`) or stand in a number torn apart (`7 .2`). A
-    comma or a middle dot after a gap or an opening bracket, or after a sign where a number can
-    begin, can be a decimal mark, a bullet or a slip (`,5`, `-,5`), so nobody can tell either;
-    elsewhere it ends what stands before it (`10%,5%`). Such digits count as cut (2): they show
+    before a note mark (`7.2 %.5`, `5.2 billion €.5`, `aged 65 and +.5`) or stand in a number torn
+    apart (`7 .2`). A comma or a middle dot at the start of a text, after a gap or an opening
+    bracket, or after a sign that stands there, can be a decimal mark, a bullet or a slip (`,5`,
+    `-,5`), so nobody can tell either; elsewhere it ends what stands before it (`10%,5%`). Such digits count as cut (2): they show
     nothing, and a span that holds them has no record. Any other mark ends a figure. A figure is
     read as a number (decided by the maintainer on 2026-12-27, M11-07). A *whole number* is digits
     alone, or groups of three after one to three digits with one kind of mark (`.`, `,`, an
@@ -1540,16 +1540,18 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     does not count, however it is spelled there (`1,200.00`, `0001200`, over two query parameters).
     An address is read by its digits alone, so `6.7` there takes `67` away too. The span's figure is
     looked for, a decimal also without the zeros at its end (`67` takes `67.0`), and so is the
-    page's figure that shows it (a page's `6.70` for `6.7`), when its digits are not the span's also
-    with further zeros behind a mark (`6.700`; 2026-12-28). Nor does any figure count when such a
-    part holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period
-    and takes no decimal away (`20.26`); a span's `1,950` is a number there, its `1950` a year (a
-    stated gap). Another path segment is not read, the stated gap of the echo rule, and a number
-    that the page prints in another form than the address (`1200` as "1.2 thousand", or `72` behind
-    a year, "2026 72") is not recognised.
+    page's figure that shows it (a page's `6.70` for `6.7`), also with further zeros behind a mark
+    (`6.700`) unless the quote holds the span's figures digit for digit (2026-12-28). Nor does any
+    figure count when such a part holds a value recorded as `REDACTED`. A plain year in an address
+    (`2026`) picks the period: a span's `2026` still counts (so does its `1950`, a stated gap), and
+    only another number with its digits is taken away (`1,950`, `20.26`, but not `20.2` by `2020`).
+    Another path segment is not read, the stated gap of the echo rule, and a number that the page
+    prints in another form than the address (`1200` as "1.2 thousand", or `72` behind a year,
+    "2026 72") is not recognised.
   - *Its limits.* The comparison can only withhold the tag. `1,234`, `1.234` and `1234` count as
     equal, so a factor of 1,000 can hide there. A mark between two numbers of a list or a date
-    (`3,4`, `3·4`, `5.10`) reads as a decimal mark. A mark that the list above lacks cuts a number
+    (`3,4`, `3·4`, `5.10`) reads as a decimal mark, and so does a point behind a dash that stands
+    for "nil" at the end of a sentence (`shown as –.3`, with the note mark 3). A mark that the list above lacks cuts a number
     in two, so a page's `7´200` or `7⋅2` also shows 200 or 2. And a quote with the right number for
     another period, unit, place or definition passes the board, so the agent must see it. The span
     decides which figures are compared: over words without the claim's number it compares what they

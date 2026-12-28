@@ -20,10 +20,13 @@ import pytest
 from irr_common import offices
 from irr_common.offices import holds_figures, readings, same_figure
 
+from tests.fixtures.pdf_fixtures import Page, line, pdf
 from tests.test_board_claims import (
     fixed_clock,  # noqa: F401 - an autouse fixture of that module, used here too
+    ok,
     registry,  # noqa: F401 - the autouse gate registry of that module (irr.test/1)
 )
+from tests.test_board_claims_gates import fetch_url, read_argv
 from tests.test_board_claims_offices import BOTH, OFFICE, ONE, RECORD, Run, outcome
 
 Capsys = pytest.CaptureFixture[str]
@@ -92,7 +95,7 @@ def test_a_bullet_or_a_stray_comma_is_no_decimal_mark(shown: str, claimed: str) 
     assert not shows(shown, claimed)
 
 
-@pytest.mark.parametrize("before", ["", "(", "+", "-", "\u2212", "\u00b1", "<", "~"])
+@pytest.mark.parametrize("before", ["", "(", "(+", "-", "\u2212", "\u00b1", "<", "~"])
 def test_a_point_after_a_gap_a_sign_or_a_bracket_is_a_decimal_mark(before: str) -> None:
     """11.5 ("The figure"), the other side: `.5` stays 0.5 and never 5 in the forms a table has."""
     assert shows(f"{before}.5 per cent", "0.5 per cent")
@@ -348,7 +351,7 @@ ROUND_YEARS = [
 
 @pytest.mark.parametrize(("said", "query"), ROUND_YEARS)
 def test_a_year_in_the_address_takes_no_decimal_away(said: str, query: str) -> None:
-    """11.5 condition (3) ("a plain year in an address picks the period and takes nothing away").
+    """11.5 condition (3): a plain year in an address takes only a number with its digits away.
     The zeros that M11-07 allows at a decimal's end are the last digit of 2020, so the period
     parameter of an office's table takes the tag from its true "20.2 %". The digits-only comparison
     kept it. No page that repeats 2020 shows 20.2: only zeros after a mark (`20.20`) can."""
@@ -464,8 +467,8 @@ def test_words_that_leave_out_the_mark_cut_the_figure(before: str) -> None:
 def test_an_address_with_zeros_still_takes_its_own_figure(
     claimed: str, shown: str, query: str
 ) -> None:
-    """11.5 condition (3) where the exception for a plain year is near: digits that only make a year
-    once their mark is dropped are the requester's figure."""
+    """11.5 condition (3) near a plain year: digits that only make a year once their mark is dropped
+    are the requester's figure."""
     assert not shows(f"{shown} units", f"{claimed} units", f"{OFFICE}?{query}")
 
 
@@ -475,15 +478,20 @@ def test_an_address_with_zeros_still_takes_its_own_figure(
         ("0.2 %", "from=2000"),
         ("0.2 %", "startPeriod=2000&endPeriod=2026"),
         ("0.02 %", "year=2000"),
-        ("20.26 %", "year=2026"),
+        ("20.0 %", "page=0&from=2000"),
     ],
 )
-def test_a_year_in_the_address_takes_no_small_or_equal_decimal(said: str, query: str) -> None:
-    """11.5 condition (3) ("a plain year in an address ... takes nothing away, also no decimal whose
-    digits it holds with a zero more"): a series from 2000 takes the tag from its true "0.2 %",
-    since the exception starts at 1. The digits-only comparison kept that one. The last case has
-    just the year's digits, and was withheld before too."""
+def test_a_year_in_the_address_takes_no_small_decimal(said: str, query: str) -> None:
+    """11.5 condition (3): a series from 2000 takes nothing from its true "0.2 %", whose digits the
+    year holds with zeros more. The digits-only comparison kept that one."""
     assert shows(said, said, f"{OFFICE}?{query}")
+
+
+@pytest.mark.parametrize("query", ["year=2026", "year=2026&page=0", "page=0&year=2026"])
+@pytest.mark.parametrize("said", ["20.26 %", "202.6 %", "0.2026 %"])
+def test_a_year_in_the_address_takes_a_decimal_with_its_digits(said: str, query: str) -> None:
+    """11.5 condition (3): an address is read by its digits, as before M11-07."""
+    assert not shows(said, said, f"{OFFICE}?{query}")
 
 
 @pytest.mark.xfail(
@@ -588,6 +596,86 @@ def test_a_decimal_that_the_address_holds_in_another_form(query: str) -> None:
     """11.5 condition (3): the page decodes the value once more, or joins two parameters whose names
     hold digits of their own."""
     assert not shows("6.7 units", "6.7 units", f"{OFFICE}?{query}")
+
+
+# --- a plus, a wrapped line, a figure beside the requested one (the fourth audit) --------------
+
+
+@pytest.mark.parametrize(
+    "shown",
+    ["les 65 ans et +.3 Le nombre", "people aged 65 and +.3 The number", "ages 65 or +.3 The rest"],
+)
+def test_a_plus_behind_a_word_opens_no_decimal(shown: str) -> None:
+    """I33 and 11.5 ("The figure"): a plus after a space can stand behind a word ("65 ans et +"), as
+    a currency sign can ("5.2 billion \u20ac"), so the point behind it can end the sentence before a
+    note mark, and nobody can tell. New with M11-07: the digits-only comparison gave no tag."""
+    assert not shows(shown, "0.3 percent")
+
+
+def test_a_note_mark_after_a_plus_supports_no_decimal(tmp_path: Path, capsys: Capsys) -> None:
+    """The same from the fetched page to the verdict."""
+    run = run_on(tmp_path, capsys, "poverty in Riverton fell by 0.3 points")
+    body = "Poverty in Riverton rose among people aged 65 and +.<sup>3</sup> The number fell"
+    run.quote(body=f"{RECORD} {body} too.", quote=body.replace("<sup>3</sup>", "3"))
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize("wrapped", ["5.2 billion\n\u20ac.3 The pay", "aged 65 and\n+.3 The pay"])
+def test_a_wrapped_line_opens_no_decimal(wrapped: str) -> None:
+    """I33 and 11.5: the text of a PDF breaks where its lines do, so a sign can stand behind a word
+    after a line break as after a space."""
+    assert not shows(wrapped, "0.3 percent")
+
+
+def test_a_note_mark_on_a_wrapped_line_of_a_pdf(tmp_path: Path, capsys: Capsys) -> None:
+    """The same over a PDF that `fetch.py` reads, to the verdict."""
+    run = run_on(tmp_path, capsys, "exports from Riverton fell by 0.3 percent")
+    said = ["Exports from Riverton were 5.2 billion", "\u20ac.3 The number fell too."]
+    lines = [RECORD[i : i + 90].strip() for i in range(0, len(RECORD), 90)]
+    page = Page([line(t, y=700 - 16 * n, size=8) for n, t in enumerate([*lines, *said])])
+    record, text = fetch_url(run.run, tmp_path, f"{OFFICE}.pdf", pdf([page]))
+    run.fetches.append(record)
+    words = "Exports from Riverton were 5.2 billion \u20ac.3 The number fell"
+    ok(read_argv(run.run, text, words), capsys)
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize("other", ["670 people", "67.0 crowns"])
+def test_another_figure_of_the_span_does_not_hide_a_requested_one(other: str) -> None:
+    """11.5 condition (3): a page's 6.70 for a span's 6.7 is looked for with further zeros, since
+    its digits are not the span's. They are compared with the digits of every figure of the span, so
+    a 670 beside the 6.7 hides the 6.700 of the address. The digits-only comparison gave no tag."""
+    page, said = f"6.70 percent and {other}", f"6.7 percent and {other}"
+    assert not shows(page.replace(other, "85 homes"), said.replace(other, "85 homes"),
+                     f"{OFFICE}?q=6.700")  # fmt: skip
+    assert not shows(page, said, f"{OFFICE}?q=6.700")
+
+
+def test_a_figure_beside_one_of_other_digits_is_looked_for_with_further_zeros() -> None:
+    """11.5 condition (3): a match that the digits-only comparison did not give is no more open to
+    an address than the zeros at a decimal's end allow, whichever figure of the span they are of."""
+    page, said = "5.00 percent and 6.26 crowns", "5.0 percent and 6.26 crowns"
+    assert shows(page, said)
+    assert not shows(page, said, f"{OFFICE}?q=6.260")
+    assert shows(said, said, f"{OFFICE}?q=6.260")  # as before M11-07
+
+
+@pytest.mark.parametrize("shown", ["7 -,5 %", "1,2 -,5 %", "7 \u2212\u00b75 %"])
+def test_a_negative_decimal_in_a_row_is_no_whole_number(shown: str) -> None:
+    """I33: the row holds -0.5, not 5. The digits-only comparison gave this tag too. With a point
+    the same row shows nothing (`7 -.5`)."""
+    assert not shows(shown, "5 %")
+
+
+def test_a_middle_dot_of_the_page_is_looked_for_with_further_zeros() -> None:
+    """11.5 condition (3): 3\u00b77 shows a 3.7 only since M11-07, as 6.70 shows 6.7. Before, it was
+    two figures, and the address held the 3."""
+    for said in ("3.7 units", "3,7 units", "3\u00b77 units"):
+        assert shows("3\u00b77 units", said, f"{OFFICE}?q=37000")
+        assert not shows("3\u00b77 units", said, f"{OFFICE}?q=3.70")
+        assert not shows("3.7 units", "3\u00b77 units", f"{OFFICE}?q=3.70")
 
 
 # --- time ------------------------------------------------------------------------------------
