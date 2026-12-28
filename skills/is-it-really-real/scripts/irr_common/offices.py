@@ -336,11 +336,17 @@ def _figure_places(text: str) -> list[tuple[int, int, str]]:
 
 
 def _marked(text: str, place: tuple[int, int, str]) -> bool:
-    """Whether a fraction, a raised digit or U+FFFD, a character that nobody can name, stands beside
-    the figure at `place`: directly, or after it behind one space."""
+    """Whether the digits at `place` may be a part of another number: a fraction or a raised digit
+    stands beside them, directly or after them behind one space, or U+FFFD does, a character that
+    nobody can name, directly or behind one separator on either side. It can be a digit, so the
+    `200` of `\ufffd 200` may be the end of 1 200 (decided by the maintainer on 2026-12-28)."""
+    before = text[max(place[0] - 2, 0) : place[0]]
     after = text[place[1] : place[1] + 2]
-    beside = text[max(place[0] - 1, 0) : place[0]] + after.removeprefix(" ")[:1]
-    return any(char == _UNKNOWN or unicodedata.category(char) == "No" for char in beside)
+    if any(unicodedata.category(c) == "No" for c in before[-1:] + after.removeprefix(" ")[:1]):
+        return True
+    near = before if before.endswith(tuple(_SEPARATORS)) else before[-1:]
+    near += after if after.startswith(tuple(_SEPARATORS)) else after[:1]
+    return _UNKNOWN in near
 
 
 def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str]], bool]]:

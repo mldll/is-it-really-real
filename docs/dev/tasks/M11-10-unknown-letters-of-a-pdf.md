@@ -1,6 +1,6 @@
 # M11-10: Letters of a PDF that nobody can name are not stored as text
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-02, M11-07, M11-09
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 2, `irr_common/pdf_text.py`, `fetch.py` (`_pdf`, `PDF_TOLD`,
@@ -102,6 +102,41 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 - **A figure beside `�` carries no office's record** (amends EVIDENCE-RULES 11.5; it can only withhold).
 - **The sentence of the public limitation** under "Interface".
 
+Decided by the maintainer on 2026-12-28, during the implementation, on two questions of the audit:
+
+- **`�` cuts a figure behind one separator too, on either side** (`.`, `,`, `·`, an apostrophe, a space), not only where a fraction
+  does. A page's "1 200 people" whose 1 has no name is stored as "� 200 people", and supported "200 people"; before this task the 1 was
+  mostly stored right, so the change would have granted a record. The cost: a true figure right behind an unnamed bullet
+  (`� 200 people`) has no record either. EVIDENCE-RULES 11.5, ADR-0039 section 2.
+- **Three gaps that existed before stay for later**, each with a strict xfail in
+  `tests/adversarial/test_board_m11_10_attacks.py` ("Follow-ups"); the one of right-to-left lines is a stated limit.
+
+Noted during the implementation (all in the docstrings of `irr_common/pdf_text.py`):
+
+- **Two codes are unnamed without PDFium's flag, or against "not white space"**, since criterion 3 says "whatever the glyph's code is":
+  a drawn glyph of code 0, for which PDFium sets no flag (it was dropped, so `7,2` read `72`), and a drawn glyph whose code is that of
+  white space (a TeX ligature has code 12). A glyph that draws nothing stays a space: PDFium gives it a box 0.001 of its size high,
+  measured along the glyph, so tilted text is read alike. At about 45 degrees nobody can tell: white space stays, code 0 is `�`.
+- **Characters that the cleaning drops as invisible count on neither side of the share**, a soft hyphen for example.
+- **An unnamed hyphen code (45, 173) at a line end after a letter** is taken for a hyphen by PDFium, without the flag. It never joins
+  two numbers. A stated limit, held by a test.
+- **`text_truncated` stays false when pages are left out:** the text is not cut at a limit, and the note says what is missing.
+
 ## Outcome
 
+`pdf_text.extract` reads a page whole before it decides: unnamed glyphs become `�`, and a page with more than two thirds of them adds
+nothing and is counted in `unread_pages`. `fetch.py` notes it as `pdf_letters_unknown` and says so in the summary line, with and
+without text left. `offices._marked` cuts a figure beside `�`, also behind one separator. The documents named under "Deliverables" are
+changed. The text of all 70 PDFs that the tests built before is byte for byte the same. The fixture draws unnamed glyphs with
+`pdf(..., unnamed={char: code})`. The files behind the table above are still to be read again on the maintainer's machine. Compared
+with "Expected" there, a file can also change at a drawn glyph of code 0 or of a white space code, which PDFium's flag did not count.
+
 ## Follow-ups
+
+- In a line from right to left (Hebrew, Arabic) PDFium loses the flag for spaces, brackets and other signs between the words, so an
+  unnamed glyph there is still stored as its code: a comma of code 40 makes "7,2 %" read "7)2 %". Find a way to tell it, or name it
+  in the public limitation - by: any
+- A glyph that a font names by a private-use character is dropped with the invisible ones, so "7,2" can read "72". Decide whether it
+  is stored as `�` as well - by: any
+- `fetch.decode_page` reads a page labelled ISO-8859-1 as written, while browsers read it as windows-1252: a dash of byte 0x96 is
+  dropped, so "5–20" reads "520" - by: any

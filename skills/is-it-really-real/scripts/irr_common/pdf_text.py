@@ -23,7 +23,9 @@ under a picture is kept, since the background is not known; so is text cut away 
 or a mask, and the text of a layer (optional content) that viewers do not show. The text is what
 the file says its glyphs mean (the font's Unicode map, `ActualText`), which can differ from the
 shapes drawn. An unnamed glyph with the code of a hyphen (45, 173) at a line end after a letter
-is taken for that hyphen, since PDFium then says nothing of the missing name. Notes and form fields
+is taken for that hyphen, since PDFium then says nothing of the missing name; nor does it in a line
+that runs from right to left (Hebrew, Arabic), for a sign or white space among its words, so there
+such a glyph is stored as its code or as what PDFium makes of it (`(` as `)`). Notes and form fields
 laid over the page are not read, tables lose their columns, and a page's `UserUnit` is not counted
 in the size. One page that cannot be loaded makes the whole file unreadable, so a text is never
 missing a page without saying so.

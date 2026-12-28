@@ -1534,9 +1534,10 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     same when they are written alike, a comma and a point being one mark. (2) Figures are read where
     the words stand, the quote's in the page's text and the span's in the checked text, and only
     **whole** ones count: `1,200` cut out of `1,200,000` is no figure of the page, `3` of `3½` or
-    `3 ½` is none either, nor is a figure with a `�` in such a place, a character that nobody can
-    name (`7�2`, `�5`, `7 �`; decided by the maintainer on 2026-12-28, M11-10), and a span that
-    cuts a number has no record. A line break, a tab or a
+    `3 ½` is none either, nor is a figure beside a `�`, a character that nobody can name and that
+    can be a digit, directly or behind one separator on either side (`7�2`, `�5`, `7,�`, `� 200`;
+    decided by the maintainer on 2026-12-28, M11-10), and a span that cuts a number has no
+    record. A line break, a tab or a
     wider gap than one space joins no digits, though a quote reads over it. (3) A figure that the
     page's addresses (requested, redirected, final) hold in a part the echo rule reads (section 4:
     the query, the fragment, `;` parameters, the path after a search route) is the requester's and

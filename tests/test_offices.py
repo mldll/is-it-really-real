@@ -410,7 +410,17 @@ def test_a_fraction_beside_a_number_makes_it_another(gap: str) -> None:
         ("5\ufffd", "5 %", False),
         ("5 \ufffd", "5 %", False),  # as a fraction behind a space
         ("7,2 % \ufffd", "7,2 %", True),
-        ("\ufffd 7,2 %", "7,2 %", True),
+        ("7,2 %, \ufffd", "7,2 %", True),
+        ("\ufffd: 7,2 %", "7,2 %", True),
+        ("85, \ufffd", "85 homes", True),  # a comma and a space: a list
+        ("\ufffd 7,2 %", "7,2 %", False),  # behind one separator, perhaps a digit of the number
+        ("\ufffd\u00a0200", "200 people", False),
+        ("\ufffd,200", "200 people", False),
+        ("\ufffd'200", "200 people", False),
+        ("7.\ufffd %", "7 %", False),
+        ("7\u00b7\ufffd %", "7 %", False),
+        ("200 \ufffd", "200 people", False),
+        ("\ufffd\n200", "200 people", True),  # a line break joins no digits
         ("7\ufffd2 % and 85 homes", "85 homes", True),
     ],
 )
