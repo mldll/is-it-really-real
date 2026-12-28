@@ -341,7 +341,11 @@ def test_the_hard_rules_of_a_text() -> None:
                                     "there is no second source to find",
                                     "A figure a post credits to an office is looked up at that "
                                     "office: when its page does not hold the figure, the claim is "
-                                    "not supported"]),
+                                    "not supported",
+                                    '"no visible text (a scan?)" means that it cannot be quoted',
+                                    '"letters not readable" means the same',
+                                    "A `\ufffd` in the text stands for one such letter; choose a "
+                                    "quote without it"]),
         ("Step 5: compare the texts", ["### One record, many pages", "how does it know?",
                                        "| A source of its own | Passes on a record |",
                                        "its reporter was there, or asked the office or the person",

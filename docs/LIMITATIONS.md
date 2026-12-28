@@ -79,8 +79,10 @@ the real-data validation, and links the document that states it. A limitation us
   invisible; tables lose their columns, and a word divided at a line end is joined, its hyphen
   removed. Notes and filled form fields laid over a page are not read. White text on white, text
   under a picture, cut away by a clip or a mask, or on a hidden layer, and letters that a font draws
-  as other letters are not found out, so a file can hold words that no reader saw. In media mode
-  PDFs are not read ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
+  as other letters are not found out, so a file can hold words that no reader saw. Where a font does
+  not say which letters it draws, the skill stores `�` for each, and leaves out a page made mostly
+  of them and says so. In media mode PDFs are not read
+  ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
 - **Quotes are checked for presence, not meaning.** In claims mode the board checks that a quoted
   sentence is on the fetched page, not that it says what the claim says, nor that a fact-check
   rated this claim and not a similar one: that reading is the agent's. A rating is read by its

@@ -10,7 +10,7 @@ glyphs look like is not what is tested). The same arguments give the same bytes.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 LETTER = (0, 0, 612, 792)
@@ -38,21 +38,30 @@ class Page:
 
 @dataclass
 class _Font:
-    """One byte code per character used, from 33 on; the `ToUnicode` map says which it is."""
+    """One byte code per character used, from 33 on; the `ToUnicode` map says which it is. The
+    characters of `unnamed` have the code given there, and nothing says which they are."""
 
+    unnamed: Mapping[str, int] = field(default_factory=dict)
     codes: dict[str, int] = field(default_factory=dict)
 
-    def show(self, words: str) -> str:
-        found = []
-        for char in words:
-            code = 32 if char == " " else self.codes.setdefault(char, 33 + len(self.codes))
-            if code > 255:
+    def _code(self, char: str) -> int:
+        if char in self.unnamed:
+            return self.unnamed[char]
+        if char == " ":
+            return 32
+        if char not in self.codes:
+            taken = {*self.unnamed.values(), *self.codes.values()}
+            free = (code for code in range(33, 256) if code not in taken)
+            if (code := next(free, None)) is None:
                 raise ValueError("a test PDF holds at most 223 different characters")
-            found.append(f"{code:02x}")
-        return f"<{''.join(found)}>"
+            self.codes[char] = code
+        return self.codes[char]
+
+    def show(self, words: str) -> str:
+        return f"<{''.join(f'{self._code(char):02x}' for char in words)}>"
 
     def to_unicode(self) -> bytes:
-        rows = ["<20> <0020>"]
+        rows = [] if 32 in self.unnamed.values() else ["<20> <0020>"]
         rows += [
             f"<{code:02x}> <{char.encode('utf-16-be').hex()}>" for char, code in self.codes.items()
         ]
@@ -102,16 +111,20 @@ def _stream(data: bytes, entries: str = "") -> bytes:
 
 def _type3(font: _Font, scale: float, glyph: int) -> bytes:
     """The Type 3 font of the codes `font` gave out, each drawn by the object `glyph` (a full stop
-    by the one after it). It names a
+    by the one after it, an unnamed space by the empty one after that). Its glyph names (`/g48`)
+    mean nothing to a reader. It names a
     `/BaseFont`, which such a font has no use for, so nothing can tell it by a missing name."""
-    codes = sorted(font.codes.values())
-    names = " ".join(f"/g{code}" for code in codes)
-    procs = " ".join(f"/g{code} {glyph + (code == font.codes.get('.'))} 0 R" for code in codes)
+    drawn = {code: char for char, code in (*font.codes.items(), *font.unnamed.items())}
+    codes = sorted(drawn)
+    names = " ".join(f"{code} /g{code}" for code in codes)
+    objects = {".": glyph + 1, " ": glyph + 2}
+    procs = " ".join(f"/g{code} {objects.get(drawn[code], glyph)} 0 R" for code in codes)
+    named = "/ToUnicode 4 0 R" if font.codes else ""
     return (
         "<< /Type /Font /Subtype /Type3 /BaseFont /Helvetica /FontBBox [0 0 1000 1000] "
-        f"/FontMatrix [{scale:.6f} 0 0 {scale:.6f} 0 0] /FirstChar 33 /LastChar {codes[-1]} "
-        f"/Widths [{'1000 ' * len(codes)}] /Encoding << /Differences [33 {names}] >> "
-        f"/CharProcs << {procs} >> /ToUnicode 4 0 R >>"
+        f"/FontMatrix [{scale:.6f} 0 0 {scale:.6f} 0 0] /FirstChar {codes[0]} "
+        f"/LastChar {codes[-1]} /Widths [{'1000 ' * (codes[-1] - codes[0] + 1)}] "
+        f"/Encoding << /Differences [{names}] >> /CharProcs << {procs} >> {named} >>"
     ).encode("ascii")
 
 
@@ -124,13 +137,19 @@ def pdf(
     forms: Sequence[tuple[Text, str]] = (),
     root: str = "",
     type3: float | None = None,
+    unnamed: Mapping[str, int] | None = None,
 ) -> bytes:
     """The file: `pages`, the metadata title `title`, encrypted for the user password `password`
     (40-bit RC4). `states` are entries of the pages' `/ExtGState` (`/T0 << /ca 0 >>`), `forms`
     the form XObjects `/X0`, `/X1`, ... (a text and further dictionary entries), `root` further
     entries of the document's catalog. With `type3` the font is a Type 3 one: every glyph is a
-    square of 700 units (a full stop one of 106), scaled by that factor in the font's own matrix."""
-    font = _Font()
+    square of 700 units (a full stop one of 106), scaled by that factor in the font's own matrix.
+    `unnamed` makes characters of `pages` and `forms` glyphs that the font does not name, each with
+    its code (0 to 255); the font is then a Type 3 one, and names nothing at all when every
+    character is there."""
+    font = _Font(unnamed or {})
+    if unnamed and type3 is None:
+        type3 = 0.001
     first_page = 6 + len(forms)
     kids = " ".join(f"{first_page + 2 * i} 0 R" for i in range(len(pages)))
     names = " ".join(f"/X{i} {6 + i} 0 R" for i in range(len(forms)))
@@ -173,6 +192,7 @@ def pdf(
     if type3 is not None:
         objects.append(_stream(b"1000 0 0 0 700 700 d1 0 0 700 700 re f"))
         objects.append(_stream(b"1000 0 0 0 106 106 d1 0 0 106 106 re f"))
+        objects.append(_stream(b"1000 0 0 0 0 0 d1"))
     trailer = f"/Size {len(objects) + 1} /Root 1 0 R /Info 5 0 R"
     if password is not None:
         objects, trailer = _encrypted(objects, trailer, password)

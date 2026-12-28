@@ -178,6 +178,8 @@ _DIGITS_RE = re.compile(r"[0-9]+")
 # What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
 REDACTED_VALUE = "redacted"
 _RUN_RE = re.compile(rf"([{_DECIMAL_MARKS}])?([0-9]+)")
+# What `fetch.py` stores for a glyph that a PDF does not name, and a decoder for broken bytes.
+_UNKNOWN = "\ufffd"
 _PLAIN_YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
 
 type _Key = Decimal | tuple[str, ...]
@@ -286,9 +288,10 @@ def _follows_digit(text: str, end: int) -> bool:
 
 def _opens(text: str, end: int) -> bool:
     """Whether a number can begin at `end`: after a gap (`_gap`), but not a space that follows a
-    digit (a number torn apart) or a point (leader points)."""
-    leader = text[max(end - 2, 0) : end] == ". "
-    return _gap(text, end) and not _follows_digit(text, end) and not leader
+    digit (a number torn apart), U+FFFD, which can be one (decided by the maintainer on 2026-12-28),
+    or a point (leader points)."""
+    behind = text[max(end - 2, 0) : end] in (". ", f"{_UNKNOWN} ")
+    return _gap(text, end) and not _follows_digit(text, end) and not behind
 
 
 def _lead(text: str, start: int) -> str:
@@ -334,16 +337,25 @@ def _figure_places(text: str) -> list[tuple[int, int, str]]:
 
 
 def _marked(text: str, place: tuple[int, int, str]) -> bool:
+    """Whether the digits at `place` may be a part of another number: a fraction or a raised digit
+    stands beside them, directly or after them behind one space, or U+FFFD does, a character that
+    nobody can name, directly or behind one separator on either side. It can be a digit, so the
+    `200` of `\ufffd 200` may be the end of 1 200 (decided by the maintainer on 2026-12-28)."""
+    before = text[max(place[0] - 2, 0) : place[0]]
     after = text[place[1] : place[1] + 2]
-    beside = text[max(place[0] - 1, 0) : place[0]] + after.removeprefix(" ")[:1]
-    return any(unicodedata.category(char) == "No" for char in beside)
+    if any(unicodedata.category(c) == "No" for c in before[-1:] + after.removeprefix(" ")[:1]):
+        return True
+    near = before if before.endswith(tuple(_SEPARATORS)) else before[-1:]
+    near += after if after.startswith(tuple(_SEPARATORS)) else after[:1]
+    return _UNKNOWN in near
 
 
 def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str]], bool]]:
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
     text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
-    or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, so its digits count as
-    cut, and so do those behind a mark that nobody can read (`,5`; `_lead`)."""
+    or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, and beside U+FFFD
+    nobody can tell which one it is (`7\ufffd2`, M11-10), so its digits count as cut, and so do
+    those behind a mark that nobody can read (`,5`; `_lead`)."""
     marked, places = quote_places(text, words)
     if not places:
         return []
@@ -436,8 +448,12 @@ def holds_figures(
       address (`2026`, not `1,950`) picks the period and does not count as one; with a value that
       was left out of the record as a secret nobody can tell, so none does.
 
-    False for a span without a figure but years. True says that the page shows the same numbers,
-    as far as their separators tell, not that they mean the same (`same_figure`)."""
+    False for a span without a figure but years, and for one that holds U+FFFD: that can be a figure
+    the page lacks (decided by the maintainer on 2026-12-28, M11-10). True says that the page shows
+    the same numbers, as far as their separators tell, not that they mean the same
+    (`same_figure`)."""
+    if _UNKNOWN in span:
+        return False
     # Words that stand in many places mostly hold the same figures there: each set counts once.
     spans = {
         frozenset(figure for _, _, figure in whole)

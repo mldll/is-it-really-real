@@ -74,7 +74,7 @@ compressed one) is sent as a stream, since httpx decodes a response given as `co
 
 The PDFs (`tests/fixtures/pdf_fixtures.py`, M11-02) are written byte by byte at test time with the
 standard library, from made-up sentences and without a font file: hidden text of every kind,
-several scripts, a password. A new version of `pypdfium2` is taken only when
+several scripts, a password, glyphs that the font does not name (M11-10). A new version of `pypdfium2` is taken only when
 `tests/test_irr_common_pdf_text.py` passes with it.
 
 The influence-network fixture (`tests/fixtures/networks/`, its `README.md`; M9-05) is a synthetic

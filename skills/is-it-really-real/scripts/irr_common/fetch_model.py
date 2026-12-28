@@ -84,6 +84,7 @@ FetchNote = Literal[
     "JSON-LD read in part: too many or too deeply nested objects",
     "page pictures skipped: analytics beacons are not requested",  # M5-08 (N-5)
     # M11-02, a PDF's text in a claims run (`irr_common.pdf_text`):
+    "pdf_letters_unknown",  # pages left out: their fonts do not name the letters (M11-10)
     "pdf_no_visible_text",  # a scan, an empty file, or hidden text only
     "pdf_page_limit",  # only the first 300 pages were read
     "pdf_unreadable",  # damaged, protected by a password, or over the reader's limits
