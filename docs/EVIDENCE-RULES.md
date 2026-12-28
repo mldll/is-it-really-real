@@ -1505,23 +1505,24 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     joined by single separators (`.`, `,`, `·`, `'`, `’`, a space, a no-break space, a thin space, a
     narrow no-break space). A point directly before the digits is a decimal mark where a number can
     begin: at the start of a text, after an opening bracket or a gap (but not a space behind a digit
-    or a point), or after a dash, a currency or a mathematical sign that stands in such a place.
-    `.5` and `-.5` are 0.5. After a letter (or a sign on one) or another point it is not theirs:
-    `No.5` holds 5. After anything else nobody can tell what number the digits are, since the point
-    can end a sentence before a note mark (`7.2 %.5`, `100 €.5`) or stand in a number torn apart
-    (`7 .2`). A comma or a middle dot after a gap or an opening bracket can be a decimal mark, a
-    bullet or a slip (`,5`), so nobody can tell either; elsewhere it ends what stands before it
-    (`10%,5%`). Such digits count as cut (2): they show nothing, and a span that holds them has no
-    record. Any other mark ends a figure. A figure is read as a number (decided by the maintainer on
-    2026-12-27, M11-07). A *whole number* is digits alone, or groups of three after one to three
-    digits with one kind of mark (`.`, `,`, an apostrophe, a space). A *decimal* is a whole number,
-    then `.`, `,` or `·`, a mark it holds once, and any digits: `3.7` and `3,7` are both 3.7,
-    `1.234.567,89` is 1234567.89. A number of more than one digit that begins with 0 is no whole
-    number, and 0 starts no group: `0,123` is only 0.123. A comma or a point before exactly three
-    digits can be either, so `389,200` is read as 389200 and as 389.200. Some figures are no number
-    (`3.5.2026`, `2026 389,200`, `007`). A figure that can be a whole number from 1900 to 2099 is
-    read as a year, also when it is written `2,026` or `.2026`, but not `20.26`: it is never enough
-    on its own.
+    or a point), or after a dash, a currency or a mathematical sign that stands in such a place (a
+    currency sign not after a space, where it can stand behind a word). `.5` and `-.5` are 0.5.
+    After a letter (or a sign on one) or another point it is not theirs: `No.5` holds 5. After
+    anything else nobody can tell what number the digits are, since the point can end a sentence
+    before a note mark (`7.2 %.5`, `5.2 billion €.5`) or stand in a number torn apart (`7 .2`). A
+    comma or a middle dot after a gap or an opening bracket, or after a sign where a number can
+    begin, can be a decimal mark, a bullet or a slip (`,5`, `-,5`), so nobody can tell either;
+    elsewhere it ends what stands before it (`10%,5%`). Such digits count as cut (2): they show
+    nothing, and a span that holds them has no record. Any other mark ends a figure. A figure is
+    read as a number (decided by the maintainer on 2026-12-27, M11-07). A *whole number* is digits
+    alone, or groups of three after one to three digits with one kind of mark (`.`, `,`, an
+    apostrophe, a space). A *decimal* is a whole number, then `.`, `,` or `·`, a mark it holds once,
+    and any digits: `3.7` and `3,7` are both 3.7, `1.234.567,89` is 1234567.89. A number of more
+    than one digit that begins with 0 is no whole number, and 0 starts no group: `0,123` is only
+    0.123. A comma or a point before exactly three digits can be either, so `389,200` is read as
+    389200 and as 389.200. Some figures are no number (`3.5.2026`, `2026 389,200`, `007`). A figure
+    that can be a whole number from 1900 to 2099 is read as a year, also when it is written `2,026`
+    or `.2026`, but not `20.26`: it is never enough on its own.
   - *The comparison* (its conditions decided by the maintainer on 2026-12-26, after the audits of
     M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span holds
     one at least that is no year: with "1,200 people on 3 May" a quote of the date alone gives no
@@ -1537,9 +1538,10 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     page's addresses (requested, redirected, final) hold in a part the echo rule reads (section 4:
     the query, the fragment, `;` parameters, the path after a search route) is the requester's and
     does not count, however it is spelled there (`1,200.00`, `0001200`, over two query parameters).
-    An address is read by its digits alone, and the zeros at a decimal's end do not count: `6.7`
-    there takes `67` away too, `67` takes `67.0`, and behind a mark the address can have more of
-    them (`6,70` takes `6.7`, `670` does not; 2026-12-28). Nor does any figure count when such a
+    An address is read by its digits alone, so `6.7` there takes `67` away too. The span's figure is
+    looked for, a decimal also without the zeros at its end (`67` takes `67.0`), and so is the
+    page's figure that shows it (a page's `6.70` for `6.7`), when its digits are not the span's also
+    with further zeros behind a mark (`6.700`; 2026-12-28). Nor does any figure count when such a
     part holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period
     and takes no decimal away (`20.26`); a span's `1,950` is a number there, its `1950` a year (a
     stated gap). Another path segment is not read, the stated gap of the echo rule, and a number

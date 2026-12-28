@@ -177,7 +177,7 @@ _FIGURE_RE = re.compile(rf"[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*")
 _DIGITS_RE = re.compile(r"[0-9]+")
 # What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
 REDACTED_VALUE = "redacted"
-_BARE_DECIMAL_RE = re.compile(rf"(?<![^\W_])[{_DECIMAL_MARKS}](?=[0-9])")
+_RUN_RE = re.compile(rf"([{_DECIMAL_MARKS}])?([0-9]+)")
 _PLAIN_YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
 
 type _Key = Decimal | tuple[str, ...]
@@ -267,7 +267,7 @@ def same_figure(claimed: str, shown: str) -> bool:
 
 def _is_year(figure: str) -> bool:
     """Whether `figure` can be read as a year: a whole number from 1900 to 2099, `2,026` too, but
-    not `20.26`; a mark before it changes nothing (`,2026`)."""
+    not `20.26`; a mark before it changes nothing (`.2026`)."""
     numbers = readings(figure.lstrip(_DECIMAL_MARKS))
     return any(not _decimals(number) and 1900 <= number <= 2099 for number in numbers)
 
@@ -289,21 +289,24 @@ def _lead(text: str, start: int) -> str:
 
     A point belongs to what stands before it after a letter or another point (`No.5`, `...5`). It is
     a decimal point where a number can begin (`_opens`), also with a dash, a currency or a
-    mathematical sign there (`-.5`, `$.5`). After anything else it can end a sentence before a note
-    mark (`7.2 %.5`, `100 \u20ac.5`), so nobody can tell. A comma or a middle dot can be a
-    decimal mark, a bullet or a slip after a gap or an opening bracket (`,5`), and ends what stands
-    before it elsewhere (`10%,5%`)."""
+    mathematical sign there (`-.5`, `$.5`), but not with a currency sign after a space: it can stand
+    behind a word (`5.2 billion \u20ac.5`). There and after anything else the point can end a
+    sentence before a note mark (`7.2 %.5`), so nobody can tell. A comma or a middle dot can be a
+    decimal mark, a bullet or a slip after a gap or an opening bracket, or with a sign where a
+    number can begin (`,5`, `-,5`), and ends what stands before it elsewhere (`10%,5%`)."""
     at = start - 1
     if start < 1 or text[at] not in _DECIMAL_MARKS:
         return ""
     before = text[max(at - 1, 0) : at]
     kind = unicodedata.category(before) if before else ""
+    signed = kind in ("Pd", "Sc", "Sm") and _opens(text, at - 1)
     if text[at] != ".":
-        return "," if not before or before.isspace() or kind == "Ps" else ""
+        return "," if not before or before.isspace() or kind == "Ps" or signed else ""
     if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
         return ""
-    sign = kind in ("Pd", "Sc", "Sm")
-    return "." if _opens(text, at) or (sign and _opens(text, at - 1)) else ","
+    if kind == "Sc" and text[max(at - 2, 0) : at - 1] == " ":
+        return ","
+    return "." if signed or _opens(text, at) else ","
 
 
 def _figure_places(text: str) -> list[tuple[int, int, str]]:
@@ -347,41 +350,47 @@ def _bare(figure: str) -> str:
     return figure.lstrip("0")
 
 
-def _runs(part: str) -> list[str]:
-    """The runs of digits of an address part, with a zero for the one that `.5` leaves out."""
-    plain = "".join(map(_ascii_digit, part))
-    return _DIGITS_RE.findall(_BARE_DECIMAL_RE.sub("0 ", plain))
+def _digits(figure: str) -> str:
+    return "".join(_DIGITS_RE.findall(figure))
 
 
-def _requested(figure: str, parts: Sequence[Sequence[str]]) -> bool:
-    """Whether one of `parts`, each the runs of digits of an address part, spells `figure`: as one
-    run or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. For a figure
-    that can only be a decimal the zeros at its end do not count (`67` and `670` spell `67.0`), and
-    the address can have more of them behind a mark (`6,70` spells `6.7`; `670` does not). A plain
-    year picks a period: `2026` does not spell `20.26`."""
-    digits = "".join(_DIGITS_RE.findall(figure))
+def _runs(part: str) -> list[tuple[str, str]]:
+    """The runs of digits of an address part, each with the decimal mark directly before it."""
+    return _RUN_RE.findall("".join(map(_ascii_digit, part)))
+
+
+def _requested(
+    figure: str, parts: Sequence[Sequence[tuple[str, str]]], *, zeros: bool = False
+) -> bool:
+    """Whether one of `parts`, each the `_runs` of an address part, spells `figure`: as one run or
+    as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. A figure that can
+    only be a decimal is also spelled without the zeros at its end (`67` spells `67.0`), with
+    `zeros` also with any number of them behind a mark (`6.700` spells `6.70`), but by no plain year
+    without a mark: `2026` picks a period, and `20.26` is another number."""
+    digits = _digits(figure)
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0
-    own = _bare(digits)
-    wanted = _bare(digits[:-decimals] + digits[-decimals:].rstrip("0")) if decimals else own
+    kept = _bare(digits[:-decimals] + digits[-decimals:].rstrip("0")) if decimals else _bare(digits)
+    spellings = {_bare(digits), kept}
+    longest = max(map(len, spellings))
     for runs in parts:
-        for first, start in enumerate(runs):
+        for first, (mark, start) in enumerate(runs):
             if not _bare(start):  # zeros: they spell a zero, and lead no other number
-                if not wanted:
+                if "" in spellings:
                     return True
                 continue
-            marked = first > 0 and not _bare(runs[first - 1])  # `0.50`, and `.50` (`_runs`)
+            marked = bool(mark) or (first > 0 and not _bare(runs[first - 1][1]))  # `.50`, `0-50`
+            period = decimals and not marked and _PLAIN_YEAR_RE.fullmatch(start)
             joined = ""
-            for run in runs[first:]:
+            for _, run in runs[first:]:
                 marked = marked or bool(joined)
                 joined = _bare(joined + run)
-                year = decimals and not marked and _PLAIN_YEAR_RE.fullmatch(start)
-                if joined in (wanted, own) and not year:
+                if joined in spellings and not (period and joined == start):
                     return True
-                with_zeros = decimals and marked and joined.startswith(wanted)
-                if with_zeros and not joined.removeprefix(wanted).strip("0"):
+                further = zeros and decimals and marked and joined.startswith(kept)
+                if further and not joined.removeprefix(kept).strip("0"):
                     return True
-                if len(joined) > len(wanted):
+                if len(joined) > longest:
                     break
     return False
 
@@ -400,9 +409,10 @@ def holds_figures(
       digits never join them;
     - a figure that `urls`, the addresses the page was fetched through, already hold in their
       search words or parameters is the requester's, and does not count, however it is spelled
-      there; a plain year in an address (`2026`, not `1,950`) picks the period and does not count
-      as one; with a value that was left out of the record as a secret nobody can tell, so none
-      does.
+      there, and so is one that the page shows for the span's (`6.70` for `6.7`), in other digits
+      than the span's also with further zeros (`6.700`); a plain year in an address (`2026`, not
+      `1,950`) picks the period and does not count as one; with a value that was left out of the
+      record as a secret nobody can tell, so none does.
 
     False for a span without a figure but years. True says that the page shows the same numbers,
     as far as their separators tell, not that they mean the same (`same_figure`)."""
@@ -418,17 +428,26 @@ def holds_figures(
     parts = [part for url in urls for part in url_words(url)]
     if any(REDACTED_VALUE in part for part in parts):
         return False
-    digits = list(map(_runs, parts))
-    claimed = [
-        list(map(_key, figures))
-        for figures in needed
-        if not any(
-            _requested(figure, digits) for figure in figures if not _PLAIN_YEAR_RE.fullmatch(figure)
-        )
+    runs = list(map(_runs, parts))
+    requested = functools.cache(lambda figure, zeros: _requested(figure, runs, zeros=zeros))
+    quotes = [
+        (figures, _shown(figures))
+        for figures in {
+            frozenset(f for _, _, f in whole) for whole, _ in _whole_figures(page, quote)
+        }
     ]
-    quotes = {frozenset(f for _, _, f in whole) for whole, _ in _whole_figures(page, quote)}
-    return any(
-        all(shown.get(key, -1) >= decimals for key, decimals in figures)
-        for shown in map(_shown, quotes)
-        for figures in claimed
-    )
+    for figures in needed:
+        ours = {figure for figure in figures if not _PLAIN_YEAR_RE.fullmatch(figure)}
+        if any(requested(figure, False) for figure in ours):
+            continue
+        keys, written = {_key(figure)[0] for figure in ours}, set(map(_digits, ours))
+        for theirs, shown in quotes:
+            if all(
+                shown.get(key, -1) >= decimals for key, decimals in map(_key, figures)
+            ) and not any(
+                requested(figure, _digits(figure) not in written)
+                for figure in theirs
+                if _key(figure)[0] in keys
+            ):
+                return True
+    return False

@@ -92,7 +92,7 @@ def test_a_bullet_or_a_stray_comma_is_no_decimal_mark(shown: str, claimed: str) 
     assert not shows(shown, claimed)
 
 
-@pytest.mark.parametrize("before", ["", "(", "+", "-", "\u2212", "\u00b1", "$", "\u20ac", "<", "~"])
+@pytest.mark.parametrize("before", ["", "(", "+", "-", "\u2212", "\u00b1", "<", "~"])
 def test_a_point_after_a_gap_a_sign_or_a_bracket_is_a_decimal_mark(before: str) -> None:
     """11.5 ("The figure"), the other side: `.5` stays 0.5 and never 5 in the forms a table has."""
     assert shows(f"{before}.5 per cent", "0.5 per cent")
@@ -495,6 +495,99 @@ def test_a_year_in_the_address_takes_no_small_or_equal_decimal(said: str, query:
 def test_a_requested_number_after_a_year_is_the_requesters() -> None:
     """11.5 condition (3): the page repeats the 72 it was asked for."""
     assert not shows("2026 72 persons", "2026 72 persons", f"{OFFICE}?q=72")
+
+
+# --- signs before the mark, marks in the address (the change after the second audit) ----------
+
+
+@pytest.mark.parametrize(
+    "shown",
+    ["5.2 billion \u20ac.3 The pay", "all sums in \u20ac.3 The pay", "in thousands of $.3 The pay"],
+)
+def test_a_currency_behind_a_word_opens_no_decimal(shown: str) -> None:
+    """I33 and 11.5 ("The figure"): a currency sign after a gap can begin a number ("$.50") or end
+    a sentence ("5.2 billion \u20ac."), so nobody can tell what the digits behind its point are, and
+    the note mark 3 is no 0.3. New with M11-07: the digits-only comparison gave no tag."""
+    assert not shows(shown, "0.3 percent")
+
+
+def test_a_note_mark_after_billions_supports_no_decimal(tmp_path: Path, capsys: Capsys) -> None:
+    """The same from the fetched page to the verdict."""
+    run = run_on(tmp_path, capsys, "exports from Riverton fell by 0.3 percent")
+    body = "Exports from Riverton were 5.2 billion \u20ac.<sup>3</sup> The number fell"
+    run.quote(body=f"{RECORD} {body} too.", quote=body.replace("<sup>3</sup>", "3"))
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize("shown", ["-,5 %", "+,5 %", "\u00b1,5 %", "(-,5 %)", "\u2212\u00b75 %"])
+def test_a_comma_behind_a_sign_does_not_begin_a_new_figure(shown: str) -> None:
+    """I33 and 11.5: a comma or a middle dot "elsewhere ends what stands before it", but a sign
+    where a number can begin ends nothing, so "-,5 %" is -0.5 (or nobody can tell) and shows no 5: a
+    factor of ten. The digits-only comparison gave this tag too. `10\u20ac,5\u20ac` stays 5."""
+    assert not shows(shown, "5 %")
+    assert shows("10\u20ac,5\u20ac", "5\u20ac")
+
+
+@pytest.mark.parametrize(
+    ("claimed", "shown", "query"),
+    [
+        ("6.7", "6.7", "whole=6&rest=.7"),
+        ("6.7", "6.70", "whole=6&rest=,70"),
+        ("1,200.50", "1,200.50", "whole=1200&rest=.50"),
+    ],
+)
+def test_a_decimal_part_with_its_mark_in_a_parameter_of_its_own(
+    claimed: str, shown: str, query: str
+) -> None:
+    """11.5 condition (3) ("however it is spelled there ..., over two query parameters"): the zero
+    that `_runs` puts before `.7` stands between the two parts, so `6` and `.7` no longer spell 6.7.
+    The digits-only comparison withheld the first and the last."""
+    assert not shows(f"{shown} units", f"{claimed} units", f"{OFFICE}?{query}")
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "x?q=6.70",
+        "x?q=6%2C70",
+        "x?q=%36%2E%37%30",
+        "x?q=6-70",
+        "x?q=6_70",
+        "x?q=6+70",
+        "x?q=6%C2%B770",
+        "x?q=6%EF%BC%8C70",
+        "x?q=6%D9%AB70",
+        "x?q=6%E2%80%8B.70",
+        "x?q=06,700",
+        "x?whole=6&rest=70",
+        "x#6.70",
+        "x;v=6.70",
+        "search/6.70",
+        "search/6%2C70",
+        "search/6/70",
+    ],
+)
+def test_an_address_keeps_the_mark_of_a_decimal(address: str) -> None:
+    """11.5 condition (3): however the address marks the decimals, its 6.70 is no office's record of
+    6.7. A digits-only 670 is another number than the 6.7 of a page."""
+    assert not shows("6.70 units", "6.7 units", f"https://www.ssb.no/en/{address}")
+    assert shows("6.7 units", "6.7 units", "https://www.ssb.no/en/x?q=670")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="stated limit (11.5 condition (3)): a number that the page prints in another form than "
+    "the address is not recognised; the same before M11-07",
+)
+@pytest.mark.parametrize(
+    "query", ["q=6%252C7", "v1=6&v2=7"], ids=["encoded-twice", "digits-in-names"]
+)
+def test_a_decimal_that_the_address_holds_in_another_form(query: str) -> None:
+    """11.5 condition (3): the page decodes the value once more, or joins two parameters whose names
+    hold digits of their own."""
+    assert not shows("6.7 units", "6.7 units", f"{OFFICE}?{query}")
 
 
 # --- time ------------------------------------------------------------------------------------

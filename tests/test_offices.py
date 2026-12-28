@@ -327,7 +327,9 @@ def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool
         ("rate (.5) here", "rate 0.5 here", True),
         ("rate of 3\u00b77 here", "rate of 3 here", False),
         ("rate (,5) here", "rate 5 here", False),
-        ("rate $.5 here", "rate 0.5 here", True),
+        ("rate ($.5) here", "rate 0.5 here", True),
+        ("rate\n$.5 here", "rate 0.5 here", True),
+        ("rate $.5 here", "rate 0.5 here", False),  # or a note mark: "in thousands of $.5"
         ("rate -.5 here", "rate 0.5 here", True),
         ("4 100 \u20ac.5 Here", "0.5 Here", False),  # a note mark again
         ("10\u20ac,5\u20ac here", "5\u20ac here", True),
@@ -447,12 +449,12 @@ def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held:
         ("67.0", "67.0", False),
         ("67.0", "670", False),  # the address is read by its digits
         ("6.7", "6.7", False),
-        ("6.7", "6,70", False),  # a page that repeats it would show 6.7
-        ("6.7", "6.700", False),
-        ("6.7", "670", True),  # no mark, so no page that repeats it shows 6.7
+        ("6.7", "6,70", True),  # a page that repeats it prints 6.70: the test below
+        ("6.7", "670", True),
         ("0.1", "100", True),
         ("0.2", "2000", True),
-        ("0.2", ".2000", False),
+        ("0.2", ".2000", True),
+        ("0.2026", "0-2026", False),  # behind a zero it is no plain year
         ("20.26", "2026", True),  # a year
         ("20.26", "20.26", False),
         ("6.7", "671", True),
@@ -473,3 +475,33 @@ def test_a_decimal_of_the_request_does_not_count(figure: str, word: str, held: b
     said = f"In all {figure} per cent"
     url = f"https://www.ssb.no/en/x?q={word}"
     assert holds_figures(f"{said} of them.", said, said, said, [url]) is held
+
+
+@pytest.mark.parametrize(
+    ("shown", "query", "held"),
+    [
+        ("1.20", "q=1.20", False),
+        ("1.20", "q=1,20", False),
+        ("1.20", "q=01.200", False),  # with further zeros, since the text writes other digits
+        ("1.20", "q=1200", True),
+        ("1.2", "q=1.200", True),  # the digits of the text: as before 2026-12-27
+        ("1.200", "q=1.2", True),  # 1200, not 1.2
+        ("1.20", "page=1&size=20", False),  # nobody can tell it from the line above
+        ("1.2", "page=1&size=20", True),
+        ("1.2", "q=1.20", True),
+        ("1.20", "year=2026&page=0", True),
+    ],
+)
+def test_the_figure_the_page_prints_is_looked_for_in_its_address(
+    shown: str, query: str, held: bool
+) -> None:
+    """Decided by the maintainer on 2026-12-28: a page that repeats its search shows no record."""
+    claimed = "1,200" if shown == "1.200" else "1.2"
+    page, said = f"In all {shown} per cent of them.", f"In all {claimed} per cent"
+    url = f"https://www.ssb.no/en/x?{query}"
+    assert holds_figures(page, f"In all {shown} per cent", said, said, [url]) is held
+
+
+def test_a_point_behind_a_sign_on_a_letter_is_no_decimal_mark() -> None:
+    page = "In all \u0930\u0941.5 more"  # Rs.5: its last letter is a vowel sign
+    assert holds_figures(page, page, "They say 5 more", "say 5 more", [])

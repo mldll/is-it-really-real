@@ -122,8 +122,8 @@ Decided by the maintainer on 2026-12-28, during the implementation, each differe
   comparison never gave. `1,234`, `1.234` and `1234` stay equal. The cost is a miss: a page's `1.250` does not show `1.25`.
 - **A comma or a middle dot before the digits** (`,5`, `·5`) after a gap or an opening bracket can be a decimal mark, a bullet or
   a slip. Nobody can tell, so the figure shows nothing. After anything else the mark ends what stands before it (`10%,5%`).
-- **An address spells a decimal with further zeros too, behind a mark:** `?q=6,70` takes the tag from `6.7`, because a page that
-  repeats the search would now show it. `?pageSize=100` takes nothing from `0.1`.
+- **An address spells a decimal with further zeros too, behind a mark**, because a page that repeats the search would now show it:
+  `?q=6,70` takes the tag from a text's `6.7`. Narrowed below to a page that prints other digits than the text.
 - **Two figures without a reading** must have the same marks as well as the same digits (a comma and a point are one mark), so
   `5 6.7` does not show `5.6 7`.
 - **A point before the digits is a decimal mark only where a number can begin** (found by the evidence-auditor): at the start,
@@ -135,13 +135,24 @@ Decided by the maintainer on 2026-12-28, during the implementation, each differe
 - **Two stated limits** (EVIDENCE-RULES 11.5): a mark between two numbers of a list or a date reads as a decimal mark, and a mark
   that the list of marks lacks cuts a number in two.
 
+The maintainer also decided on 2026-12-28 that further small cases are settled during the implementation, as long as the change
+withholds the tag more often or brings back how it worked before this task. Settled that way:
+
+- **A currency sign after a space** can stand behind a word ("5.2 billion €.³"), so the point behind it is no decimal mark, and the
+  figure shows nothing.
+- **A comma or a middle dot behind a sign** where a number can begin (`-,5`) is as unreadable as one without the sign.
+- **The page's own figure is looked for in the address too:** a page's `6.70` with `?q=670` or `?q=6,70` gives a text's `6.7`
+  nothing. Further zeros behind a mark (`?q=6,700`) count only for a page that prints other digits than the text. Where both write
+  `1.2`, `?page=1&size=20` takes nothing, as before this task.
+- **`.2026` is read as a year**, as `2026` is.
+
 ## Outcome
 
 `irr_common/offices.py` reads a figure as a number (`readings`) and compares numbers (`same_figure`); `holds_figures` uses both,
-with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no longer gives a text's "72 %"
-the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1, LIMITATIONS, ARCHITECTURE
-and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's attacks are in
-`tests/adversarial/test_board_m11_07_attacks.py`: 138 hold, 10 are strict xfails for limits that 11.5 states.
+with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no
+longer gives a text's "72 %" the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1,
+LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's attacks are in
+`tests/adversarial/test_board_m11_07_attacks.py`: 165 hold, 12 are strict xfails for limits that 11.5 states.
 
 ## Follow-ups
 
