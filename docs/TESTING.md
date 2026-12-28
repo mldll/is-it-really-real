@@ -384,6 +384,8 @@ The skill's scripts must run on native Windows
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on
   Windows: fix the code.
+- A run's input is read-only, and Windows deletes no read-only file: a test deletes a run folder with
+  `delete_tree` (`tests/delete_tree.py`), not with `shutil.rmtree`.
 - Windows-only behaviour gets Windows-only tests (for example directory junctions in
   `tests/test_irr_common_rundir.py`), which run in the `windows` workflow.
 

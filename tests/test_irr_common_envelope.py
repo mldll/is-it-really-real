@@ -225,3 +225,70 @@ def test_parse_json_bytes_refuses_nesting_past_the_limit_with_one_message() -> N
     for depth in (limit + 1, 900, 3000, 100_000):  # every depth, on every interpreter
         with pytest.raises(BadInputError, match=r"x\.json: not valid JSON: nested too deeply"):
             envelope_mod.parse_json_bytes(nested(depth), "x.json")
+
+
+# --- M11-08: the same limit for `params`, on every platform ------------------------------------
+
+
+def nested_params(depth: int) -> dict[str, Any]:
+    """`params` nested `depth` levels deep, itself counted, in objects and lists by turns."""
+    value: Any = 1
+    for level in range(depth - 1):
+        value = {"a": value} if level % 2 else [value]
+    return {"x": value}
+
+
+def envelope_file(path: Path, params: dict[str, Any]) -> Path:
+    data = make_envelope().model_dump(mode="json", by_alias=True)
+    path.write_text(json.dumps({**data, "params": params}), encoding="utf-8")
+    return path
+
+
+def test_params_nested_to_the_limit_are_read(tmp_path: Path) -> None:
+    params = nested_params(envelope_mod.MAX_JSON_DEPTH - 1)  # the envelope is one level more
+    path = envelope_file(tmp_path / "out.json", params)
+    assert read_any_envelope(path)["params"] == params
+    assert read_envelope(path, DemoResult).params == params
+
+
+def test_params_nested_past_the_limit_are_refused(tmp_path: Path) -> None:
+    deepest = nested_params(envelope_mod.MAX_JSON_DEPTH)
+    assert make_envelope(params=deepest).params == deepest
+    path = envelope_file(tmp_path / "out.json", nested_params(envelope_mod.MAX_JSON_DEPTH))
+    for read in (read_any_envelope, lambda file: read_envelope(file, DemoResult)):
+        with pytest.raises(BadInputError, match="nested too deeply"):
+            read(path)
+    with pytest.raises(ValidationError, match="nested too deeply"):
+        make_envelope(params=nested_params(envelope_mod.MAX_JSON_DEPTH + 1))
+
+
+def held_by_itself() -> list[Any]:
+    loop: list[Any] = []
+    loop.append(loop)
+    return loop
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        *(Path("x.jpg"), b"x", {1, 2}, (1, 2), datetime(2026, 1, 2, tzinfo=UTC), object()),
+        *({1: "x"}, {None: "x"}, {"a": [{"b": {2: "x"}}]}, [[Path("x.jpg")]], held_by_itself()),
+    ],
+    ids=lambda value: type(value).__name__,
+)
+def test_params_that_json_cannot_hold_are_refused(value: object) -> None:
+    with pytest.raises(ValidationError, match="params"):
+        make_envelope(params={"x": value})
+
+
+@pytest.mark.parametrize("params", [[], "x", 1, None, {1: "x"}])
+def test_params_must_be_a_json_object(params: object) -> None:
+    with pytest.raises(ValidationError, match="params"):
+        make_envelope(params=params)
+
+
+def test_params_are_the_envelopes_own() -> None:
+    given: dict[str, Any] = {"a": [1, {"b": 2}]}
+    envelope = make_envelope(params=given)
+    given["a"][1]["b"] = 3
+    assert envelope.params == {"a": [1, {"b": 2}]}

@@ -31,6 +31,7 @@ from irr_common.parse_memory import ParseMemory
 from pydantic import ValidationError
 
 from tests.conftest import REPO_ROOT, record_fetch, record_test_file, write_test_output
+from tests.delete_tree import delete_tree
 from tests.test_board_claims import (
     FIXED_NOW,
     PAGE_TEXT,
@@ -118,7 +119,7 @@ class Case:
         return self.run.path / rel
 
     def restore(self) -> None:
-        shutil.rmtree(self.run.path)
+        delete_tree(self.run.path)
         shutil.copytree(self._pristine, self.run.path)
 
     def answers(self) -> list[tuple[int, str, str]]:

@@ -8,6 +8,7 @@ here, never in `result`, so `result` stays deterministic.
 import json
 import math
 import unicodedata
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -19,6 +20,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    PlainValidator,
     ValidationError,
     field_serializer,
     field_validator,
@@ -36,7 +38,9 @@ RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
 # CPython's own limit varies with the version and the platform (from about 1,000 to about 3,000
 # levels, M5-07), so without it one file was an envelope on one interpreter and not on another; the
 # board also walks a record with two frames per level. The deepest real JSON the repository
-# held in M5-08 was 10 levels (an exiftool structure); pydantic refuses `params` at 300.
+# held in M5-08 was 10 levels (an exiftool structure). pydantic's own check of a `JsonValue` stops
+# at 99 levels on Windows and at 255 on Linux (measured with 2.14.1, M11-08), so `params` has a
+# check of its own (`_json_object`).
 MAX_JSON_DEPTH = 128
 
 
@@ -126,6 +130,42 @@ class NetworkLog(BaseModel):
     requests: list[NetworkRequest] = Field(default_factory=list)
 
 
+def _fresh(value: Any) -> Any:
+    """A copy of parsed JSON that shares no list or object with `value`."""
+    if isinstance(value, dict):
+        return {key: _fresh(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_fresh(item) for item in value]
+    return value  # str, int, float, bool or None: nobody can change it
+
+
+def _json_object(value: object) -> dict[str, Any]:
+    """A copy of `value` if it is an object that JSON can hold, nested at most `MAX_JSON_DEPTH`
+    levels deep, on every platform alike; ValueError for anything else (a path, a set, a key that
+    is no string, a list that holds itself)."""
+    if not isinstance(value, dict):
+        raise ValueError("not a JSON object")
+    level: list[dict[Any, Any] | list[Any]] = [value]
+    for _ in range(MAX_JSON_DEPTH):
+        inner: dict[int, dict[Any, Any] | list[Any]] = {}  # by id: what stands twice is seen once
+        for holder in level:
+            parts: Iterable[object] = holder
+            if isinstance(holder, dict):
+                if not all(isinstance(key, str) for key in holder):
+                    raise ValueError("a key of a JSON object is no string")
+                parts = holder.values()
+            for part in parts:
+                if isinstance(part, dict | list):
+                    inner[id(part)] = part
+                elif part is not None and not isinstance(part, str | int | float):
+                    raise ValueError(f"not a JSON value: {type(part).__name__}")
+        if not inner:
+            copy: dict[str, Any] = _fresh(value)
+            return copy
+        level = list(inner.values())
+    raise ValueError("nested too deeply")
+
+
 class Envelope[ResultT](BaseModel):
     """A script output: provenance fields plus a script-specific `result`.
 
@@ -141,7 +181,7 @@ class Envelope[ResultT](BaseModel):
     created_at: AwareDatetime
     run_id: Annotated[str, Field(pattern=RUN_ID_RE)] | None
     inputs: list[InputRef]
-    params: dict[str, JsonValue]
+    params: Annotated[dict[str, JsonValue], PlainValidator(_json_object)]
     network: NetworkLog = Field(default_factory=NetworkLog)
     warnings: list[str] = Field(default_factory=list)
     result: ResultT
@@ -195,15 +235,6 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
 # and the board parses an output again for every item and rule that cites it. Private to
 # `parse_any_envelope`, which hands out copies.
 _FETCH_DOCUMENTS: ParseMemory[dict[str, Any]] = ParseMemory(64 * 1024 * 1024)
-
-
-def _fresh(value: Any) -> Any:
-    """A copy of parsed JSON that shares no list or object with `value`."""
-    if isinstance(value, dict):
-        return {key: _fresh(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_fresh(item) for item in value]
-    return value  # str, int, float, bool or None: nobody can change it
 
 
 def parse_any_envelope(data: bytes, source: str) -> dict[str, Any]:
