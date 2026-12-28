@@ -298,7 +298,8 @@ def test_skill_md_names_the_shell_rule_where_it_says_how_to_run_the_scripts() ->
     assert "Type no `$`, backtick or double quote inside a double-quoted argument" in intro
     assert "85 million US dollars" in intro
     assert (
-        "single-quote words that must stay as they are (with “ and ” for double quotes inside them)"
+        "single-quote words that must stay as they are (with “ and ” for double quotes inside "
+        "them). PowerShell takes “ and ” as double quotes too."
     ) in intro
 
 

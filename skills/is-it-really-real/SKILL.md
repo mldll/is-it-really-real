@@ -15,7 +15,7 @@ command printed: copy the path a script printed (`-> <path>`), since the `<sha8>
 not always the subject's (`references/media-method.md`, "Running the scripts"). Type no `$`,
 backtick or double quote inside a double-quoted argument, since the shell changes the words before
 the script sees them: write "85 million US dollars", or single-quote words that must stay as they
-are (with “ and ” for double quotes inside them).
+are (with “ and ” for double quotes inside them). PowerShell takes “ and ” as double quotes too.
 
 ## Which mode
 

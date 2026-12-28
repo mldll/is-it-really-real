@@ -66,9 +66,11 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 
 Made while implementing:
 
-- **One sentence more than the interface has**, in the first point of "Running the commands": "PowerShell takes “ and ” as double
+- **One sentence more than the interface has**, in the first point of "Running the commands" and in `SKILL.md`: "PowerShell takes “ and ” as double
   quotes too." The method now tells an agent to type these marks, and in a double-quoted `--why` PowerShell ends the argument at
   them (seen in PowerShell 7.4 with the argument passing of 5.1: six arguments and more). bash hands them on.
+- **"The documents" of criterion 4 are the skill's own** (`SKILL.md`, `references/`), which an agent follows. The three
+  `--value '{"start": ...}'` commands of `docs/BOARD-WALKTHROUGH.md` stay: `board.py`'s JSON values are out of scope.
 - **The check of criterion 4 reads inline code too**, not only the `bash` blocks: the example that taught the straight quotes was
   inline.
 
@@ -87,4 +89,7 @@ Made while implementing:
 
 - A French page writes a space inside its marks (`« the worst »`): a quote with “the worst” is not found there, as with straight
   quotes before; it needs the space (“ the worst ”) or words without the marks. Say so in the method, or let the comparison
-  ignore a space next to a double quote mark ([ARCH], a rule of `quote_places`) - by: any
+  ignore a space next to a double quote mark ([ARCH], a rule of `quote_places`). The double prime (″) and the CJK marks (「 」)
+  are not taken as double quote marks either - by: any
+- `docs/BOARD-WALKTHROUGH.md` shows a time claim's `--value` as JSON in single quotes, which PowerShell 5.1 breaks (`board.py`
+  refuses it with a hint); it could use `--start` and `--end` (review) - by: any
