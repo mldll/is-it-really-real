@@ -272,7 +272,7 @@ def _draws(raw: Any, textpage: Any, index: int) -> bool:
     if abs(scale) <= 0.1 * (a * d + b * c):
         return False
     width, height = (across * d - up * c) / scale, (up * a - across * b) / scale
-    return min(width, height) > EMPTY_GLYPH
+    return bool(min(width, height) > EMPTY_GLYPH)
 
 
 def _switch_off(raw: Any, handles: list[Any]) -> None:
