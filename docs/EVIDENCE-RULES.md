@@ -1515,9 +1515,9 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     `·`, a mark it holds once, and any digits: `3.7` and `3,7` are both 3.7, `1.234.567,89` is
     1234567.89. A number of more than one digit that begins with 0 is no whole number, and 0 starts
     no group: `0,123` is only 0.123. A comma or a point before exactly three digits can be either,
-    so `389,200` is read as 389200 and as 389.200. Some figures are no number (`3.5.2026`, `2026
-    389,200`, `007`, `,5`). A figure that can be a whole number from 1900 to 2099 is read as a year,
-    also when it is written `2,026`, but not `20.26`: it is never enough on its own.
+    so `389,200` is read as 389200 and as 389.200. Some figures are no number (`3.5.2026`,
+    `2026 389,200`, `007`, `,5`). A figure that can be a whole number from 1900 to 2099 is read as a
+    year, also when it is written `2,026`, but not `20.26`: it is never enough on its own.
   - *The comparison* (its conditions decided by the maintainer on 2026-12-26, after the audits of
     M11-01). (1) The quote holds **every** figure of the claim's span, years too, and the span holds
     one at least that is no year: with "1,200 people on 3 May" a quote of the date alone gives no
