@@ -66,6 +66,8 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 Noted during the implementation:
 
 - The check copies `params`, as pydantic did, so an envelope does not change with the object it was made from.
+- It also refuses what pydantic turned into JSON for a caller in Python: a mapping that is no `dict`, a key that is `bytes` or an
+  enum member without being a string. No file can hold these, and no script passes them.
 - Only the check is changed. Writing `params` has pydantic's limit as before: 99 levels on Windows, 255 on Linux. No script writes
   `params` that deep: they hold a call's own options.
 

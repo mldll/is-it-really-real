@@ -252,6 +252,8 @@ def test_params_nested_to_the_limit_are_read(tmp_path: Path) -> None:
 
 
 def test_params_nested_past_the_limit_are_refused(tmp_path: Path) -> None:
+    deepest = nested_params(envelope_mod.MAX_JSON_DEPTH)
+    assert make_envelope(params=deepest).params == deepest
     path = envelope_file(tmp_path / "out.json", nested_params(envelope_mod.MAX_JSON_DEPTH))
     for read in (read_any_envelope, lambda file: read_envelope(file, DemoResult)):
         with pytest.raises(BadInputError, match="nested too deeply"):
