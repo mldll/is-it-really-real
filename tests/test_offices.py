@@ -328,6 +328,11 @@ def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool
         ("rate of 3\u00b77 here", "rate of 3 here", False),
         ("rate (,5) here", "rate 5 here", False),
         ("rate $.5 here", "rate 0.5 here", True),
+        ("rate -.5 here", "rate 0.5 here", True),
+        ("4 100 \u20ac.5 Here", "0.5 Here", False),  # a note mark again
+        ("10\u20ac,5\u20ac here", "5\u20ac here", True),
+        ("rate ,5 here", "rate ,5 here", False),  # nobody can tell, even written alike
+        ("rate ,5 or 72 here", "rate ,5 or 72 here", False),
         ("11.5 % (Table 1).3 The", "3 The", False),  # a note mark after a full stop
         ("11.5 % (Table 1).3 The", "0.3 The", False),
         ("7 .2 per cent", "0.2 per cent", False),  # a number torn apart
@@ -443,7 +448,13 @@ def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held:
         ("67.0", "670", False),  # the address is read by its digits
         ("6.7", "6.7", False),
         ("6.7", "6,70", False),  # a page that repeats it would show 6.7
-        ("6.7", "6700", False),
+        ("6.7", "6.700", False),
+        ("6.7", "670", True),  # no mark, so no page that repeats it shows 6.7
+        ("0.1", "100", True),
+        ("0.2", "2000", True),
+        ("0.2", ".2000", False),
+        ("20.26", "2026", True),  # a year
+        ("20.26", "20.26", False),
         ("6.7", "671", True),
         ("0.0", "0", False),
         ("0.0", "5", True),

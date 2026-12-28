@@ -177,6 +177,7 @@ _FIGURE_RE = re.compile(rf"[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*")
 _DIGITS_RE = re.compile(r"[0-9]+")
 # What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
 REDACTED_VALUE = "redacted"
+_BARE_DECIMAL_RE = re.compile(rf"(?<![^\W_])[{_DECIMAL_MARKS}](?=[0-9])")
 _PLAIN_YEAR_RE = re.compile(r"(?:19|20)[0-9]{2}")
 
 type _Key = Decimal | tuple[str, ...]
@@ -271,27 +272,38 @@ def _is_year(figure: str) -> bool:
     return any(not _decimals(number) and 1900 <= number <= 2099 for number in numbers)
 
 
+def _opens(text: str, end: int) -> bool:
+    """Whether a number can begin at `end`: at the start of the text, after an opening bracket or a
+    line break, or after a space that follows no digit (a number torn apart) and no point (leader
+    points)."""
+    before, further = text[max(end - 1, 0) : end], text[max(end - 2, 0) : max(end - 1, 0)]
+    if before == " ":
+        return not further.isdigit() and further != "."
+    return not before or before.isspace() or unicodedata.category(before) == "Ps"
+
+
 def _lead(text: str, start: int) -> str:
     """The mark directly before the digits at `start` that belongs to them: "." for a decimal point
-    (`.5` is 0.5), "," for a mark that makes them no number (`,5`), "" for none.
+    (`.5` is 0.5), "," for one that nobody can read (`_whole_figures` leaves the figure out), "" for
+    none.
 
     A point belongs to what stands before it after a letter or another point (`No.5`, `...5`). It is
-    a decimal point after a gap, an opening bracket, a dash, a currency or a mathematical sign.
-    After anything else it can end a sentence before a note mark (`7.2 %.5`), and after a digit and
-    a space it can be a number torn apart (`7 .2`), so nobody can tell. A comma or a middle dot can
-    be a decimal mark, a bullet or a slip in the first places (`,5`), and ends what stands before it
-    in the others (`10%,5%`)."""
-    mark, before = text[max(start - 1, 0) : start], text[max(start - 2, 0) : max(start - 1, 0)]
-    if not mark or mark not in _DECIMAL_MARKS:
+    a decimal point where a number can begin (`_opens`), also with a dash, a currency or a
+    mathematical sign there (`-.5`, `$.5`). After anything else it can end a sentence before a note
+    mark (`7.2 %.5`, `100 \u20ac.5`), so nobody can tell. A comma or a middle dot can be a
+    decimal mark, a bullet or a slip after a gap or an opening bracket (`,5`), and ends what stands
+    before it elsewhere (`10%,5%`)."""
+    at = start - 1
+    if start < 1 or text[at] not in _DECIMAL_MARKS:
         return ""
+    before = text[max(at - 1, 0) : at]
     kind = unicodedata.category(before) if before else ""
-    opens = not before or before.isspace() or kind in ("Ps", "Pd", "Sc", "Sm")
-    if mark != ".":
-        return "," if opens else ""
+    if text[at] != ".":
+        return "," if not before or before.isspace() or kind == "Ps" else ""
     if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
         return ""
-    torn = before == " " and text[max(start - 3, 0) : start - 2].isdigit()
-    return "." if opens and not torn else ","
+    sign = kind in ("Pd", "Sc", "Sm")
+    return "." if _opens(text, at) or (sign and _opens(text, at - 1)) else ","
 
 
 def _figure_places(text: str) -> list[tuple[int, int, str]]:
@@ -316,7 +328,7 @@ def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str
     """For each place where `words` stand in `text` (`textnorm.quote_places`): the figures of the
     text that lie wholly inside it, years too, and whether it cuts one. A number with a fraction
     or a raised digit at its edge (`3\u00bd`, `3 \u00bd`) is another number, so its digits count as
-    cut."""
+    cut, and so do those behind a mark that nobody can read (`,5`; `_lead`)."""
     marked, places = quote_places(text, words)
     if not places:
         return []
@@ -326,6 +338,7 @@ def _whole_figures(text: str, words: str) -> list[tuple[list[tuple[int, int, str
         first = bisect_right(numbers, start, key=itemgetter(1))
         touched = numbers[first : bisect_left(numbers, end, key=itemgetter(0))]
         inside = [n for n in touched if n[0] >= start and n[1] <= end and not _marked(marked, n)]
+        inside = [n for n in inside if not n[2].startswith(",")]
         found.append((inside, len(inside) < len(touched)))
     return found
 
@@ -334,33 +347,40 @@ def _bare(figure: str) -> str:
     return figure.lstrip("0")
 
 
+def _runs(part: str) -> list[str]:
+    """The runs of digits of an address part, with a zero for the one that `.5` leaves out."""
+    plain = "".join(map(_ascii_digit, part))
+    return _DIGITS_RE.findall(_BARE_DECIMAL_RE.sub("0 ", plain))
+
+
 def _requested(figure: str, parts: Sequence[Sequence[str]]) -> bool:
     """Whether one of `parts`, each the runs of digits of an address part, spells `figure`: as one
-    run or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside and, for a
-    figure that can only be a decimal, zeros at its end too (`67` and `6700` spell `67.0`). Zeros
-    do not make a decimal of a plain year: `2020` picks a period, and spells no `20.2`."""
+    run or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside. For a figure
+    that can only be a decimal the zeros at its end do not count (`67` and `670` spell `67.0`), and
+    the address can have more of them behind a mark (`6,70` spells `6.7`; `670` does not). A plain
+    year picks a period: `2026` does not spell `20.26`."""
     digits = "".join(_DIGITS_RE.findall(figure))
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0
-    if decimals:
-        digits = digits[:-decimals] + digits[-decimals:].rstrip("0")
-    wanted = _bare(digits)
+    own = _bare(digits)
+    wanted = _bare(digits[:-decimals] + digits[-decimals:].rstrip("0")) if decimals else own
     for runs in parts:
-        for first in range(len(runs)):
-            if not _bare(runs[first]):  # zeros: they spell a zero, and lead no other number
+        for first, start in enumerate(runs):
+            if not _bare(start):  # zeros: they spell a zero, and lead no other number
                 if not wanted:
                     return True
                 continue
+            marked = first > 0 and not _bare(runs[first - 1])  # `0.50`, and `.50` (`_runs`)
             joined = ""
             for run in runs[first:]:
+                marked = marked or bool(joined)
                 joined = _bare(joined + run)
-                if joined == wanted:
+                year = decimals and not marked and _PLAIN_YEAR_RE.fullmatch(start)
+                if joined in (wanted, own) and not year:
                     return True
-                if decimals and joined.startswith(wanted) and not joined[len(wanted) :].strip("0"):
-                    # Under 1 the run can be all decimals: `.2020` in an address spells 0.202.
-                    year = joined == run and _PLAIN_YEAR_RE.fullmatch(run) and numbers[0] >= 1
-                    if not year:
-                        return True
+                with_zeros = decimals and marked and joined.startswith(wanted)
+                if with_zeros and not joined.removeprefix(wanted).strip("0"):
+                    return True
                 if len(joined) > len(wanted):
                     break
     return False
@@ -398,7 +418,7 @@ def holds_figures(
     parts = [part for url in urls for part in url_words(url)]
     if any(REDACTED_VALUE in part for part in parts):
         return False
-    digits = [_DIGITS_RE.findall("".join(map(_ascii_digit, part))) for part in parts]
+    digits = list(map(_runs, parts))
     claimed = [
         list(map(_key, figures))
         for figures in needed

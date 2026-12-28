@@ -381,6 +381,122 @@ def test_a_harmless_address_takes_nothing(said: str, query: str) -> None:
     assert shows(said, said, f"{OFFICE}?{query}")
 
 
+# --- the mark before the digits, read by what stands before it (the change of 2026-12-28) -----
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("4 100 \u20ac.3 The pay", "0.3 percent"),
+        ("worth 7 billion US$.3 The pay", "0.3 percent"),
+        ("people aged 65+.3 The pay", "0.3 percent"),
+        ("for Fr. 5.\u2013.3 The pay", "0.3 percent"),
+        ("Total . . . .3 percent", "0.3 percent"),
+    ],
+    ids=["currency", "dollar", "plus", "dash", "spaced-leaders"],
+)
+def test_a_sign_that_ends_a_sentence_opens_no_decimal(shown: str, claimed: str) -> None:
+    """I33 and 11.5 ("The figure"): a point "can end a sentence before a note mark", also after a
+    currency sign, a plus or a dash that belongs to the number or the word before it, so the note
+    mark 3 of "4 100 \u20ac.3" is no 0.3. The last case is a row of leader points. New with M11-07:
+    the digits-only comparison gave no tag."""
+    assert not shows(shown, claimed)
+
+
+def test_a_note_mark_after_a_currency_supports_no_decimal(tmp_path: Path, capsys: Capsys) -> None:
+    """The same from the fetched page to the verdict."""
+    run = run_on(tmp_path, capsys, "wages in Riverton fell by 0.3 percent")
+    body = "Wages in Riverton were 4 100 \u20ac.<sup>3</sup> The number fell"
+    run.quote(body=f"{RECORD} {body} too.", quote=body.replace("<sup>3</sup>", "3"))
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("\u00b75 regions", ",5 percent"),  # a bullet and 5, for 0.5
+        ("7 .5 percent", ",5 percent"),  # 7.5 torn apart, for 0.5
+        ("7 .5 percent", "\u00b75 regions"),  # and for 5
+        ("11.5 percent (Table A-1).5 The number", ",5 percent"),  # the note mark 5, for 0.5
+    ],
+    ids=["bullet", "torn", "torn-for-a-bullet", "note-mark"],
+)
+def test_two_figures_nobody_can_read_are_not_the_same(shown: str, claimed: str) -> None:
+    """I33 and 11.5: a mark that may be a decimal mark, a bullet, a slip or a full stop makes the
+    digits no number, "since nobody can tell", and all of them are kept as one mark, so each shows
+    each other. A middle dot is no comma even under "written alike, a comma and a point being one
+    mark" (`same_figure` tells them apart). The digits-only comparison gave the tag too."""
+    assert not shows(shown, claimed)
+
+
+@pytest.mark.parametrize("mark", [",2026", "\u00b72026", "(all),2026", "(all).2026", "7 .2026"])
+def test_a_mark_before_a_year_does_not_let_it_count_alone(mark: str) -> None:
+    """11.5 ("a year ... is never enough on its own"), whatever stands before it."""
+    said = f"In {mark} estimate of all"
+    assert not holds_figures(said, said, said, said.removeprefix("In 7 "), [])
+
+
+@pytest.mark.parametrize("before", ["harbour ,", "\u00b7", "7.2 %.", "7 .", "up .", "$."])
+def test_words_that_leave_out_the_mark_cut_the_figure(before: str) -> None:
+    """11.5 condition (2): a quote or a span that starts at the digits, behind a mark that belongs
+    to them, cuts the figure."""
+    full, cut = f"In May {before}5 regions were hit", "5 regions were hit"
+    assert not holds_figures(full, cut, cut, cut, [])
+    assert not holds_figures(cut, cut, full, cut, [])
+    assert holds_figures(cut, cut, cut, cut, [])
+
+
+@pytest.mark.parametrize(
+    ("claimed", "shown", "query"),
+    [
+        ("0.5", ".5", "q=.5"),
+        ("0.2", ".2000", "q=.2000"),
+        ("0.2", "0.2000", "q=0.2000"),
+        ("0.202", ".2020", "a=1&q=.2020"),
+        ("20.2", "20.20", "q=20.20"),
+        ("20.2", "20.20", "q=020,20"),
+        ("2,020", "2020.0", "q=2020.0"),
+        ("0", "0.0", "q=0.0"),
+        (",5", ",5", "q=,5"),
+    ],
+)
+def test_an_address_with_zeros_still_takes_its_own_figure(
+    claimed: str, shown: str, query: str
+) -> None:
+    """11.5 condition (3) where the exception for a plain year is near: digits that only make a year
+    once their mark is dropped are the requester's figure."""
+    assert not shows(f"{shown} units", f"{claimed} units", f"{OFFICE}?{query}")
+
+
+@pytest.mark.parametrize(
+    ("said", "query"),
+    [
+        ("0.2 %", "from=2000"),
+        ("0.2 %", "startPeriod=2000&endPeriod=2026"),
+        ("0.02 %", "year=2000"),
+        ("20.26 %", "year=2026"),
+    ],
+)
+def test_a_year_in_the_address_takes_no_small_or_equal_decimal(said: str, query: str) -> None:
+    """11.5 condition (3) ("a plain year in an address ... takes nothing away, also no decimal whose
+    digits it holds with a zero more"): a series from 2000 takes the tag from its true "0.2 %",
+    since the exception starts at 1. The digits-only comparison kept that one. The last case has
+    just the year's digits, and was withheld before too."""
+    assert shows(said, said, f"{OFFICE}?{query}")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="stated limit (11.5 condition (3)): a year and a number one space apart are one figure, "
+    "so the address check looks for the joined digits only; the same before M11-07",
+)
+def test_a_requested_number_after_a_year_is_the_requesters() -> None:
+    """11.5 condition (3): the page repeats the 72 it was asked for."""
+    assert not shows("2026 72 persons", "2026 72 persons", f"{OFFICE}?q=72")
+
+
 # --- time ------------------------------------------------------------------------------------
 
 

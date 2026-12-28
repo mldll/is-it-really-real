@@ -315,13 +315,14 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1
 
 Some figures have one source: the statistics office that makes them. For a `number` claim one
 quote of that office's page, at its strength (10), is enough for the board, also when the text is
-the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The board gives it when the
-page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
-other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
-Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years too,
-each uncut and as a number (`67.0` holds `67`, `67` does not hold `67.0`), and a year alone is not enough: quote the sentence that holds
-them (step 2 says what to leave out of the span). A figure that is already in the page's address (a
-search word, a parameter) does not count: open a page of the office that states it.
+the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The board gives it when
+the page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA
+and other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and
+the Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years
+too, each uncut and as a number (`67.0` holds `67`, `67` does not hold `67.0`), and a year alone
+is not enough: quote the sentence that holds them (step 2 says what to leave out of the span). A
+figure that is already in the page's address (a search word, a parameter) does not count: open a
+page of the office that states it.
 
 **It compares numbers, not meaning**, and counts `1,234`, `1.234` and `1234` as equal, since a comma or
 point before three digits can mark thousands or decimals. Before you cite the page, check that it
