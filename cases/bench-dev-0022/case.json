@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0022",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "destatis.de",
+    "date": "2026-12-21",
+    "language": "de",
+    "region": "DE",
+    "text": "Die deutschen Obstbaubetriebe verzeichnen im Jahr 2026 mit 915 500 Tonnen eine unterdurchschnittliche Apfelernte. Wie das Statistische Bundesamt (Destatis) mitteilt, wurden 2026 etwa 71 400 Tonnen oder 7,2 % weniger Äpfel geerntet als im Durchschnitt der vergangenen zehn Jahre."
+  },
+  "prompt": "Stimmt das? Es wurde am 21. Dezember 2026 auf destatis.de veröffentlicht: \"Die deutschen Obstbaubetriebe verzeichnen im Jahr 2026 mit 915 500 Tonnen eine unterdurchschnittliche Apfelernte. Wie das Statistische Bundesamt (Destatis) mitteilt, wurden 2026 etwa 71 400 Tonnen oder 7,2 % weniger Äpfel geerntet als im Durchschnitt der vergangenen zehn Jahre.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/12/PD26_451_412.html",
+      "publisher": "Statistisches Bundesamt (Destatis)",
+      "published": "2026-12-21"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The office's release states the harvest and the difference from the ten-year average."
+  },
+  "known_limits": [],
+  "notes": "First two sentences of the release itself."
+}

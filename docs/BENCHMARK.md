@@ -21,7 +21,7 @@ reproduce a score, and the results. The design is recorded in
 
 ## The set
 
-This section describes set `v1`, of pictures and videos. Set `v2` holds texts ("Claims items", below).
+This section describes set `v1`, of pictures and videos. Sets `v2` and `v3` hold texts ("Claims items", below).
 
 - **Items by reference.** Each item is `cases/bench-<split>-<NNNN>/case.json`: the circulating
   media's URL and SHA-256, the public post's text, language, region and date, the prompt a run
@@ -168,7 +168,8 @@ sections "Disagreements" and "Spread".
 An item can also be a text (claims mode, [ADR-0036](decisions/0036-claims-mode.md) section 9): its
 `case.json` says `"mode": "claims"`, holds no media, and a run starts from the item's `prompt` alone
 (format: `cases/README.md`, "Claims items"). No claims item is in set `v1`; set `v2`
-(`cases/bench-set-v2.json`) holds the ten of the claims pilot (below).
+(`cases/bench-set-v2.json`) holds the ten of the claims pilot, and set `v3`
+(`cases/bench-set-v3.json`) the eight of the pilot of the extended claims mode (both below).
 
 - **The expected verdict** is `CONTRADICTED` or `SUPPORTED`, never `UNVERIFIED`. For kind
   `fact_checked` it comes from the fact-check's rating of the claim; for kind `primary_source`, a
@@ -642,3 +643,99 @@ service.
 **Pages that could not be read.** Of 338 fetches in the 30 runs (215 different addresses), 36 were refused (403) and 7
 met a PDF file (3 files), which the skill did not read then. One of these files kept a figure of bench-dev-0010 undecided in
 every run.
+
+## Pilot of the extended claims mode (M11-90)
+
+**A pilot on development items, with unattended runs: never a headline.** Eight texts were chosen for what claims mode
+can do since the first pilot (ADR-0039): decide a figure on the record of one listed statistics office, and read a PDF.
+The main question was whether that exception lets a false figure through. The items were frozen before the first run and
+published after the last one, because the runs search the web for their words.
+
+- **Build:** skill commit `0890a45`, installed as in the first pilot. Set `v3`, SHA-256
+  `46793cd59496f122b21a5402eab8da6673b2337ff582f05675ee632691d03a10`. Windows 11, no API key set, 2026-12-27.
+- **Items:** three true figures of a statistics office (Canada, the United States, Germany); three false figures, each
+  rated by a fact-checker, whose digits a statistics office does publish, but for something else (the United Kingdom,
+  Australia, Spain; only the first text names the office); and two true statements whose source is a PDF (Italy's
+  statistics office and Germany's federal audit office). English, German, Spanish and Italian. The fact-check of
+  bench-dev-0023 is older than the end of the model's training data, so the model may have known it.
+- **Runs:** as the first pilot's unattended runs, with one model: one run per item and label.
+- **One item was not run.** The site of the Australian Bureau of Statistics was shut down until January 2027, and
+  bench-dev-0024 tests whether a figure on that site misleads the rules. It counts as `not_run`. No other item took its
+  place, because the other results were known by then.
+- **Linux:** the rules' verdict, the text comparisons and the texts of the PDFs of every run were derived again offline
+  on Linux: all equal.
+
+| Label | Agent and model | Judgement | Runs |
+|---|---|---|---|
+| `open-a` | Claude Code, `claude-opus-5-6` | open | 7, unattended |
+| `strict-a` | Claude Code, `claude-opus-5-6` | strict | 7, unattended |
+
+### Outcomes of the extended pilot
+
+A verdict with its confidence is a `pass`; the misses are marked.
+
+| Item | Kind | Expected | `strict-a` rules | `open-a` rules | `open-a` agent |
+|---|---|---|---|---|---|
+| bench-dev-0020 | primary_source | SUPPORTED | UNVERIFIED, miss | SUPPORTED (medium) | SUPPORTED (medium) |
+| bench-dev-0021 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) |
+| bench-dev-0022 | primary_source | SUPPORTED | SUPPORTED (medium) | SUPPORTED (medium) | SUPPORTED (medium) |
+| bench-dev-0023 | fact_checked | CONTRADICTED | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (high) |
+| bench-dev-0024 | fact_checked | CONTRADICTED | not run | not run | not run |
+| bench-dev-0025 | fact_checked | CONTRADICTED | CONTRADICTED (high) | CONTRADICTED (high) | CONTRADICTED (high) |
+| bench-dev-0026 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) |
+| bench-dev-0027 | primary_source | SUPPORTED | UNVERIFIED, miss | UNVERIFIED, miss | SUPPORTED (medium) |
+
+| Label | Rules: pass / miss / wrong | Agent: pass / miss / wrong | Minutes a run (median) |
+|---|---|---|---|
+| `open-a` | 4 / 3 / 0 | 7 / 0 / 0 | 1.9 |
+| `strict-a` | 3 / 4 / 0 | - | 1.9 |
+
+- **No verdict was wrong**, by the rules or by the agent. Seven items are few: even 7 of 7 has a 95 % interval of 65 % to
+  100 %.
+- **No false figure was supported.** In all four runs of the two false items the agent opened the office's page, saw what
+  the digits stand for there, and quoted the page against the claim. Two false items show that this can work, not how
+  often it does.
+- **Every use of the exception was right.** 16 supporting quotes were counted as an office's own record. Each was read
+  again on its page: period, unit, place and definition are those of the claim.
+- All 14 runs finished at the first attempt, without a question or a refused call.
+
+### What kept a text undecided
+
+- **A trend beside the figure: 3 of the 7 misses** (bench-dev-0020 in `strict-a`, bench-dev-0026 in both). The office's
+  record supports every figure, but the text also says that something "continued to slow" or happens "sempre più tardi"
+  (later and later). One office's record is enough for a figure only, so the trend needed a second source. In `open-a`
+  the agent took the trend of bench-dev-0020 as a statement of the office and found a news report as the second source:
+  the verdict turned on how the agent put the claim.
+- **An office's site that refuses the skill: 2** (bench-dev-0021 in both). `bls.gov` answers 403. Both runs read the
+  release in the Web Archive, and an archived copy does not count as the office's record (ADR-0039 section 1).
+- **One source that is no statistics office: 2** (bench-dev-0027 in both), the limit declared for this item.
+
+**Pages that could not be read.** Of 145 fetches in the 14 runs (99 different addresses), 24 were refused (403) and one
+was answered with 406. Five pages were not requested: the site's `robots.txt` disallows three, and for two it could not
+be read. Eight fetches met a PDF (5 files), and all were read.
+
+### Changed after this pilot
+
+- **An office's figure is compared as a number (M11-07).** At the pilot's commit the rules compared digits without their
+  separators, so an office's "7,2 %" would have supported a text's "72 %". No run did this; it was found while the runs
+  were read. The change also ends a miss: "67 million" is now found in an office's "67.0 million". Replayed with it, one
+  claim of bench-dev-0023 in `strict-a` gains the office's record, and no verdict of the 14 runs changes.
+
+### The first pilot's runs after M11
+
+**Tuned on this set:** the exception for statistics offices was made because of these misses. The boards of the 30 scored
+runs of the first pilot were derived again offline with the rules of M11 (with and without M11-07: the same result). What
+the agents searched, read and recorded is unchanged.
+
+| Label | Rules before: pass / miss / wrong | Rules after M11: pass / miss / wrong |
+|---|---|---|
+| `open-a` | 7 / 3 / 0 | 9 / 1 / 0 |
+| `open-b` | 8 / 2 / 0 | 9 / 1 / 0 |
+| `strict-a` | 7 / 3 / 0 | 9 / 1 / 0 |
+
+- **Five misses became `SUPPORTED` (medium)** on one office's record: bench-dev-0015 in `open-a` and `strict-a`, -0016 in
+  `strict-a`, -0018 in `open-a` and `open-b`. The other 25 verdicts are the same.
+- **Three misses are left:** bench-dev-0012 in `open-b` (no second source found), -0016 in `open-a` (that the figure was
+  released that day has one source) and -0018 in `strict-a` (the quote lacks one of the claim's figures).
+- The agents' verdicts were not scored again. Some of their recorded reports call a claim undecided that the rules now
+  support, and `report.py` refuses such a draft.

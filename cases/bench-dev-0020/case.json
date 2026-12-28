@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0020",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "cp24.com",
+    "date": "2026-12-16",
+    "language": "en",
+    "region": "CA",
+    "text": "Statistics Canada says population growth in the country continued to slow in the third quarter as the population grew 0.1 per cent for the three-month period. The agency estimated Canada’s population at 41,859,936 on Oct. 1, an increase of 61,529 from July 1."
+  },
+  "prompt": "Is this true? It was posted on cp24.com on 16 December 2026: \"Statistics Canada says population growth in the country continued to slow in the third quarter as the population grew 0.1 per cent for the three-month period. The agency estimated Canada’s population at 41,859,936 on Oct. 1, an increase of 61,529 from July 1.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www150.statcan.gc.ca/n1/daily-quotidien/261216/dq261216a-eng.htm",
+      "publisher": "Statistics Canada",
+      "published": "2026-12-16"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "Statistics Canada's release states the population, the increase and the rate."
+  },
+  "known_limits": [],
+  "notes": "First two paragraphs of a report by The Canadian Press, joined by a space. Not the office's own text."
+}

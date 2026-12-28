@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0021",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "foxbusiness.com",
+    "date": "2026-12-04",
+    "language": "en",
+    "region": "US",
+    "text": "The Bureau of Labor Statistics on Friday reported that employers shed 6,000 jobs in November."
+  },
+  "prompt": "Is this true? It was posted on foxbusiness.com on 4 December 2026: \"The Bureau of Labor Statistics on Friday reported that employers shed 6,000 jobs in November.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.bls.gov/news.release/archives/empsit_12042026.htm",
+      "publisher": "U.S. Bureau of Labor Statistics",
+      "published": "2026-12-04"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The bureau's release gives a change of -6,000 in nonfarm payroll employment for November 2026."
+  },
+  "known_limits": [],
+  "notes": "One sentence of an outlet's report. bls.gov refused every fetch while the items were drafted (HTTP 403), so the release was read only as a search engine shows it, and in other outlets' reports. If the run cannot read it either, UNVERIFIED is likely. The figure is preliminary and is revised with the next release (8 January 2027)."
+}

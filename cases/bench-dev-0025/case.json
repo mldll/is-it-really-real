@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0025",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "X",
+    "date": "2026-12-11",
+    "language": "es",
+    "region": "ES",
+    "text": "En España residen 10,4 millones de extranjeros y de ellos, 3,6 cotizan a la Seguridad Social"
+  },
+  "prompt": "¿Es verdad? Se publicó en X el 11 de diciembre de 2026: \"En España residen 10,4 millones de extranjeros y de ellos, 3,6 cotizan a la Seguridad Social\"",
+  "factchecks": [
+    {
+      "url": "https://maldita.es/desinfo/20261215/en-espana-residen-10-4-millones-de-extranjeros-y-de-ellos-3-6-cotizan-a-la-seguridad-social/",
+      "publisher": "Maldita.es",
+      "published": "2026-12-15",
+      "rating": "Falso"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "7,518,237 foreign nationals lived in Spain on 1 October 2026; 10.4 million is the number of residents born abroad, with those who hold Spanish nationality."
+  },
+  "known_limits": [],
+  "notes": "Text as the review quotes it; it does not name the office. The digits stand on the site of the Instituto Nacional de Estadística for another definition (10.433.091 born abroad). The review gives no date for the post: 2026-12-11 is computed from the number in the post's address. First known review: 2026-12-15."
+}

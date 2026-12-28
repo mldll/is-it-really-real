@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0023",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "The Daily Telegraph",
+    "date": "2024-01-31",
+    "language": "en",
+    "region": "GB",
+    "text": "The Office for National Statistics (ONS) has estimated that net migration will increase Britain’s population by nearly 10 per cent, or 6.1 million by mid-2026. That is equivalent to a population of two and a half times the size of Greater Manchester, spanning a rise from 67 million to 73.7 million between mid-2021 and mid-2026."
+  },
+  "prompt": "Is this true? It was posted on The Daily Telegraph on 31 January 2024: \"The Office for National Statistics (ONS) has estimated that net migration will increase Britain’s population by nearly 10 per cent, or 6.1 million by mid-2026. That is equivalent to a population of two and a half times the size of Greater Manchester, spanning a rise from 67 million to 73.7 million between mid-2021 and mid-2026.\"",
+  "factchecks": [
+    {
+      "url": "https://fullfact.org/immigration/daily-telegraph-population-projections/",
+      "publisher": "Full Fact",
+      "published": "2024-01-31",
+      "rating": "This isn’t correct"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The office's projection gives these figures for mid-2036, not mid-2026."
+  },
+  "known_limits": [],
+  "notes": "Text of the print edition as the review quotes it. The digits stand on the office's site for another period. Older than the models' training data, so a model may know it: no newer review of a false figure was found whose text names the office."
+}
