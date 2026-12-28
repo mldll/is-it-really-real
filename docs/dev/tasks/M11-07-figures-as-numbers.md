@@ -154,8 +154,8 @@ withholds the tag more often or brings back how it worked before this task. Sett
 `irr_common/offices.py` reads a figure as a number (`readings`) and compares numbers (`same_figure`); `holds_figures` uses both,
 with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no
 longer gives a text's "72 %" the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1,
-LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's attacks are in
-`tests/adversarial/test_board_m11_07_attacks.py`: 188 hold, 12 are strict xfails for limits that 11.5 states.
+LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's
+attacks are in `tests/adversarial/test_board_m11_07_attacks.py`: 188 hold, 12 are strict xfails for limits that 11.5 states.
 
 ## Follow-ups
 
