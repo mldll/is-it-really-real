@@ -382,7 +382,7 @@ def test_the_hard_rules_of_a_text() -> None:
                               "page of one organisation, or on one statement (step 5)",
                               "### One office's figure",
                               "one quote of that office's page, at its strength (10), is enough",
-                              "It compares digits, not meaning", "the **period**", "the **unit**",
+                              "It compares numbers, not meaning", "the **period**", "the **unit**",
                               "the **place**", "the **definition**",
                               "states the figure with a limit that the text does not give "
                               '("in cities", "provisional"), cite it at a lower strength than '

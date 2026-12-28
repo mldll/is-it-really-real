@@ -1,5 +1,5 @@
-"""Tests for `OFFICE_RECORD` and its path to `SUPPORTED` (task M11-01; ADR-0039 section 1,
-EVIDENCE-RULES 11.5, 11.6 and I33), by acceptance criterion. The list and its lookup are in
+"""Tests for `OFFICE_RECORD` and its path to `SUPPORTED` (tasks M11-01 and M11-07; ADR-0039 section
+1, EVIDENCE-RULES 11.5, 11.6 and I33), by acceptance criterion. The list and its lookup are in
 `tests/test_offices.py`, the auditor's attacks in `tests/adversarial/test_board_m11_01_attacks.py`.
 
 Pages are fetched by `fetch.py` from a scripted site (no network); every text on them is invented.
@@ -242,6 +242,28 @@ def test_ac2_the_quote_holds_every_figure_of_the_claim(
               "Riverton on 3 May 2026")  # fmt: skip
     run.quote(quote=quote)
     assert run.tags() == [tags]
+
+
+@pytest.mark.parametrize(
+    ("said", "tags", "expected"),
+    [
+        ("72 %", ONE, ("UNVERIFIED", "none")),  # wrong by a factor of ten
+        ("7,2 %", BOTH, ("SUPPORTED", "medium")),
+        ("7.2 %", BOTH, ("SUPPORTED", "medium")),
+    ],
+)
+def test_the_figure_is_compared_as_a_number(
+    tmp_path: Path, capsys: Capsys, said: str, tags: set[GateTag], expected: tuple[str, str]
+) -> None:
+    """M11-07, criterion 1."""
+    text = tmp_path / "said.txt"
+    span = f"prices in Riverton rose by {said}"
+    text.write_text(f"The register says {span} within a year.", encoding="utf-8")
+    run = Run(tmp_path, capsys, "--text", str(text), span=span)
+    quote = "prices in Riverton rose by 7,2 %"
+    run.quote(body=f"{RECORD} In the same period {quote} on average.", quote=quote)
+    assert run.tags() == [tags]
+    assert outcome(run.verdict()) == expected
 
 
 def test_ac2_a_score_below_the_threshold(tmp_path: Path, capsys: Capsys) -> None:

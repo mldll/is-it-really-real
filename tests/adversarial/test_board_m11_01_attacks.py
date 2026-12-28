@@ -102,7 +102,7 @@ def cite(run: Run, url: str, text: str = RECORD, quote: str = QUOTE, **kw: Any) 
 def test_a_figure_the_page_does_not_hold_gives_no_record(
     span: str, held: str, quote: str, tmp_path: Path, capsys: Capsys
 ) -> None:
-    """Section 7 (`OFFICE_RECORD` "says that the office publishes these digits") and 11.5
+    """Section 7 (`OFFICE_RECORD` "says that the office's page shows these numbers") and 11.5
     (whole figures). A quote matches at any separator, so it can stop inside a number (1,200 of
     1,200,000), and any white space of the page matches a space, so two cells read as one number.
     The audit found that figures read from the quote as typed let the office's page support a

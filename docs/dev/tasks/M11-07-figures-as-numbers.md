@@ -1,6 +1,6 @@
 # M11-07: An office's figure is compared as a number
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-01, M11-06
 - Read first: `docs/decisions/0039-claims-mode-extended.md` section 1, `docs/EVIDENCE-RULES.md` section 11.5 ("A statistics
@@ -115,6 +115,51 @@ Decided by the maintainer on 2026-12-27, with the publication of this spec:
 - **A year is a whole number from 1900 to 2099:** `20.26` is no year, `2,026` still is.
 - **The wording of the public limitation** under "Interface".
 
+Decided by the maintainer on 2026-12-28, during the implementation, each different from "Interface":
+
+- **A figure that can be either is compared as the whole number.** `readings` still gives both, but the decimal one alone
+  matches nothing: under "they share a reading" a page's `7,200` would have shown a claim's `7.2`, a wrong tag the old
+  comparison never gave. `1,234`, `1.234` and `1234` stay equal. The cost is a miss: a page's `1.250` does not show `1.25`.
+- **A comma or a middle dot before the digits** (`,5`, `·5`) after a gap or an opening bracket can be a decimal mark, a bullet or
+  a slip. Nobody can tell, so the figure shows nothing. After anything else the mark ends what stands before it (`10%,5%`).
+- **An address spells a decimal with further zeros too, behind a mark**, because a page that repeats the search would now show it:
+  `?q=6,70` takes the tag from a text's `6.7`. Narrowed below.
+- **Two figures without a reading** must have the same marks as well as the same digits (a comma and a point are one mark), so
+  `5 6.7` does not show `5.6 7`.
+- **A point before the digits is a decimal mark only where a number can begin** (found by the evidence-auditor): at the start,
+  after an opening bracket or a gap, also with a dash, a currency or a mathematical sign there. Under "Interface" the full stop
+  of a sentence made 0.3 of a note mark: "(Table A-1).³ The number fell" is stored as `.3` and supported a claim of 0.3 points.
+  Elsewhere, and behind a digit or a point and a space (`7 .2`), nobody can tell, and the figure shows nothing. After a letter or
+  another point the point is not theirs, as in "Interface".
+- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`, `?year=2026` and `20.26`).
+- **Two stated limits** (EVIDENCE-RULES 11.5): a mark between two numbers of a list or a date reads as a decimal mark, and a mark
+  that the list of marks lacks cuts a number in two.
+
+The maintainer also decided on 2026-12-28 that further small cases are settled during the implementation, as long as the change
+withholds the tag more often or brings back how it worked before this task. Settled that way:
+
+- **A currency sign or a plus after a gap** can stand behind a word ("5.2 billion €.³", "aged 65 and +.³"), so nobody can tell
+  whether the point behind it is a decimal mark, and the figure shows nothing. A line break is such a gap: a PDF's text has one
+  wherever its lines end.
+- **A comma or a middle dot behind a sign** that stands after a gap (`-,5`, also `7 -,5` in a row) is as unreadable as one without
+  the sign. Behind a currency sign that follows a number (`10 €,5 €`) it still ends that number.
+- **The page's own figure is looked for in the address too:** a page's `6.70` with `?q=670` or `?q=6,70` gives a text's `6.7`
+  nothing. Further zeros behind a mark (`?q=6,700`) count only where the quote does not hold the text's figures digit for digit,
+  so only for a match that the old comparison did not give. Where both write `1.2`, `?page=1&size=20` takes nothing, as before.
+- **`.2026` is read as a year**, as `2026` is.
+
+A cost of the rule for a point, found by the evidence-auditor and stated in 11.5: a dash or a mathematical sign that stands for itself
+at the end of a sentence (`shown as –.³`, `marked ~.³`) opens a decimal too. The rule stays, since `-.5` is common in tables.
+
 ## Outcome
 
+`irr_common/offices.py` reads a figure as a number (`readings`) and compares numbers (`same_figure`); `holds_figures` uses both,
+with its signature unchanged; its conditions hold as "Interface" and "Decisions" say. `figures` is gone. An office's "7,2 %" no
+longer gives a text's "72 %" the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1,
+LIMITATIONS, ARCHITECTURE and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's
+attacks are in `tests/adversarial/test_board_m11_07_attacks.py`: 187 hold, 15 are strict xfails for limits that 11.5 states.
+
 ## Follow-ups
+
+- Marks that the list lacks (`7´200`, `7⋅2`, the Arabic separators) cut a number in two, as before this task. Decide whether they
+  are read as the marks they stand for - by: M11-99

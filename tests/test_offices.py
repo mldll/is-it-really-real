@@ -1,14 +1,22 @@
-"""Tests for the statistics-office list, its lookup and the figures of a text (task M11-01; ADR-0039
-section 1, EVIDENCE-RULES 11.5), by acceptance criterion. The tag and the rule are in
-`tests/test_board_claims_offices.py`."""
+"""Tests for the statistics-office list, its lookup and the figures of a text (tasks M11-01 and
+M11-07; ADR-0039 section 1, EVIDENCE-RULES 11.5), by acceptance criterion. The tag and the rule are
+in `tests/test_board_claims_offices.py`."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from irr_common import offices
-from irr_common.offices import OFFICES_PATH, OfficeList, figures, holds_figures, office_for
+from irr_common.offices import (
+    OFFICES_PATH,
+    OfficeList,
+    holds_figures,
+    office_for,
+    readings,
+    same_figure,
+)
 from pydantic import ValidationError
 
 EU_OECD_EFTA = {
@@ -179,40 +187,176 @@ def test_ac5_another_page(url: object) -> None:
     assert office_for(url) is None
 
 
-# --- AC6: the figures ------------------------------------------------------------------------
+# --- the figures (M11-01 AC6, M11-07) --------------------------------------------------------
+
+ARABIC_INDIC = {ord(str(n)): 0x0660 + n for n in range(10)}
+FULL_WIDTH = {ord(str(n)): 0xFF10 + n for n in range(10)}
+
+
+@pytest.mark.parametrize("digits", [{}, ARABIC_INDIC, FULL_WIDTH])
+@pytest.mark.parametrize(
+    ("figure", "numbers"),
+    [
+        ("72", ["72"]),
+        ("7,2", ["7.2"]),
+        ("7.2", ["7.2"]),
+        ("7\u00b72", ["7.2"]),
+        ("67.0", ["67"]),
+        (".5", ["0.5"]),
+        (",5", []),  # 0.5 or the comma of a list: nobody can tell
+        ("\u00b75", []),
+        ("0.5", ["0.5"]),
+        ("0", ["0"]),
+        ("389,200", ["389200", "389.2"]),
+        ("389.200", ["389200", "389.2"]),
+        ("389\u00b7200", ["389.2"]),  # a middle dot marks decimals only
+        ("389 200", ["389200"]),
+        ("389'200", ["389200"]),
+        ("389\u2019200", ["389200"]),
+        ("389\u00a0200", ["389200"]),
+        ("389\u2009200", ["389200"]),
+        ("389\u202f200", ["389200"]),
+        ("389200", ["389200"]),
+        ("7 300\u00a0000", ["7300000"]),  # the spaces are one kind
+        ("1'234\u2019567", ["1234567"]),  # and so are the apostrophes
+        ("1,234,567.89", ["1234567.89"]),
+        ("1.234.567,89", ["1234567.89"]),
+        ("1 234 567,89", ["1234567.89"]),
+        ("1,234.567", ["1234.567"]),
+        ("1234,567", ["1234.567"]),
+        ("1,234,567", ["1234567"]),
+        ("12,34", ["12.34"]),
+        ("0,123", ["0.123"]),  # a zero starts no group
+        ("3.5.2026", []),
+        ("2026 389,200", []),
+        ("2026 7,2", []),
+        ("1,200 000", []),
+        ("1,234,567,89", []),
+        ("12,34,567", []),
+        ("1234 567", []),
+        ("007", []),
+        ("01.5", []),
+        ("0 123", []),
+    ],
+)
+def test_the_numbers_a_figure_can_stand_for(
+    figure: str, numbers: list[str], digits: dict[int, int]
+) -> None:
+    assert sorted(readings(figure.translate(digits))) == sorted(map(Decimal, numbers))
+
+
+ONE_WAY = [("67", "67.0"), ("7.2", "7.20"), ("1,200", "1,200.00"), ("67", "67\u00b70")]
+BOTH_WAYS = [
+    ("7.2", "7,2"),
+    ("0.5", ".5"),
+    ("3.7", "3\u00b77"),
+    ("389.200", "389,200"),
+    ("389 200", "389,200"),
+    ("389'200", "389200"),
+    ("1.234.567,89", "1,234,567.89"),
+    ("1,234", "1.234"),  # the stated limit: thousands or decimals
+    ("1.234", "1234"),
+    ("3.5.2026", "3.5.2026"),  # no number: written alike
+    ("2026 389,200", "2026 389.200"),
+]
+OTHERS = [
+    ("72", "7,2"),
+    ("25", "2.5"),
+    ("67", "6.7"),
+    ("1,234", "12,34"),
+    ("5", ".5"),
+    ("5", ",5"),
+    ("5", "\u00b75"),
+    ("0.5", ",5"),
+    ("0.5", "\u00b75"),
+    ("7", "3\u00b77"),
+    ("37", "3\u00b77"),
+    ("7.2", "7,200"),  # a figure that can be either is compared as the whole number
+    ("7.2", "7.200"),
+    ("1,200", "1.2000"),
+    ("2026 72", "2026 7,2"),
+    ("5.6 7", "5 6.7"),
+    ("3.5.2026", "35.2026"),
+    ("352026", "3.5.2026"),
+    ("7", "007"),
+    ("389,200", "389.201"),
+]
 
 
 @pytest.mark.parametrize(
-    ("text", "found"),
+    ("claimed", "shown", "same"),
     [
-        ("rose by 3.7 %", {"37"}),
-        ("rose by 3,7 %", {"37"}),
-        ("389,200 people", {"389200"}),
-        ("389.200 people", {"389200"}),
-        ("389 200 people", {"389200"}),
-        ("389'200 people", {"389200"}),
-        ("389\u2019200 people", {"389200"}),
-        ("389\u00a0200 people", {"389200"}),
-        ("389\u2009200 people", {"389200"}),
-        ("389\u202f200 people", {"389200"}),
-        ("1,234,567.89", {"123456789"}),
-        ("\u0663\u0668\u0669\u0662\u0660\u0660 people", {"389200"}),  # Arabic-Indic digits
-        ("\uff13\uff17 per cent", {"37"}),  # full-width digits
-        ("from 12 to 15", {"12", "15"}),
-        ("12, 15 and 18", {"12", "15", "18"}),  # two separators end a figure
-        ("85.", {"85"}),
-        ("in 2026", set()),
-        ("from 1900 to 2099", set()),
-        ("1899 and 2100", {"1899", "2100"}),
-        ("2,026 people", set()),  # read as a year
-        ("20260 people", {"20260"}),
-        ("two million", set()),
-        ("x\u00b2 and \u00bd", set()),  # no decimal digits
-        ("", set()),
+        *((a, b, True) for a, b in ONE_WAY),
+        *((b, a, False) for a, b in ONE_WAY),  # the page may have rounded
+        *((a, b, True) for a, b in BOTH_WAYS),
+        *((b, a, True) for a, b in BOTH_WAYS),
+        *((a, b, False) for a, b in OTHERS),
+        *((b, a, False) for a, b in OTHERS),
     ],
 )
-def test_ac6_figures(text: str, found: set[str]) -> None:
-    assert figures(text) == found
+def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool) -> None:
+    """Decided by the maintainer on 2026-12-27 and 28 (EVIDENCE-RULES 11.5)."""
+    assert same_figure(claimed, shown) is same
+    page, said = f"In all {shown} per cent, by the register.", f"They say {claimed} per cent."
+    span = f"say {claimed} per cent"
+    assert holds_figures(page, f"all {shown} per cent", said, span, []) is same
+
+
+@pytest.mark.parametrize(
+    ("page", "span", "held"),
+    [
+        ("from 12 to 15", "12 or 15", True),
+        ("12, 15 and 18", "12, 15 and 18", True),  # two separators end a figure
+        ("12, 15 and 18", "1215 and 18", False),
+        ("a total of 85.", "85 homes", True),
+        ("in 1899", "in 1899", True),
+        ("in 1900", "in 1900", False),  # years alone
+        ("in 2026", "in 2026", False),
+        ("in 2099", "in 2099", False),
+        ("in 2100", "in 2100", True),
+        ("2,026 people", "2,026 people", False),  # read as a year
+        ("1.950 people", "1.950 people", False),
+        ("20.26 per cent", "20.26 per cent", True),
+        ("2026.5 points", "2026.5 points", True),
+        ("20260 people", "20260 people", True),
+        ("two million", "two million", False),
+        ("x\u00b2 and \u00bd", "x\u00b2 and \u00bd", False),  # no decimal digits
+        ("rate of .5 here", "rate of 5 here", False),
+        ("see No.5 here", "see 5 here", True),  # the point belongs to the word
+        ("see ..5 here", "see 5 here", True),
+        ("rate (.5) here", "rate 0.5 here", True),
+        ("rate of 3\u00b77 here", "rate of 3 here", False),
+        ("rate (,5) here", "rate 5 here", False),
+        ("rate ($.5) here", "rate 0.5 here", True),
+        ("rate\n$.5 here", "rate 0.5 here", False),  # a line of a PDF can end before the sign
+        ("rate +.5 here", "rate 0.5 here", False),  # or a note mark: "aged 65 and +.5"
+        ("rate $.5 here", "rate 0.5 here", False),  # or a note mark: "in thousands of $.5"
+        ("rate -.5 here", "rate 0.5 here", True),
+        ("4 100 \u20ac.5 Here", "0.5 Here", False),  # a note mark again
+        ("10\u20ac,5\u20ac here", "5\u20ac here", True),
+        ("rate ,5 here", "rate ,5 here", False),  # nobody can tell, even written alike
+        ("rate ,5 or 72 here", "rate ,5 or 72 here", False),
+        ("11.5 % (Table 1).3 The", "3 The", False),  # a note mark after a full stop
+        ("11.5 % (Table 1).3 The", "0.3 The", False),
+        ("7 .2 per cent", "0.2 per cent", False),  # a number torn apart
+        ("in 2026\n.5 per cent", "0.5 per cent", True),  # the next cell of a table
+        ("10 \u20ac,5 \u20ac here", "5 \u20ac here", True),
+        ("rate \u20ac,5 here", "rate 5 here", False),
+        ("a fee. \u20ac,5 here", "5 here", False),
+        ("etc. $\u00b75 here", "5 here", False),
+        ("10%,5% and 2%", "10%, 5% and 2%", True),  # a comma of the list, without its space
+        ("10%,5% and 2%", "a rate of 0.5%", False),
+        ("3.6\uff05\uff0c2019", "3.6% in 2019", True),  # full-width, as in Japanese
+        ("(women),2026 estimate", "women, 2026 estimate", False),  # a year alone
+        ("women ,2026 estimate", "women ,2026 estimate", False),
+        ("(women).2026 estimate", "(women).2026 estimate", False),
+        ("\u0663\u0668\u0669\u066c\u0662\u0660\u0660", "389,200", False),  # another mark
+        ("\u0663\u0668\u0669,\u0662\u0660\u0660 people", "389,200 people", True),
+        ("389,200 people", "\uff13\uff18\uff19\uff12\uff10\uff10 people", True),
+    ],
+)
+def test_which_figures_a_text_holds(page: str, span: str, held: bool) -> None:
+    assert holds_figures(page, page, span, span, []) is held
 
 
 PAGE = "Registered: 1,200 persons and 85 homes in 2026.\nRegion 1\n200 persons\nTotal: 7 300 000"
@@ -303,6 +447,67 @@ def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held:
     assert holds_figures(page, said, said, said, [url]) is held
 
 
-def test_ac6_the_same_digits_are_the_same_figure_by_design() -> None:
-    assert figures("1,234") == figures("12,34") == {"1234"}
-    assert "by design" in " ".join((figures.__doc__ or "").split())
+@pytest.mark.parametrize(
+    ("figure", "word", "held"),
+    [
+        ("67.0", "67", False),
+        ("67.0", "67.0", False),
+        ("67.0", "670", False),  # the address is read by its digits
+        ("6.7", "6.7", False),
+        ("6.7", "6,70", True),  # a page that repeats it prints 6.70: the test below
+        ("6.7", "670", True),
+        ("0.1", "100", True),
+        ("0.2", "2000", True),
+        ("0.2", ".2000", True),
+        ("0.2026", "0-2026", False),
+        ("20.26", "2026", True),  # a year
+        ("20.2", "2020", True),
+        ("20.26", "20.26", False),
+        ("6.7", "671", True),
+        ("0.0", "0", False),
+        ("0.0", "5", True),
+        ("0", "+".join(["5", "0"]), False),
+        ("1,200", "+".join(["0"] * 5000 + ["1200"]), False),  # linear in the address
+        ("67", "6.7", False),
+        ("0.5", "0.5", False),
+        (".5", "0.5", False),
+        ("67.0", "6", True),
+        ("1,200", "12", True),  # its zeros are no decimals
+        ("1,200", "1200", False),
+        ("1,200", "1.2", True),
+    ],
+)
+def test_a_decimal_of_the_request_does_not_count(figure: str, word: str, held: bool) -> None:
+    said = f"In all {figure} per cent"
+    url = f"https://www.ssb.no/en/x?q={word}"
+    assert holds_figures(f"{said} of them.", said, said, said, [url]) is held
+
+
+@pytest.mark.parametrize(
+    ("shown", "query", "held"),
+    [
+        ("1.20", "q=1.20", False),
+        ("1.20", "q=1,20", False),
+        ("1.20", "q=01.200", False),  # with further zeros, since the text writes other digits
+        ("1.20", "q=1200", True),
+        ("1.2", "q=1.200", True),  # the digits of the text: as before 2026-12-27
+        ("1.200", "q=1.2", True),  # 1200, not 1.2
+        ("1.20", "page=1&size=20", False),  # nobody can tell it from the line above
+        ("1.2", "page=1&size=20", True),
+        ("1.2", "q=1.20", True),
+        ("1.20", "year=2026&page=0", True),
+    ],
+)
+def test_the_figure_the_page_prints_is_looked_for_in_its_address(
+    shown: str, query: str, held: bool
+) -> None:
+    """Decided by the maintainer on 2026-12-28: a page that repeats its search shows no record."""
+    claimed = "1,200" if shown == "1.200" else "1.2"
+    page, said = f"In all {shown} per cent of them.", f"In all {claimed} per cent"
+    url = f"https://www.ssb.no/en/x?{query}"
+    assert holds_figures(page, f"In all {shown} per cent", said, said, [url]) is held
+
+
+def test_a_point_behind_a_sign_on_a_letter_is_no_decimal_mark() -> None:
+    page = "In all \u0930\u0941.5 more"  # Rs.5: its last letter is a vowel sign
+    assert holds_figures(page, page, "They say 5 more", "say 5 more", [])
