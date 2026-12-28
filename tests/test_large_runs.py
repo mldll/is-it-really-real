@@ -34,6 +34,7 @@ from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
 from tests.conftest import REPO_ROOT, record_fetch
+from tests.delete_tree import delete_tree
 from tests.large_run import large_run
 from tests.test_board_claims import (
     claims_run,
@@ -136,7 +137,7 @@ def assert_same_without_the_memory(
     """The commands run twice from the same files, with the memory and without it."""
     shutil.copytree(run.path, copy / run.path.name)
     with_memory = outcomes(run, capsys)
-    shutil.rmtree(run.path)
+    delete_tree(run.path)
     shutil.copytree(copy / run.path.name, run.path)
     with without_the_memory():
         assert outcomes(run, capsys) == with_memory

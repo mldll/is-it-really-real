@@ -1,6 +1,6 @@
 # M11-08: The test suite passes on Windows again
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-04
 - Read first: `docs/TESTING.md` (the part on Windows), `docs/dev/WORKFLOW.md` "Checks",
@@ -63,6 +63,18 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 
 - **`MAX_JSON_DEPTH` stays 128**, and the check of `params` is changed so that the limit holds on every system.
 
+Noted during the implementation:
+
+- The check copies `params`, as pydantic did, so an envelope does not change with the object it was made from.
+- Only the check is changed. Writing `params` has pydantic's limit as before: 99 levels on Windows, 255 on Linux. No script writes
+  `params` that deep: they hold a call's own options.
+
 ## Outcome
 
+`tests/delete_tree.py` deletes a run folder with its read-only files and follows no link; `test_large_runs.py` and
+`test_board_m11_04_attacks.py` use it. `Envelope.params` has a check of its own (`_json_object`), which goes level by level, so
+`MAX_JSON_DEPTH` is the one limit on Windows and on Linux. `docs/TESTING.md` names the helper.
+
 ## Follow-ups
+
+None.
