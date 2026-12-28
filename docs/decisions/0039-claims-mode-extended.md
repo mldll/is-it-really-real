@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Task: M11-00; implemented by M11-01 (section 1), M11-02 (section 2), M11-03 (section 3), M11-05 (section 5), M11-06
   (section 4); section 1 amended by M11-07
-- Decided by the maintainer on 2026-12-26: every section below; on 2026-12-27: figures compared as numbers (section 1)
+- Decided by the maintainer on 2026-12-26: every section below; on 2026-12-27 and 28: figures compared as numbers (section 1)
 - Amends: ADR-0036 sections 2, 4 and 5 (not-checked entries, origins, gates), ADR-0025 section 4 (the closed list of archives
   and proxies)
 
@@ -37,9 +37,10 @@ holds every figure of the claim's words (first "a figure"; see below). One suppo
 - They are compared as numbers (decided by the maintainer on 2026-12-27, after the pilot of this mode; M11-07). At first every
   separator was removed, and an office's "7,2 %" supported a text's "72 %". A figure of the page now shows the claim's when both
   are the same number and the page gives at least as many decimals, since it may have rounded. A comma or a point before exactly
-  three digits can mark thousands or decimals. Such a figure is compared as the whole number, so `1,234`, `1.234` and `1234` count
-  as equal and a factor of 1,000 can still pass, a stated limit: refusing them would lose true matches between the number formats
-  of different languages. A year is a whole number from 1900 to 2099 (`2,026`, not `20.26`).
+  three digits can mark thousands or decimals, so `1,234`, `1.234` and `1234` count as equal and a factor of 1,000 can still
+  pass, a stated limit: refusing them would lose true matches between the number formats of different languages. Such a figure
+  is compared as the whole number, so `7,200` never shows `7.2` (decided on 2026-12-28, with the smaller points of how a figure
+  is read; EVIDENCE-RULES 11.5). A year is a whole number from 1900 to 2099 (`2,026`, not `20.26`).
 - The list is the offices of a fixed membership (Eurostat; the national statistical offices of EU, EFTA and other OECD states; for
   the United States also the Bureau of Labor Statistics and the Bureau of Economic Analysis). Nobody grades single offices.
 

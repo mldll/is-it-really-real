@@ -1,0 +1,408 @@
+"""Adversarial tests for task M11-07 (claims mode: an office's figure is compared as a number;
+ADR-0039 section 1, EVIDENCE-RULES sections 7, 11.5 and 11.6, invariant I33).
+
+The evidence-auditor's attacks: make a figure of an office's page support a claim's figure of
+another value, through its marks, its zeros, the words around it, the page's address or the text
+that `fetch.py` stores; take the tag from a true record through a harmless address; and make the
+comparison slow. A passing test is an attack that held, a failing test one that reaches what the
+rules forbid, a strict xfail one that only a stated limit can answer. Each docstring names the rule
+it attacks. Every text is invented; no test opens a connection.
+"""
+
+import random
+import re
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+from urllib.parse import quote as percent
+
+import pytest
+from irr_common import offices
+from irr_common.offices import holds_figures, readings, same_figure
+
+from tests.test_board_claims import (
+    fixed_clock,  # noqa: F401 - an autouse fixture of that module, used here too
+    registry,  # noqa: F401 - the autouse gate registry of that module (irr.test/1)
+)
+from tests.test_board_claims_offices import BOTH, OFFICE, ONE, RECORD, Run, outcome
+
+Capsys = pytest.CaptureFixture[str]
+UNVERIFIED = ("UNVERIFIED", "none")
+SUPPORTED = ("SUPPORTED", "medium")
+
+
+def shows(shown: str, claimed: str, url: str = OFFICE) -> bool:
+    """Whether a page at `url` that says `shown` holds the figures of a text that says `claimed`."""
+    page, said = f"In May {shown} of the total.", f"They say {claimed} in all."
+    return holds_figures(page, f"In May {shown} of the", said, f"say {claimed} in all", [url])
+
+
+def run_on(tmp_path: Path, capsys: Capsys, span: str) -> Run:
+    """A claims run on a text that says `span`, with one `number` claim over it."""
+    text = tmp_path / "said.txt"
+    text.write_text(f"The post says {span} within a year.", encoding="utf-8")
+    return Run(tmp_path, capsys, "--text", str(text), span=span)
+
+
+# --- a mark directly before the digits -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("11.5 percent (Table A-1).3 The number", "0.3 percent"),
+        ("7.2 %.5 The index", "0.5 %"),
+        ('7.2 percent, "a record".4 The index', "0.4 percent"),
+        ("\u0930\u0941.5 more", "0.5 rupees"),  # Rs.5: its last letter is a vowel sign
+    ],
+    ids=["after-a-bracket", "after-a-percent-sign", "after-a-quote-mark", "after-a-vowel-sign"],
+)
+def test_the_full_stop_of_a_sentence_is_no_decimal_mark(shown: str, claimed: str) -> None:
+    """I33 and 11.5 ("The figure"): a point belongs to the digits after it "unless a letter, a digit
+    or another of these marks stands before it", so the full stop of a sentence that ends with a
+    bracket, a percent sign or a quote mark makes 0.3 of the note mark 3. The page has no 0.3. New
+    with M11-07: the digits-only comparison read 3 there, and "0.3" as 03."""
+    assert not shows(shown, claimed)
+
+
+def test_a_raised_note_mark_supports_no_decimal(tmp_path: Path, capsys: Capsys) -> None:
+    """The same over a page as `fetch.py` stores it, to the verdict: a raised note mark is a digit
+    in the visible text (11.5, "Its limits"), and `.<sup>3</sup>` after a bracket reads as 0.3."""
+    run = run_on(tmp_path, capsys, "poverty in Riverton fell by 0.3 points")
+    body = "Poverty in Riverton was 11.5 percent (Table A-1).<sup>3</sup> The number fell"
+    run.quote(body=f"{RECORD} {body} too.", quote=body.replace("<sup>3</sup>", "3"))
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("\u00b75 regions", "0.5 regions"),  # a bullet
+        ("harbour ,5 regions", "0.5 regions"),  # a space on the wrong side of a comma
+        ("7 ,2 per cent", "0.2 per cent"),  # a gap inside a number
+        ("0.5 regions", "\u00b75 regions"),  # the same in the checked text
+    ],
+    ids=["bullet", "comma-after-a-space", "gap-in-a-number", "bullet-in-the-text"],
+)
+def test_a_bullet_or_a_stray_comma_is_no_decimal_mark(shown: str, claimed: str) -> None:
+    """I33 and 11.5 ("The figure"). M11-07 lets every decimal mark stand before the digits, where
+    its spec asks for the point only: a page's "\u00b75 regions" (5) then shows a claim's 0.5. The
+    digits-only comparison gave no tag here."""
+    assert not shows(shown, claimed)
+
+
+@pytest.mark.parametrize("before", ["", "(", "+", "-", "\u2212", "\u00b1", "$", "\u20ac", "<", "~"])
+def test_a_point_after_a_gap_a_sign_or_a_bracket_is_a_decimal_mark(before: str) -> None:
+    """11.5 ("The figure"), the other side: `.5` stays 0.5 and never 5 in the forms a table has."""
+    assert shows(f"{before}.5 per cent", "0.5 per cent")
+    assert not shows(f"{before}.5 per cent", "5 per cent")
+
+
+# --- marks between digits --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mark", ".,\u00b7\u0387\u2024\ufe52\uff0e\uff0c\ufe50")
+def test_every_form_of_a_decimal_mark_is_one(mark: str) -> None:
+    """11.5 ("The figure") under NFKC: a look-alike that becomes a listed mark is that mark."""
+    assert shows(f"7{mark}2 %", "7.2 %")
+    for other in ("72 %", "7 %", "2 %", "0.2 %"):
+        assert not shows(f"7{mark}2 %", other)
+
+
+@pytest.mark.parametrize(
+    "mark", " '\u2019\u2018\u201a\u201b\u2039\uff07\u00a0\u2003\u2007\u2009\u200a\u202f\u3000"
+)
+def test_a_group_mark_never_marks_decimals(mark: str) -> None:
+    """11.5 ("a whole number"): a space or an apostrophe joins groups of three and nothing else."""
+    assert shows(f"7{mark}200 people", "7,200 people")
+    for shown, claimed in (("200", "200"), ("200", "7"), ("2", "72"), ("2", "7.2"), ("2", "2")):
+        assert not shows(f"7{mark}{shown} people", f"{claimed} people")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="stated limit (11.5, 'Its limits'): a mark that the list lacks cuts a number in two; "
+    "the same before M11-07",
+)
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("7\u00b4200 persons", "200 persons"),  # an acute accent typed as an apostrophe
+        ("7`200 persons", "200 persons"),
+        ("7\u2032200 persons", "200 persons"),
+        ("7\u22c52 %", "2 %"),  # the dot operator
+        ("7\u22192 %", "2 %"),  # the bullet operator
+        ("\u0667\u066b\u0662 %", "2 %"),  # the Arabic decimal separator
+        ("1.2e6 persons", "1.2 persons"),
+    ],
+    ids=["acute", "grave", "prime", "dot-operator", "bullet-operator", "arabic", "exponent"],
+)
+def test_an_unlisted_mark_cuts_no_number(shown: str, claimed: str) -> None:
+    """11.5 condition (2) ("only whole ones count"): a mark that the list does not know splits one
+    number into two figures, and each of them counts as whole."""
+    assert not shows(shown, claimed)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="stated limit (11.5, 'Its limits'): a middle dot between two digits is a decimal mark, "
+    "also between two numbers of a list",
+)
+@pytest.mark.parametrize(
+    ("shown", "claimed"),
+    [
+        ("3\u00b74\ubd84\uae30", "3.4 %"),  # "3/4 quarter": the third quarter, in Korean
+        ("1\u00b72\uc778 \uac00\uad6c", "1.2 %"),  # households of one and of two persons
+    ],
+    ids=["quarter", "one-and-two"],
+)
+def test_a_middle_dot_between_two_numbers_is_no_decimal_mark(shown: str, claimed: str) -> None:
+    """I33: the page's figures are 3 and 4 (or 1 and 2). New with M11-07, which joins them; before,
+    `3.4` was 34 and matched neither. The comma and the point had this limit already ("notes
+    3,4")."""
+    assert not shows(shown, claimed)
+
+
+# --- the number itself -----------------------------------------------------------------------
+
+WHOLE = re.compile(r"[1-9][0-9]{0,2}(?:([.,' ])[0-9]{3})(?:\1[0-9]{3})*")
+
+
+def whole(text: str) -> Fraction | None:
+    if re.fullmatch(r"0|[1-9][0-9]*", text) or WHOLE.fullmatch(text):
+        return Fraction(int(re.sub(r"[^0-9]", "", text)))
+    return None
+
+
+def values(figure: str) -> set[tuple[Fraction, int]]:
+    """The numbers of 11.5 ("The figure") with their decimals, written again without `readings`."""
+    found = set()
+    if (number := whole(figure)) is not None:
+        found.add((number, 0))
+    match = re.fullmatch(r"(.*?)([.,\u00b7])([0-9]+)", figure)
+    if match and match[2] not in match[1]:
+        before = whole(match[1]) if match[1] else Fraction(0)
+        if before is not None:
+            size = len(match[3])
+            found.add((before + Fraction(int(match[3]), 10**size), size))
+    return found
+
+
+def random_figure(rng: random.Random, digits: str) -> str:
+    """`digits` with random marks between them, now and then a point before them."""
+    text = rng.choice(("", "", "", "."))
+    for index, digit in enumerate(digits):
+        text += rng.choice(("", "", ".", ",", " ", "'", "\u00b7")) * (index > 0) + digit
+    return text
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_no_figure_shows_one_of_another_value(seed: int) -> None:
+    """11.5 condition (1) over random figures of the same digits, the pairs the old comparison took
+    for equal, some with zeros more: a page's figure shows a claim's only when both have a common
+    reading and the page's has no fewer decimals, or when neither is a number and their digits are
+    the same. Counted in fractions, so nothing rounds."""
+    rng = random.Random(seed)
+    same = 0
+    for _ in range(20000):
+        digits = "".join(rng.choices("0125", k=rng.randint(1, 7)))
+        claimed = random_figure(rng, digits)
+        shown = random_figure(rng, digits + "0" * rng.choice((0, 0, 1, 3)))
+        ours, theirs = values(claimed), values(shown)
+        assert {(Fraction(n), -int(n.as_tuple().exponent)) for n in readings(claimed)} == ours
+        if not same_figure(claimed, shown):
+            continue
+        same += 1
+        if ours or theirs:
+            assert any(a == b and m <= n for a, m in ours for b, n in theirs), (claimed, shown)
+        else:
+            assert re.sub(r"[^0-9]", "", claimed) == re.sub(r"[^0-9]", "", shown)
+    assert same > 1000
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed", "held"),
+    [
+        ("0", "0.0", False),
+        ("0.0", "0", True),
+        ("0.0", "0.00", False),
+        ("0.05", "0.5", False),
+        ("0.5", "0.05", False),
+        ("0.50", "0.05", False),
+        ("007", "7", False),
+        ("0.7", "00.7", False),
+        ("70", "7.0", False),
+        ("7,200", "7.2", False),
+        ("7.2", "7,200", False),
+        ("7.2000", "7,200", False),
+        ("1,234.5", "12,345", False),
+        ("1.234.567", "1,234.567", False),  # 1234567 and 1234.567
+        ("1" * 40, "1" * 39 + "2", False),  # longer than the precision of a Decimal
+        ("0." + "0" * 40 + "1", "0." + "0" * 40 + "2", False),
+        ("9" * 5000, "9" * 5000, True),  # and than `int` reads
+        ("20.26", "2026.5", False),
+        ("3.5.2026", "3.52026", False),
+        ("7.2.", "7.2", True),
+    ],
+)
+def test_zeros_and_long_numbers(shown: str, claimed: str, held: bool) -> None:
+    """11.5 condition (1) at the edges."""
+    assert shows(f"{shown} units", f"{claimed} units") is held
+
+
+@pytest.mark.parametrize(
+    ("page", "quote", "said", "span"),
+    [
+        ("up 7,2 % in May", "2 % in May", "up 2 % in May", "2 % in May"),
+        ("up 7,2 % in May", "up 7", "up 7 percent", "up 7 percent"),
+        ("up 7,2 % in May", "up 7,", "up 7 percent", "up 7 percent"),
+        ("up 3\u00b77 % in May", "7 % in May", "up 7 % in May", "7 % in May"),
+        ("up .5 % in May", "5 % in May", "up 5 % in May", "5 % in May"),
+        ("up 7.5 % in May", ".5 % in May", "up 0.5 % in May", "0.5 % in May"),
+        ("up 7,\n2 % in May", "up 7, 2 % in May", "up 7.2 % in May", "7.2 % in May"),
+        ("up 7 % in May", "up 7 % in May", "up 7,2 % in May", "up 7"),
+        ("up 2 % in May", "up 2 % in May", "up 7,2 % in May", "2 % in May"),
+        ("up 5 % in May", "up 5 % in May", "up .5 % in May", "5 % in May"),
+        ("up .5 % in May", "up .5 % in May", "up 7.5 % in May", ".5 % in May"),
+    ],
+)
+def test_words_that_cut_a_number_at_its_mark(page: str, quote: str, said: str, span: str) -> None:
+    """11.5 condition (2) at a decimal mark, for the quote and for the claim's span."""
+    assert not holds_figures(page, quote, said, span, [])
+
+
+@pytest.mark.parametrize(
+    ("said", "held", "expected"),
+    [
+        ("1,234 people", "12,34 people", UNVERIFIED),
+        ("7 percent", "3\u00b77 percent", UNVERIFIED),
+        ("5 percent", ".5 percent", UNVERIFIED),
+        ("67.0 percent", "67 percent", UNVERIFIED),
+        ("7.2 percent", "7,200 percent", UNVERIFIED),
+        ("67 percent", "67.0 percent", SUPPORTED),
+        ("1.234.567,8 crowns", "1 234 567.80 crowns", SUPPORTED),
+    ],
+)
+def test_the_verdict_follows_the_number(
+    said: str, held: str, expected: tuple[str, str], tmp_path: Path, capsys: Capsys
+) -> None:
+    """I33 and 11.6, from the fetched page to the verdict."""
+    run = run_on(tmp_path, capsys, f"the total in Riverton was {said}")
+    quote = f"the total in Riverton was {held}"
+    run.quote(body=f"{RECORD} In the same period {quote} by the register.", quote=quote)
+    assert run.tags() == [BOTH if expected == SUPPORTED else ONE]
+    assert outcome(run.verdict()) == expected
+
+
+# --- the page's address ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_figure_that_the_address_put_on_the_page_never_counts(seed: int) -> None:
+    """11.5 condition (3): a page that repeats its search word or parameter, however it is written,
+    shows the requester's figure. Every pair that the comparison takes for the same number is tried
+    (a plain year is the stated exception)."""
+    rng = random.Random(seed)
+    tried = 0
+    while tried < 1500:
+        digits = "".join(rng.choices("0125", k=rng.randint(1, 6)))
+        claimed = random_figure(rng, digits)
+        asked = random_figure(rng, digits + "0" * rng.choice((0, 1, 2)))
+        if not same_figure(claimed, asked) or re.fullmatch(r"(19|20)[0-9]{2}", claimed):
+            continue
+        tried += 1
+        url = f"{OFFICE}?{rng.choice(('q=', '', 'a=b;c='))}{percent(asked)}"
+        assert not shows(f"{asked} units", f"{claimed} units", url), (claimed, asked)
+
+
+@pytest.mark.parametrize(
+    ("said", "query"),
+    [
+        ("67 percent", "q=67.0"),
+        ("7.2 percent", "whole=7&rest=20"),
+        ("0.5 percent", "q=.50"),
+    ],
+)
+def test_a_search_page_that_repeats_a_decimal_gives_no_verdict(
+    said: str, query: str, tmp_path: Path, capsys: Capsys
+) -> None:
+    """11.5 condition (3) to the verdict, with spellings that only match since M11-07."""
+    shown = {"67 percent": "67.0 percent", "7.2 percent": "7.20 percent"}.get(said, ".50 percent")
+    run = run_on(tmp_path, capsys, f"the total in Riverton was {said}")
+    quote = f"the total in Riverton was {shown}"
+    run.quote(f"{OFFICE}?{query}", f"{RECORD} You asked: {quote} by the register.", quote)
+    assert run.tags() == [ONE]
+    assert outcome(run.verdict()) == UNVERIFIED
+
+
+ROUND_YEARS = [
+    ("20.2 %", "from=2020"),
+    ("2.02 %", "year=2020"),
+    ("20.1 %", "startPeriod=2010&endPeriod=2026"),
+    ("2.0 %", "startPeriod=2000&endPeriod=2026"),
+]
+
+
+@pytest.mark.parametrize(("said", "query"), ROUND_YEARS)
+def test_a_year_in_the_address_takes_no_decimal_away(said: str, query: str) -> None:
+    """11.5 condition (3) ("a plain year in an address picks the period and takes nothing away").
+    The zeros that M11-07 allows at a decimal's end are the last digit of 2020, so the period
+    parameter of an office's table takes the tag from its true "20.2 %". The digits-only comparison
+    kept it. No page that repeats 2020 shows 20.2: only zeros after a mark (`20.20`) can."""
+    assert shows(said, said, f"{OFFICE}?{query}")
+
+
+def test_a_table_from_2020_still_records_its_figure(tmp_path: Path, capsys: Capsys) -> None:
+    """The same to the verdict."""
+    run = run_on(tmp_path, capsys, "prices in Riverton rose by 20.2 percent")
+    quote = "prices in Riverton rose by 20.2 percent"
+    run.quote(f"{OFFICE}?from=2020", f"{RECORD} In the same period {quote} on average.", quote)
+    assert run.tags() == [BOTH]
+    assert outcome(run.verdict()) == SUPPORTED
+
+
+@pytest.mark.parametrize(
+    ("said", "query"),
+    [
+        ("7.2 %", "year=2026"),
+        ("7.2 %", "page=7"),
+        ("7.2 %", "id=1720"),
+        ("7.2 %", "id=7201"),
+        ("20.26 %", "from=2020"),
+        ("1,200 people", "page=12"),
+        ("67.5 %", "v=67"),
+    ],
+)
+def test_a_harmless_address_takes_nothing(said: str, query: str) -> None:
+    """11.5 condition (3), the other side: digits that only resemble the figure's."""
+    assert shows(said, said, f"{OFFICE}?{query}")
+
+
+# --- time ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("figures", "places"), [(2000, 1), (1, 150)], ids=["many-figures", "many-places"]
+)
+def test_every_figure_is_read_a_few_times_only(
+    figures: int, places: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The spec of M11-07 ("the time to compare stays linear in the number of figures of the quote
+    and the span"). Counted, not timed. Where the quoted words and the claim's words stand many
+    times, every place of one is compared with every place of the other, and the figure is read
+    again for each pair: 1,000 places against 1,000 took 4.4 s, and 0.1 s with the digits-only
+    comparison."""
+    calls = 0
+
+    def counted(figure: str) -> tuple[Decimal, ...]:
+        nonlocal calls
+        calls += 1
+        return readings(figure)
+
+    monkeypatch.setattr(offices, "readings", counted)
+    page, said = ("8.5; " * figures + "homes hit. "), ("7.5; " * figures + "homes hit. ")
+    assert not holds_figures(page * places, page, said * places, said, [])
+    assert calls <= 10 * 2 * figures * places

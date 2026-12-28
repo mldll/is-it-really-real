@@ -13,7 +13,7 @@ import json
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from operator import itemgetter
@@ -173,11 +173,7 @@ _KINDS = {
 _DECIMAL_MARKS = ".,\u00b7"
 _GROUP_MARKS = ".,' "
 _SEPARATORS = "".join(_KINDS)
-# A decimal mark directly before the digits is theirs (".5" is 0.5), unless a letter, a digit or
-# another such mark stands before it ("No.5", "...5").
-_FIGURE_RE = re.compile(
-    rf"(?:(?<![^\W_])(?<![{_DECIMAL_MARKS}])[{_DECIMAL_MARKS}])?[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*"
-)
+_FIGURE_RE = re.compile(rf"[0-9]+(?:[{re.escape(_SEPARATORS)}][0-9]+)*")
 _DIGITS_RE = re.compile(r"[0-9]+")
 # What `http.redact_url` records for a secret value, normalised as `url_words` gives it.
 REDACTED_VALUE = "redacted"
@@ -213,14 +209,17 @@ def readings(figure: str) -> tuple[Decimal, ...]:
 
     `7,2` is 7.2 and `389 200` is 389200, but `389,200` is both 389200 and 389.200, since a comma or
     a point before exactly three digits can mark either. A date (`3.5.2026`), a year run together
-    with a number (`2026 389,200`) and `007` are no number. Each reading keeps its decimals as they
-    were written (`67.0`).
+    with a number (`2026 389,200`) and `007` are no number. Nor is `,5`: some write 0.5
+    so, but the comma can also belong to a list. Each reading keeps its decimals as they were
+    written (`67.0`).
 
     It says how the figure can be read, not which reading its author meant.
     """
     text = "".join(map(_ascii_digit, figure))
-    if text.startswith(tuple(_DECIMAL_MARKS)):
+    if text.startswith("."):
         text = f"0{text}"
+    if not text[:1].isdigit():
+        return ()
     runs = _DIGITS_RE.findall(text)
     kinds = [_KINDS[mark] for mark in _DIGITS_RE.sub("", text)]
     found = [_whole(runs, kinds)]
@@ -237,7 +236,7 @@ def _decimals(number: Decimal) -> int:
 def _key(figure: str) -> tuple[_Key, int]:
     """What a figure is compared by, with its number of decimals: its number, the whole one when it
     can be either (so `7,200` is never 7.2), or, when it is no number, its digits and separators as
-    they stand, a comma and a point being one kind."""
+    they stand, a comma and a point being one kind (decided by the maintainer on 2026-12-28)."""
     if numbers := readings(figure):
         return numbers[0], _decimals(numbers[0])
     parts = (_KINDS.get(part, part).replace(",", ".") for part in re.split("([0-9]+)", figure))
@@ -252,11 +251,6 @@ def _shown(figures: Iterable[str]) -> dict[_Key, int]:
     return shown
 
 
-def _shows(shown: Mapping[_Key, int], claimed: str) -> bool:
-    key, decimals = _key(claimed)
-    return shown.get(key, -1) >= decimals
-
-
 def same_figure(claimed: str, shown: str) -> bool:
     """Whether the figure `shown` on a page shows the figure `claimed` by a text (decided by the
     maintainer on 2026-12-27; ADR-0039 section 1): both are the same number, and the page gives at
@@ -266,21 +260,50 @@ def same_figure(claimed: str, shown: str) -> bool:
     True says that both can stand for one number, not that they do: `1,234` is the same as `1.234`
     and as `1234`, so a factor of 1,000 can hide there (a stated limit). Nor does it say that they
     mean the same: a value and its negative, or 3 % and "3 regions", are equal here."""
-    return _shows(_shown([shown]), claimed)
+    key, decimals = _key(claimed)
+    return _shown([shown]).get(key, -1) >= decimals
 
 
 def _is_year(figure: str) -> bool:
     """Whether `figure` can be read as a year: a whole number from 1900 to 2099, `2,026` too, but
-    not `20.26`."""
-    return any(not _decimals(number) and 1900 <= number <= 2099 for number in readings(figure))
+    not `20.26`; a mark before it changes nothing (`,2026`)."""
+    numbers = readings(figure.lstrip(_DECIMAL_MARKS))
+    return any(not _decimals(number) and 1900 <= number <= 2099 for number in numbers)
+
+
+def _lead(text: str, start: int) -> str:
+    """The mark directly before the digits at `start` that belongs to them: "." for a decimal point
+    (`.5` is 0.5), "," for a mark that makes them no number (`,5`), "" for none.
+
+    A point belongs to what stands before it after a letter or another point (`No.5`, `...5`). It is
+    a decimal point after a gap, an opening bracket, a dash, a currency or a mathematical sign.
+    After anything else it can end a sentence before a note mark (`7.2 %.5`), and after a digit and
+    a space it can be a number torn apart (`7 .2`), so nobody can tell. A comma or a middle dot can
+    be a decimal mark, a bullet or a slip in the first places (`,5`), and ends what stands before it
+    in the others (`10%,5%`)."""
+    mark, before = text[max(start - 1, 0) : start], text[max(start - 2, 0) : max(start - 1, 0)]
+    if not mark or mark not in _DECIMAL_MARKS:
+        return ""
+    kind = unicodedata.category(before) if before else ""
+    opens = not before or before.isspace() or kind in ("Ps", "Pd", "Sc", "Sm")
+    if mark != ".":
+        return "," if opens else ""
+    if before == "." or kind.startswith(("L", "M")):  # a letter, or a sign on one
+        return ""
+    torn = before == " " and text[max(start - 3, 0) : start - 2].isdigit()
+    return "." if opens and not torn else ","
 
 
 def _figure_places(text: str) -> list[tuple[int, int, str]]:
-    """The (start, end, figure) of every figure of `text`, years too, its digits in ASCII. Two
-    numbers with one separator between them ("in 2026 389,200 people") are one figure. A number in
-    words ("two million") is none."""
+    """The (start, end, figure) of every figure of `text`, years too, its digits in ASCII and a mark
+    before them as `_lead` reads it. Two numbers with one separator between them ("in 2026 389,200
+    people") are one figure. A number in words ("two million") is none."""
     plain = "".join(map(_ascii_digit, text))
-    return [(m.start(), m.end(), m.group()) for m in _FIGURE_RE.finditer(plain)]
+    found = []
+    for match in _FIGURE_RE.finditer(plain):
+        lead = _lead(plain, match.start())
+        found.append((match.start() - len(lead), match.end(), lead + match.group()))
+    return found
 
 
 def _marked(text: str, place: tuple[int, int, str]) -> bool:
@@ -314,7 +337,8 @@ def _bare(figure: str) -> str:
 def _requested(figure: str, parts: Sequence[Sequence[str]]) -> bool:
     """Whether one of `parts`, each the runs of digits of an address part, spells `figure`: as one
     run or as runs next to each other (`1,200.00` spells `1200`), leading zeros aside and, for a
-    figure that can only be a decimal, zeros at its end too (`67` and `6700` spell `67.0`)."""
+    figure that can only be a decimal, zeros at its end too (`67` and `6700` spell `67.0`). Zeros
+    do not make a decimal of a plain year: `2020` picks a period, and spells no `20.2`."""
     digits = "".join(_DIGITS_RE.findall(figure))
     numbers = readings(figure)
     decimals = _decimals(numbers[0]) if len(numbers) == 1 else 0
@@ -323,13 +347,20 @@ def _requested(figure: str, parts: Sequence[Sequence[str]]) -> bool:
     wanted = _bare(digits)
     for runs in parts:
         for first in range(len(runs)):
+            if not _bare(runs[first]):  # zeros: they spell a zero, and lead no other number
+                if not wanted:
+                    return True
+                continue
             joined = ""
             for run in runs[first:]:
                 joined = _bare(joined + run)
                 if joined == wanted:
                     return True
                 if decimals and joined.startswith(wanted) and not joined[len(wanted) :].strip("0"):
-                    return True
+                    # Under 1 the run can be all decimals: `.2020` in an address spells 0.202.
+                    year = joined == run and _PLAIN_YEAR_RE.fullmatch(run) and numbers[0] >= 1
+                    if not year:
+                        return True
                 if len(joined) > len(wanted):
                     break
     return False
@@ -355,23 +386,29 @@ def holds_figures(
 
     False for a span without a figure but years. True says that the page shows the same numbers,
     as far as their separators tell, not that they mean the same (`same_figure`)."""
-    needed = [
-        [figure for _, _, figure in whole]
+    # Words that stand in many places mostly hold the same figures there: each set counts once.
+    spans = {
+        frozenset(figure for _, _, figure in whole)
         for whole, cut in _whole_figures(checked, span)
-        if not cut and any(not _is_year(figure) for _, _, figure in whole)
-    ]
+        if not cut
+    }
+    needed = [figures for figures in spans if not all(map(_is_year, figures))]
     if not needed:
         return False
     parts = [part for url in urls for part in url_words(url)]
     if any(REDACTED_VALUE in part for part in parts):
         return False
     digits = [_DIGITS_RE.findall("".join(map(_ascii_digit, part))) for part in parts]
-    held = [_shown(figure for _, _, figure in whole) for whole, _ in _whole_figures(page, quote)]
-    return any(
-        all(_shows(shown, figure) for figure in figures)
-        and not any(
+    claimed = [
+        list(map(_key, figures))
+        for figures in needed
+        if not any(
             _requested(figure, digits) for figure in figures if not _PLAIN_YEAR_RE.fullmatch(figure)
         )
-        for figures in needed
-        for shown in held
+    ]
+    quotes = {frozenset(f for _, _, f in whole) for whole, _ in _whole_figures(page, quote)}
+    return any(
+        all(shown.get(key, -1) >= decimals for key, decimals in figures)
+        for shown in map(_shown, quotes)
+        for figures in claimed
     )

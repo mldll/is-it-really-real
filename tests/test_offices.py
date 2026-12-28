@@ -203,8 +203,8 @@ FULL_WIDTH = {ord(str(n)): 0xFF10 + n for n in range(10)}
         ("7\u00b72", ["7.2"]),
         ("67.0", ["67"]),
         (".5", ["0.5"]),
-        (",5", ["0.5"]),
-        ("\u00b75", ["0.5"]),
+        (",5", []),  # 0.5 or the comma of a list: nobody can tell
+        ("\u00b75", []),
         ("0.5", ["0.5"]),
         ("0", ["0"]),
         ("389,200", ["389200", "389.2"]),
@@ -267,6 +267,8 @@ OTHERS = [
     ("5", ".5"),
     ("5", ",5"),
     ("5", "\u00b75"),
+    ("0.5", ",5"),
+    ("0.5", "\u00b75"),
     ("7", "3\u00b77"),
     ("37", "3\u00b77"),
     ("7.2", "7,200"),  # a figure that can be either is compared as the whole number
@@ -293,7 +295,7 @@ OTHERS = [
     ],
 )
 def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool) -> None:
-    """Decided by the maintainer on 2026-12-27 (EVIDENCE-RULES 11.5)."""
+    """Decided by the maintainer on 2026-12-27 and 28 (EVIDENCE-RULES 11.5)."""
     assert same_figure(claimed, shown) is same
     page, said = f"In all {shown} per cent, by the register.", f"They say {claimed} per cent."
     span = f"say {claimed} per cent"
@@ -324,6 +326,21 @@ def test_a_figure_shows_another_as_a_number(claimed: str, shown: str, same: bool
         ("see ..5 here", "see 5 here", True),
         ("rate (.5) here", "rate 0.5 here", True),
         ("rate of 3\u00b77 here", "rate of 3 here", False),
+        ("rate (,5) here", "rate 5 here", False),
+        ("rate $.5 here", "rate 0.5 here", True),
+        ("11.5 % (Table 1).3 The", "3 The", False),  # a note mark after a full stop
+        ("11.5 % (Table 1).3 The", "0.3 The", False),
+        ("7 .2 per cent", "0.2 per cent", False),  # a number torn apart
+        ("in 2026\n.5 per cent", "0.5 per cent", True),  # the next cell of a table
+        ("10%,5% and 2%", "10%, 5% and 2%", True),  # a comma of the list, without its space
+        ("10%,5% and 2%", "a rate of 0.5%", False),
+        ("3.6\uff05\uff0c2019", "3.6% in 2019", True),  # full-width, as in Japanese
+        ("(women),2026 estimate", "women, 2026 estimate", False),  # a year alone
+        ("women ,2026 estimate", "women ,2026 estimate", False),
+        ("(women).2026 estimate", "(women).2026 estimate", False),
+        ("\u0663\u0668\u0669\u066c\u0662\u0660\u0660", "389,200", False),  # another mark
+        ("\u0663\u0668\u0669,\u0662\u0660\u0660 people", "389,200 people", True),
+        ("389,200 people", "\uff13\uff18\uff19\uff12\uff10\uff10 people", True),
     ],
 )
 def test_which_figures_a_text_holds(page: str, span: str, held: bool) -> None:
@@ -430,6 +447,8 @@ def test_a_plain_year_of_the_address_blocks_nothing(number: str, url: str, held:
         ("6.7", "671", True),
         ("0.0", "0", False),
         ("0.0", "5", True),
+        ("0", "+".join(["5", "0"]), False),
+        ("1,200", "+".join(["0"] * 5000 + ["1200"]), False),  # linear in the address
         ("67", "6.7", False),
         ("0.5", "0.5", False),
         (".5", "0.5", False),

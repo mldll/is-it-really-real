@@ -319,7 +319,7 @@ the office's own. The tag is `OFFICE_RECORD`; `evidence add` prints it. The boar
 page is on the site of an office of its list (Eurostat; the national offices of the EU, EFTA and
 other OECD states; in the United States the Census Bureau, the Bureau of Labor Statistics and the
 Bureau of Economic Analysis) and the quote holds **every figure of the claim's span**, years too,
-each as a whole number of the page, and a year alone is not enough: quote the sentence that holds
+each uncut and as a number (`67.0` holds `67`, `67` does not hold `67.0`), and a year alone is not enough: quote the sentence that holds
 them (step 2 says what to leave out of the span). A figure that is already in the page's address (a
 search word, a parameter) does not count: open a page of the office that states it.
 

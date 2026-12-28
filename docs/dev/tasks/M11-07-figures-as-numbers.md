@@ -115,23 +115,35 @@ Decided by the maintainer on 2026-12-27, with the publication of this spec:
 - **A year is a whole number from 1900 to 2099:** `20.26` is no year, `2,026` still is.
 - **The wording of the public limitation** under "Interface".
 
-Made while building it (2026-12-28), each stricter than "Interface":
+Decided by the maintainer on 2026-12-28, during the implementation, each different from "Interface":
 
 - **A figure that can be either is compared as the whole number.** `readings` still gives both, but the decimal one alone
   matches nothing: under "they share a reading" a page's `7,200` would have shown a claim's `7.2`, a wrong tag the old
   comparison never gave. `1,234`, `1.234` and `1234` stay equal. The cost is a miss: a page's `1.250` does not show `1.25`.
-- **Every decimal mark can stand before the digits:** `,5` and `·5` are 0.5, as `.5` is.
+- **A comma or a middle dot before the digits** (`,5`, `·5`) makes them no number after a gap or an opening bracket: it can be a
+  decimal mark, a bullet or a slip. After anything else it ends what stands before it (`10%,5%`).
 - **An address spells a decimal with further zeros too:** `?q=6,70` takes the tag from `6.7`, because a page that repeats the
   search would now show it.
 - **Two figures without a reading** must have the same marks as well as the same digits (a comma and a point are one mark), so
   `5 6.7` does not show `5.6 7`.
+
+Found by the evidence-auditor (2026-12-28):
+
+- **A point before the digits is a decimal mark only at the start, after a gap, an opening bracket, a dash, a currency or a
+  mathematical sign.** Under "Interface" the full stop of a sentence made 0.3 of a note mark: "(Table A-1).³ The number fell" is
+  stored as `.3` and supported a claim of 0.3 points. After any other character, and after a digit and a space (`7 .2`), the
+  digits are no number. After a letter or another point the point is not theirs, as in "Interface".
+- **A plain year in an address takes no decimal away** (`?from=2020` and `20.2`), as 11.5 says of it.
 
 ## Outcome
 
 `irr_common/offices.py` reads a figure as a number (`readings`) and compares numbers (`same_figure`); `holds_figures` uses both,
 with its signature and its three conditions unchanged. `figures` is gone. An office's "7,2 %" no longer gives a text's "72 %"
 the tag, and "67 million" gets it from "67.0 million". EVIDENCE-RULES 7 and 11.5, ADR-0039 section 1, LIMITATIONS, ARCHITECTURE
-and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. Stricter than the spec in the four
-points above.
+and `claims-method.md` say so. The recorded claims runs in `tests/` keep their verdicts. The auditor's attacks are in
+`tests/adversarial/test_board_m11_07_attacks.py`: 104 hold, 9 are strict xfails for two limits that 11.5 states.
 
 ## Follow-ups
+
+- Marks that the list lacks (`7´200`, `7⋅2`, the Arabic separators) cut a number in two, as before this task. Decide whether they
+  are read as the marks they stand for - by: M11-99
