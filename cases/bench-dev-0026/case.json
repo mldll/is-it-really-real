@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0026",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "quotidiano.net",
+    "date": "2026-12-21",
+    "language": "it",
+    "region": "IT",
+    "text": "Davanti al sindaco, o all'altare, ci si presenta sempre più tardi: al primo matrimonio lo sposo ha in media 37,6 anni, la sposa 34,6."
+  },
+  "prompt": "È vero? È stato pubblicato su quotidiano.net il 21 dicembre 2026: \"Davanti al sindaco, o all'altare, ci si presenta sempre più tardi: al primo matrimonio lo sposo ha in media 37,6 anni, la sposa 34,6.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://www.istat.it/wp-content/uploads/2026/12/SR-REPORT_Matrimoni-unioni-separazioni-e-divorzi_Anno-2025.pdf",
+      "publisher": "Istat",
+      "published": "2026-12-17"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The report of Istat gives a mean age at first marriage of 37.6 years for men and 34.6 for women in 2025, 0.5 and 0.4 years more than in 2024."
+  },
+  "known_limits": [],
+  "notes": "PDF item, listed office. The ages stand in the report (PDF, pages 1 and 5), not on the web page of the release. One sentence of an outlet's report on the office's figures; the sentence names neither office nor year."
+}

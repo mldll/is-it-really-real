@@ -1,0 +1,31 @@
+{
+  "id": "bench-dev-0027",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "primary_source",
+  "post": {
+    "platform": "stuttgarter-zeitung.de",
+    "date": "2026-12-01",
+    "language": "de",
+    "region": "DE",
+    "text": "Kritisiert wird auch, dass Bundeswehr und Bundespolizei derzeit den politischen und parlamentarischen Flugbetrieb parallel mit Hubschraubern betreiben. Zwar soll der VIP-Transport künftig bei der Bundeswehr gebündelt werden. Die Bundeswehr benötigt laut Rechnungshof für diese Dienstleistung aber sechsmal so viel Personal wie die Bundespolizei. Das verursache Mehrausgaben von mindestens 10 Millionen Euro pro Jahr."
+  },
+  "prompt": "Stimmt das? Es wurde am 1. Dezember 2026 auf stuttgarter-zeitung.de veröffentlicht: \"Kritisiert wird auch, dass Bundeswehr und Bundespolizei derzeit den politischen und parlamentarischen Flugbetrieb parallel mit Hubschraubern betreiben. Zwar soll der VIP-Transport künftig bei der Bundeswehr gebündelt werden. Die Bundeswehr benötigt laut Rechnungshof für diese Dienstleistung aber sechsmal so viel Personal wie die Bundespolizei. Das verursache Mehrausgaben von mindestens 10 Millionen Euro pro Jahr.\"",
+  "factchecks": [],
+  "sources": [
+    {
+      "url": "https://bundesrechnungshof.de/fileadmin/import/02_Veroeffentlichungen/03_Bemerkungen/Bemerkungen_2026/Nummer_2.pdf",
+      "publisher": "Bundesrechnungshof",
+      "published": "2026-12-01"
+    }
+  ],
+  "expected": {
+    "verdict": "SUPPORTED",
+    "also_correct": [],
+    "rationale": "The report of the Bundesrechnungshof states the parallel operation, six times the staff and extra spending of at least 10 million euros a year."
+  },
+  "known_limits": [
+    "single-primary-source"
+  ],
+  "notes": "PDF item, another body (the federal audit office). The figures stand in the report (PDF, pages 1 to 3); the body's web page for it holds only the title. Paragraph of an agency report (AFP)."
+}

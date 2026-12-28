@@ -1,0 +1,38 @@
+{
+  "set": "v3",
+  "frozen_at": "2026-12-27",
+  "items": [
+    {
+      "id": "bench-dev-0020",
+      "sha256": "638be0a87177ea767d5192d3f1e0a7ad21f50eea62b866244efe2f43c679eb32"
+    },
+    {
+      "id": "bench-dev-0021",
+      "sha256": "5ad467c8165b9611aea56f4ce1d2f060bfd0082331cd119d6e3fb5087b2bfbb6"
+    },
+    {
+      "id": "bench-dev-0022",
+      "sha256": "9ac8cea1134331c46b5127256261de235cefc77cf8fd16469dd484c909a8e5a9"
+    },
+    {
+      "id": "bench-dev-0023",
+      "sha256": "4955cf62060604b2342ac392e284a705065ed6039bfd3ad486099d0c40660f72"
+    },
+    {
+      "id": "bench-dev-0024",
+      "sha256": "19dcabe3b6ce9ef72ed6d9d075bf71eb9ac6c1735dd8ae148039ca4c8555767e"
+    },
+    {
+      "id": "bench-dev-0025",
+      "sha256": "4c1244afc806da66b0ae142a3b2ae4966f007e5cb5917ccbbde0013ec7f0a876"
+    },
+    {
+      "id": "bench-dev-0026",
+      "sha256": "b8b96a287f29797ed0a1bb02130a01a616706eb9fc0f1d04e199f5c133270107"
+    },
+    {
+      "id": "bench-dev-0027",
+      "sha256": "9ea00f818120540c75bc87c851519cf32ee64154185f74bf981260780c81e132"
+    }
+  ]
+}

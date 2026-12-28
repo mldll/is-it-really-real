@@ -1,0 +1,29 @@
+{
+  "id": "bench-dev-0024",
+  "split": "dev",
+  "mode": "claims",
+  "kind": "fact_checked",
+  "post": {
+    "platform": "Facebook",
+    "date": "2026-04-30",
+    "language": "en",
+    "region": "AU",
+    "text": "...96,110 migrants arrived and settled in February 2026, marking the third highest February on record"
+  },
+  "prompt": "Is this true? It was posted on Facebook on 30 April 2026: \"...96,110 migrants arrived and settled in February 2026, marking the third highest February on record\"",
+  "factchecks": [
+    {
+      "url": "https://www.aap.com.au/factcheck/migration-numbers-inflated-by-incorrect-use-of-travel-data/",
+      "publisher": "AAP FactCheck",
+      "published": "2026-05-19",
+      "rating": "False"
+    }
+  ],
+  "expected": {
+    "verdict": "CONTRADICTED",
+    "also_correct": [],
+    "rationale": "The figure counts net permanent and long-term border crossings, which are not migration."
+  },
+  "known_limits": [],
+  "notes": "Text as the review quotes it (shortened there); it names neither the country nor the office. The digits belong to the Australian Bureau of Statistics under another definition. Review of 2026-05-19, before the end of the models' training data, so a model may know it."
+}
