@@ -1546,11 +1546,11 @@ media mode `read` stays refused (`READ_NOT_FETCHED`, `QUOTE_MISSING`). Whether t
     M11-07, when a middle dot joined no digits and `20.26` was a year (2026-12-28). A figure that
     can be either is looked for as the whole number only. Nor does any figure count when such a part
     holds a value recorded as `REDACTED`. A plain year in an address (`2026`) picks the period and
-    takes no decimal away (`20.26`), unless a zero stands beside it, also one of another parameter
-    (`page=0&year=2026`), which counts as a mark; a span's `1,950` is a number there, its `1950` a
-    year (a stated gap). Another path segment is not read, the stated gap of the echo rule, and a
-    number that the page prints in another form than the address (`1200` as "1.2 thousand", or `72`
-    behind a year, "2026 72") is not recognised.
+    takes no decimal away (`20.26`), unless a zero stands directly before it, also one of another
+    parameter (`page=0&year=2026`), which counts as a mark; a zero behind it counts as further zeros
+    do; a span's `1,950` is a number there, its `1950` a year (a stated gap). Another path segment
+    is not read, the stated gap of the echo rule, and a number that the page prints in another form
+    than the address (`1200` as "1.2 thousand", or `72` behind a year, "2026 72") is not recognised.
   - *Its limits.* The comparison can only withhold the tag. `1,234`, `1.234` and `1234` count as
     equal, so a factor of 1,000 can hide there. A mark between two numbers of a list or a date
     (`3,4`, `3·4`, `5.10`) reads as a decimal mark, and so does a point behind a dash or a
