@@ -1,7 +1,6 @@
 """Tests for the PDFs `fetch.py` reads in a claims run (tasks M11-02 and M11-10, ADR-0039
-section 2), by
-acceptance criterion. Which characters of a PDF count as visible, and the child process that reads
-them, are tested in `tests/test_irr_common_pdf_text.py`.
+section 2), by acceptance criterion. Which characters of a PDF count as visible, and the child
+process that reads them, are tested in `tests/test_irr_common_pdf_text.py`.
 
 No test opens a socket: the files of `tests/fixtures/pdf_fixtures.py` are served by an
 `httpx.MockTransport` (`tests/test_fetch.py`'s `Site`).

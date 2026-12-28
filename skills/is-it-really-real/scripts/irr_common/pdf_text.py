@@ -249,14 +249,30 @@ def _unnamed(raw: Any, textpage: Any, index: int, char: str) -> bool:
     is only its code. PDFium has a flag for it, but does not set it for the code 0, which it gives
     as U+0000. Where `char` is white space or U+0000, a glyph that draws nothing is not counted as
     unnamed: it is the space of a font without names, or nothing at all."""
-    if char != "\0" and not raw.FPDFText_HasUnicodeMapError(textpage, index):
+    if char != "\0" and raw.FPDFText_HasUnicodeMapError(textpage, index) != 1:
         return False
-    if char != "\0" and not char.isspace():
-        return True
-    box = _box(raw, textpage, index)
-    if box is None:
+    return (char != "\0" and not char.isspace()) or _draws(raw, textpage, index)
+
+
+def _draws(raw: Any, textpage: Any, index: int) -> bool:
+    """Whether the glyph has a height and a width of its own, more than EMPTY_GLYPH of its size.
+
+    Its box is parallel to the page, so that of an empty glyph is thick as soon as the text is
+    tilted: the glyph's own sides are computed back through the text matrix. For text turned by
+    about 45 degrees every glyph has the same box, so nobody can tell: False, as for an empty one,
+    and a drawn glyph with the code of white space is then read as white space."""
+    box, matrix = _box(raw, textpage, index), raw.FS_MATRIX()
+    size = abs(raw.FPDFText_GetFontSize(textpage, index))
+    if box is None or not size or not raw.FPDFText_GetMatrix(textpage, index, matrix):
         return False
-    return min(box[1] - box[0], box[3] - box[2]) > EMPTY_GLYPH * _size(raw, textpage, index)[1]
+    a, b, c, d = (abs(value) for value in (matrix.a, matrix.b, matrix.c, matrix.d))
+    across, up = (box[1] - box[0]) / size, (box[3] - box[2]) / size
+    # across = width * a + height * c, and up = width * b + height * d
+    scale = a * d - b * c
+    if abs(scale) <= 0.1 * (a * d + b * c):
+        return False
+    width, height = (across * d - up * c) / scale, (up * a - across * b) / scale
+    return min(width, height) > EMPTY_GLYPH
 
 
 def _switch_off(raw: Any, handles: list[Any]) -> None:

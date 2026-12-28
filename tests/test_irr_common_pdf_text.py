@@ -6,6 +6,7 @@ process (tasks M11-02 and M11-10, ADR-0039 section 2). The files come from
 file is well-formed. `read_pdf` (the child) is tested on the damaged ones.
 """
 
+import math
 import os
 import sys
 import time
@@ -225,7 +226,9 @@ def test_m11_10_an_unnamed_glyph_that_draws_nothing_is_a_gap_or_nothing(code: in
 
 
 @pytest.mark.parametrize(("scale", "size"), [(0.02, 0.7), (0.0001, 90), (0.001, 1.5)])
-@pytest.mark.parametrize("turned", ["", "0 1 -1 0 400 0 cm"])
+@pytest.mark.parametrize(
+    "turned", ["", "0 1 -1 0 400 0 cm", "1 0 0.3 1 0 0 cm", "-1 0 0 1 400 0 cm"]
+)
 def test_m11_10_an_empty_glyph_is_told_at_every_size(
     scale: float, size: float, turned: str
 ) -> None:
@@ -234,9 +237,31 @@ def test_m11_10_an_empty_glyph_is_told_at_every_size(
     assert words(data) == "AB BA\ufffd"
 
 
+@pytest.mark.parametrize("degrees", [0.05, 0.2, 1, 5, 30, 44, 45, 46, 60, 89, 135, 180, 200])
+def test_m11_10_the_unnamed_space_of_tilted_text_stays_a_space(degrees: float) -> None:
+    """The box of an empty glyph is parallel to the page, so it is thick when the text is tilted."""
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    before = f"{cos:.6f} {sin:.6f} {-sin:.6f} {cos:.6f} 300 400 cm"
+    text = line("It rose by 5 % in May, X", x=0, y=0, size=8, before=before)
+    read = extract(pdf([Page([text])], unnamed={" ": 32, "X": 48, ",": 12}), 300, 1000)
+    # around 45 degrees every glyph has the same box: one with the code of white space reads as such
+    comma = "" if degrees in (44, 45, 46, 135) else "\ufffd"
+    assert clean_lines(read.text).split() == f"It rose by 5 % in May{comma} \ufffd".split()
+
+
 def test_m11_10_a_hyphen_at_a_line_end_still_joins_beside_unnamed_glyphs() -> None:
     texts = [line("This is an exam-", y=700), line("ple of a ~ report.", y=686)]
     assert words(pdf([Page(texts)], unnamed={"~": 2})) == "This is an example of a \ufffd report."
+
+
+@pytest.mark.parametrize("code", [45, 173])
+@pytest.mark.parametrize(("before", "expected"), [("exam~", "example"), ("7~", "7\ufffd\nple")])
+def test_m11_10_an_unnamed_hyphen_code_at_a_line_end_a_stated_limit(
+    code: int, before: str, expected: str
+) -> None:
+    """PDFium takes it for a hyphen after a letter, but never joins two numbers."""
+    texts = [line(before, y=700), line("ple", y=686)]
+    assert words(pdf([Page(texts)], unnamed={"~": code})) == expected
 
 
 @pytest.mark.parametrize(("unnamed", "read"), [(20, True), (21, False)])
