@@ -1,6 +1,6 @@
 # M11-11: A quote that holds double quotes works in every shell
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M11-06
 - Read first: `references/claims-method.md` ("Running the commands"), `SKILL.md` (the paragraph above "Which mode"),
@@ -64,6 +64,27 @@ Decided by the maintainer on 2026-12-28, with the publication of this spec:
 - **One rule for every shell**, instead of one per shell: an agent does not always know which one runs its commands. The cost is
   that the report shows “ and ” where the page has `"`.
 
+Made while implementing:
+
+- **One sentence more than the interface has**, in the first point of "Running the commands": "PowerShell takes “ and ” as double
+  quotes too." The method now tells an agent to type these marks, and in a double-quoted `--why` PowerShell ends the argument at
+  them (seen in PowerShell 7.4 with the argument passing of 5.1: six arguments and more). bash hands them on.
+- **The check of criterion 4 reads inline code too**, not only the `bash` blocks: the example that taught the straight quotes was
+  inline.
+
 ## Outcome
 
+- `references/claims-method.md`, "Running the commands": a quote with double quotes goes in single quotes with “ and ”; the
+  apostrophe point names the typographic one for PowerShell. `SKILL.md`: the shell sentence says the same in a few words.
+- No code changed: `quote_places` already takes `"`, “ ”, „ “ and « » as one mark, and a test now says so for the example.
+- Tests: `tests/test_claims_procedure.py` (the example as bash reads it, the three kinds of page, the PowerShell call),
+  `tests/test_skill_docs.py` (no `"` inside single quotes in any documented command, the sentence of `SKILL.md`).
+- `test_powershell_hands_the_example_on_as_one_argument` is skipped on Linux and has not run on Windows yet: it runs in the
+  milestone's release checks. Its command was run here in PowerShell 7.4 with `$PSNativeCommandArgumentPassing = 'Legacy'` (the
+  argument passing of 5.1): one argument with “ and ”, torn with straight quotes.
+
 ## Follow-ups
+
+- A French page writes a space inside its marks (`« the worst »`): a quote with “the worst” is not found there, as with straight
+  quotes before; it needs the space (“ the worst ”) or words without the marks. Say so in the method, or let the comparison
+  ignore a space next to a double quote mark ([ARCH], a rule of `quote_places`) - by: any
