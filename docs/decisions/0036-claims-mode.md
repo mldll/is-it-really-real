@@ -12,6 +12,9 @@
 - Amended by: [ADR-0038](0038-rule-decisions-after-claims-mode.md) sections 1-2, 2026-12-24 (implemented in M10-01):
   section 4, the domains of one listed fact-checker are one origin, for a claim and against it; the method asks
   the agent to sort the sites of other organisations and pages that rest on one statement
+- Amended by: [ADR-0039](0039-claims-mode-extended.md) sections 1, 3 and 5, 2026-12-26 (implemented in M11-01, M11-03 and
+  M11-05): section 5, a listed statistics office's record supports its own figure alone; section 4, more archives and
+  proxies are read as the site they copy; section 2, a statement about a private person is never a claim
 
 ## Context
 

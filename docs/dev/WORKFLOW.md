@@ -197,7 +197,7 @@ step.
 
 **What CI runs** depends on the repository variable `CI_MODE`, which only the maintainer sets:
 
-| Event | `private` (now) | `public` |
+| Event | `private` | `public` (since 2026-12-13) |
 |---|---|---|
 | pull request | nothing | `--fast` |
 | push to `main` (each merge) | `--static` | `--fast` |
