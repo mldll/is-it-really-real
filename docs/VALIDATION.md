@@ -629,3 +629,46 @@ recorded runs" describes (M10-90, 2026-12-25, skill commit `a541580`). The miles
   ([`TESTING.md`](TESTING.md#windows)).
 - Issues and where they went: B-343, B-348, B-357 to B-380, B-386 and B-387 are done. Smaller points that the fixes and
   their reviews found are B-388 to B-397, and an addition to B-337.
+
+### M11 Claims mode, extended (closed 2026-12-29)
+
+What was left out of claims mode at first (ADR-0039): a listed statistics office's record supports its own figure alone,
+PDFs are read, more archive and proxy addresses are credited to the site they copy, and large runs are faster (M11-01 to
+M11-06). The pilot and its checks led to five fixes (M11-07 to M11-11). The milestone's specs are in
+`git show 0d35d32:docs/dev/tasks/`.
+
+- **The pilot (M11-90).** 14 unattended runs on seven new texts, on native Windows 11, 2026-12-27, with the skill at
+  `0890a45`: no wrong verdict, and no false figure supported by an office's record. The rules decided 7 of the 14 runs, the
+  agent all 7 of its open runs. The results, the misses and their causes are in
+  [`BENCHMARK.md`](BENCHMARK.md#pilot-of-the-extended-claims-mode-m11-90); its rows are a pilot, never a rate.
+- **Recorded claims runs.** Copies of the 32 runs of the M9-11 pilot were checked and their verdicts derived again three
+  times: at `0890a45`, after M11-07, and on the release commit `0d35d32`:
+  - at `0890a45` five verdicts went from `UNVERIFIED` to `SUPPORTED` (medium), each through the new exception, as intended;
+    the other 27 stayed, every `board.py check` passed, and all 38 text comparisons were the same;
+  - the two later replays gave the same results as the first;
+  - `report.py` refuses the recorded drafts of 6 runs, which call a claim undecided that the rules now support.
+- **The pilot's own 15 runs** (the trial included) were derived again on Linux, without a network, with equal verdicts,
+  comparisons and PDF texts; and on Windows after M11-07 and on `0d35d32`. One claim gained the office's record ("67 million" on
+  "67.0 million"), and no verdict changed.
+- **PDFs.** Eight real files (five of statistics offices, three older TeX papers) were read beside their pages. The offices'
+  figures were right, but two TeX papers were stored as signs without meaning and without a note, which M11-10 fixes. On 31
+  files (548 pages; public offices in seven languages, and papers) the fix does what was measured before it: 18 texts are
+  unchanged, 10 changed only in lines that now hold `�`, and 3 files whose fonts name no letters give no text and say so.
+- **Windows.** A PDF reader that hangs leaves no process behind. PowerShell 5.1 drops the double quotes inside an argument,
+  so the method now writes such quotes with “ and ” (M11-11); a test runs that example in `powershell.exe`.
+- **Speed (M11-04).** `board.py check` on made-up runs with 30 items: 21.5 s before and 1.6 s after with 200 pages, 134.7 s and
+  5.1 s with 500.
+- **What the recorded runs cannot show.** None holds a copy on one of the newly listed services, or a private statement that
+  is also a claim. That M11-03 and that part of M11-05 work is shown by their tests only.
+- Release checks, on `0d35d32` (`main` after #275), as GitHub workflows started by the maintainer:
+
+| Check | Result |
+|---|---|
+| Linux full suite ([`ci`, tier `full`](https://github.com/mldll/is-it-really-real/actions/runs/52404120379)) | 13,866 passed, 13 skipped, 71 xfailed |
+| Windows, Python 3.14 ([`windows`](https://github.com/mldll/is-it-really-real/actions/runs/52404153872)) | 13,790 passed, 89 skipped, 71 xfailed |
+
+- **The Windows suite had been red since M11-04** (30 failures, seen on 2026-12-27): 29 tests deleted a run whose input is
+  read-only, which Windows refuses, and one showed a small defect, JSON nested 100 to 128 levels refused on Windows only.
+  M11-08 fixed both.
+- Issues and where they went: B-028, B-083, B-095, B-331, B-381 to B-385, B-391 and B-394 to B-397 are done. What the pilot,
+  the fixes and their reviews left open is B-399 to B-420, and an addition to B-392.
