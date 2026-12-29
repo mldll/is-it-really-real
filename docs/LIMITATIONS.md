@@ -81,8 +81,8 @@ the real-data validation, and links the document that states it. A limitation us
   under a picture, cut away by a clip or a mask, or on a hidden layer, and letters that a font draws
   as other letters are not found out, so a file can hold words that no reader saw. Where a font does
   not say which letters it draws, the skill stores `�` for each, and leaves out a page made mostly
-  of them and says so; in a line written from right to left (Hebrew, Arabic) a sign between words
-  can be missed and be stored as another one. In media mode PDFs are not read
+  of them and says so. In a line written from right to left (Hebrew, Arabic) such a sign can be
+  missed and be stored as another character, even a digit. In media mode PDFs are not read
   ([`ADR-0039`](decisions/0039-claims-mode-extended.md#decision)).
 - **Quotes are checked for presence, not meaning.** In claims mode the board checks that a quoted
   sentence is on the fetched page, not that it says what the claim says, nor that a fact-check

@@ -393,8 +393,11 @@ The skill's scripts must run on native Windows
 
 The locked versions (`uv.lock`) are what `verify.sh` tests. The lower bounds in `pyproject.toml` and
 the script headers are versions the suite passes with too (M11-06: Python 3.14 needs newer ones than
-the first releases had). To check them after changing a bound, use a clone of its own, since the
-command rewrites `uv.lock` and the environment:
+the first releases had). Earlier releases of `httpcore` and `pydantic` do not import there or fail on
+the project's models, `httpx` 0.27 writes a JSON body in another form than the recordings hold, and
+`numpy` and `pillow` start at their first releases with wheels for 3.14 (earlier ones were not
+tried). To check the bounds after changing one, use a clone of its own, since the command rewrites
+`uv.lock` and the environment:
 
 ```bash
 uv sync --resolution lowest-direct && uv run --no-sync pytest -q -n auto
